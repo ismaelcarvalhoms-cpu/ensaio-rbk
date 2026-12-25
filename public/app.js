@@ -1,6 +1,6 @@
-// Página de teste do Ensaio RBK: escolhe a música, separa neste aparelho, toca, muda o tom e baixa cada faixa.
+// Ensaio RBK: escolhe as músicas, separa uma após a outra neste aparelho, guarda, toca, muda o tom e baixa cada faixa.
 import { TIPOS } from './acordes.js';
-import { leFaixa } from './faixa.js';
+import { leFaixa, pastaDe } from './faixa.js';
 import { audioDoVideo } from './video.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitarra e violão', piano: 'Piano', outros: 'Outros' };
@@ -9,7 +9,7 @@ const TAXA = 44100, MAXIMO = 12 * 60;
 const minutos = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } };
 const guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
-const mostra = q => { for (const s of ['escolhe', 'anda', 'ouve']) $('#' + s).hidden = s !== q; };
+const mostra = q => { for (const s of ['escolhe', 'ouve']) $('#' + s).hidden = s !== q; };
 const alerta = t => { $('#alerta').textContent = t; $('#alerta').hidden = !t; };
 
 /* Memória. O Safari não conta quanta memória o iPhone tem, e fecha a página sem avisar quando falta.
@@ -36,7 +36,6 @@ document.addEventListener('visibilitychange', () => { const m = le('andando', nu
 addEventListener('pagehide', () => guarda('andando', null)); // fechou por vontade própria
 
 /* Separar */
-let obreiro = null, trava = null, abrindo = null;
 class Aviso extends Error {} // mensagem que já está pronta para a pessoa ler
 const decodifica = bytes => new OfflineAudioContext(2, 1, TAXA).decodeAudioData(bytes); // já sai em 44,1 kHz
 const mudo = som => { for (let c = 0; c < som.numberOfChannels; c++) for (const v of som.getChannelData(c)) if (Math.abs(v) > .002) return false; return true; };
@@ -58,59 +57,131 @@ async function abre(arquivo) {
   const esq = som.getChannelData(0).slice();
   return { esq, dir: som.numberOfChannels > 1 ? som.getChannelData(1).slice() : esq.slice(), dura: som.duration };
 }
-function roda(modo, som, nome) {
+
+/* As músicas guardadas. A lista fica no navegador e as faixas em pastas, uma por música */
+const musicas = () => le('musicas', []);
+const anota = m => { const l = musicas(), i = l.findIndex(x => x.id === m.id); if (i < 0) l.unshift(m); else l[i] = m; guarda('musicas', l); };
+const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
+async function apaga(id) {
+  guarda('musicas', musicas().filter(m => m.id !== id));
+  try { if (id) await (await (await pastaDe('')).getDirectoryHandle('musicas')).removeEntry(id, { recursive: true }); else for (const f in NOMES) await (await pastaDe('')).removeEntry(f + '.wav'); } catch (e) { console.warn(e); }
+}
+// Separação interrompida deixa uma pasta que não está na lista. Só limpa se nenhuma outra aba estiver separando
+const sozinho = faz => navigator.locks ? navigator.locks.request('ensaio-fila', { ifAvailable: true }, t => t ? faz() : false) : faz();
+const varre = () => sozinho(async () => { try { const d = await (await pastaDe('')).getDirectoryHandle('musicas'), tem = new Set(musicas().map(m => m.id)); const sobra = []; for await (const n of d.keys()) if (!tem.has(n)) sobra.push(n); for (const n of sobra) await d.removeEntry(n, { recursive: true }); } catch {} });
+const POR_SEGUNDO = TAXA * 4 * 6, giga = b => b < 1e9 ? `${Math.max(1, Math.round(b / 1e6))} MB` : `${(b / 1e9).toFixed(1).replace('.', ',')} GB`;
+const livre = async () => { try { const { quota, usage } = await navigator.storage.estimate(); return quota - usage; } catch { return Infinity; } };
+
+/* A fila. Cada item: { id, nome, arquivo, estado: espera, anda ou erro, fase, feito, resta, erro } */
+let fila = [], atual = null, obreiro = null, modoAberto = null, trava = null, abrindo = null, rodando = false, solta = null;
+class Cancelou extends Error {}
+const larga = () => { obreiro?.terminate(); obreiro = modoAberto = null; guarda('andando', null); };
+const acorda = async () => { try { if (rodando && !document.hidden) trava = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('visibilitychange', acorda); // o navegador solta a tela acesa quando a aba sai da frente
+function mudou(item, x) {
+  Object.assign(item, x); const li = $('#fila').querySelector(`[data-id="${item.id}"]`); if (li) pintaItem(li, item);
+  if (ult?.id === item.id && separando) { $('#restaOuve').textContent = item.resta || ''; $('#barraOuve').value = item.feito || 0; }
+}
+function roda(modo, som, item) {
   return new Promise((ok, nao) => {
-    obreiro = new Worker('separa.js', { type: 'module' });
-    let t0 = 0, vigia;
+    if (modoAberto !== modo) { larga(); obreiro = new Worker('separa.js', { type: 'module' }); modoAberto = modo; }
+    let t0 = 0, vigia; solta = nao; const dura = som.esq.length / TAXA;
     // Em alguns aparelhos a placa de vídeo trava sem dar erro. Sem avanço por um minuto e meio, passa para o processador
     const avancou = () => { clearTimeout(vigia); if (modo === 'placa') vigia = setTimeout(() => nao(new Error('A placa de vídeo parou de responder')), 90000); };
-    obreiro.onerror = e => nao(new Error(e.message || 'O motor não abriu'));
+    obreiro.onerror = e => { clearTimeout(vigia); nao(new Error(e.message || 'O motor não abriu')); };
     obreiro.onmessage = ({ data: d }) => {
-      if (d.tipo === 'baixa') { $('#fase').textContent = 'Baixando a inteligência'; $('#barra').value = d.feito; $('#resta').textContent = `${Math.round(d.feito * 100)}%. Só na primeira vez.`; }
-      if (d.tipo === 'prepara') { $('#fase').textContent = 'Preparando'; $('#barra').removeAttribute('value'); $('#resta').textContent = 'Pode levar um minuto.'; guarda('andando', { modo, fundo: document.hidden }); }
+      if (d.tipo === 'baixa') mudou(item, { fase: 'Baixando a inteligência', feito: d.feito, resta: `${Math.round(d.feito * 100)}%. Só na primeira vez.` });
+      if (d.tipo === 'prepara') mudou(item, { fase: 'Preparando', feito: null, resta: 'Pode levar um minuto.' });
       if (d.tipo === 'parte') {
-        $('#fase').textContent = 'Separando os instrumentos'; $('#barra').value = d.feito / d.total;
         if (!d.feito) t0 = performance.now();
         const falta = d.feito ? (performance.now() - t0) / d.feito * (d.total - d.feito) / 1000 : 0;
-        $('#resta').textContent = $('#restaOuve').textContent = d.feito ? `Parte ${d.feito} de ${d.total}. Faltam cerca de ${falta > 90 ? Math.round(falta / 60) + ' minutos' : Math.ceil(falta) + ' segundos'}.` : `Parte 0 de ${d.total}`; $('#barraOuve').value = d.feito / d.total;
-        if (d.feito === 1) abrindo = ouvir({ nome, dura: som.esq.length / TAXA, modo }, d.pronto).catch(e => { separando = false; console.warn(e); }); else if (d.feito) chegou(d.pronto);
+        mudou(item, { fase: 'Separando', feito: d.feito / d.total, resta: d.feito ? `Parte ${d.feito} de ${d.total}. Faltam cerca de ${falta > 90 ? Math.round(falta / 60) + ' minutos' : Math.ceil(falta) + ' segundos'}.` : `Parte 0 de ${d.total}`, ouve: d.feito ? { id: item.id, nome: item.nome, dura, modo } : null, pronto: d.pronto });
+        // Uma música só: o player abre assim que dá para ouvir. Numa fila, a lista continua na tela
+        if (d.feito === 1 && item.abre && !$('#escolhe').hidden) abrindo = ouvir(item.ouve, d.pronto).catch(e => { separando = false; console.warn(e); });
+        else if (d.feito && separando && ult.id === item.id) chegou(d.pronto);
       }
       if (d.tipo === 'pronto' || d.tipo === 'erro') clearTimeout(vigia); else avancou();
       if (d.tipo === 'pronto') ok();
       if (d.tipo === 'erro') nao(new Error(d.texto));
     };
-    obreiro.postMessage({ ...som, modo }); // vai uma cópia, para poder tentar outro modo
+    guarda('andando', { modo, fundo: document.hidden }); avancou();
+    obreiro.postMessage({ ...som, modo, musica: item.id }, [som.esq.buffer, som.dir.buffer]);
   });
 }
-const encerra = () => { obreiro?.terminate(); obreiro = null; guarda('andando', null); trava?.release().catch(() => {}); trava = null; };
-async function separa(arquivo) {
-  pausa(); alerta(''); mostra('anda'); $('#fase').textContent = 'Abrindo o áudio'; $('#barra').removeAttribute('value'); $('#resta').textContent = '';
-  try { trava = await navigator.wakeLock?.request('screen'); } catch {}
-  navigator.storage.persist?.().catch(() => {});
-  try {
-    let som; try { som = await abre(arquivo); } catch (e) { throw e instanceof Aviso ? e : new Error('Não consegui abrir o áudio deste arquivo. Tente MP3, M4A, WAV, MP4 ou MOV.'); }
-    guarda('ultima', null); const nome = arquivo.name.replace(/\.[^.]+$/, '');
-    let erro;
-    for (const modo of modos) {
-      const t = performance.now();
-      try {
-        await roda(modo, som, nome); encerra();
-        guarda('ultima', { nome, dura: som.esq.length / TAXA, modo, levou: Math.round((performance.now() - t) / 1000) });
-        return terminou();
-      } catch (e) { console.warn(modo, e); erro = e; obreiro?.terminate(); guarda('andando', null); pausa(); espera = false; mostra('anda'); if (/baixou|download|fetch|quota/i.test(e.message)) break; }
+async function separa(item) {
+  const abreSom = async () => { try { const s = await abre(item.arquivo); return { esq: s.esq, dir: s.dir }; } catch (e) { throw e instanceof Aviso ? e : new Aviso('Não consegui abrir o áudio deste arquivo. Tente MP3, M4A, WAV, MP4 ou MOV.'); } };
+  mudou(item, { estado: 'anda', fase: 'Abrindo o áudio', feito: null, resta: '' });
+  let erro; for (const modo of modos) {
+    const som = await abreSom(); if (item.cancelado) throw new Cancelou(); // o som vai inteiro para o motor, então cada tentativa abre de novo
+    const dura = som.esq.length / TAXA, precisa = dura * POR_SEGUNDO * 1.02, tem = await livre();
+    if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: esta música ocupa ${giga(precisa)} e há ${giga(Math.max(0, tem))} para o app. Apague alguma da lista e tente de novo.`);
+    const t = performance.now();
+    try {
+      await roda(modo, som, item); guarda('andando', null);
+      anota({ id: item.id, nome: item.nome, dura, modo, levou: Math.round((performance.now() - t) / 1000), quando: Date.now() }); return;
+    } catch (e) {
+      larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
+      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|quota/i.test(e.message)) break;
     }
-    throw /memory|alloc|range/i.test(erro.message) ? new Error(SEM_MEMORIA) : /quota/i.test(erro.message) ? new Error('Falta espaço livre no aparelho. Libere cerca de 1 GB e tente de novo.') : /fetch|baixou|download/i.test(erro.message) ? new Error('O download falhou. Confira a internet e tente de novo.') : new Error(`Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
-  } catch (e) { encerra(); pausa(); espera = false; mostra('escolhe'); alerta(e.message); }
+  }
+  throw new Aviso(/memory|alloc|range/i.test(erro.message) ? SEM_MEMORIA : /quota/i.test(erro.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : /fetch|baixou|download/i.test(erro.message) ? 'O download falhou. Confira a internet e tente de novo.' : `Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
 }
+// A trava da fila também avisa ao navegador que esta aba está trabalhando, para ele não a congelar em segundo plano
+async function andaFila() {
+  if (rodando) return; rodando = true; navigator.storage.persist?.().catch(() => {}); acorda();
+  const foi = await sozinho(async () => {
+    while ((atual = fila.find(i => i.estado === 'espera'))) {
+      const item = atual; titulo();
+      try { await separa(item); fila = fila.filter(i => i !== item); await terminou(item); }
+      catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } await apaga(item.id); }
+      pintaLista();
+    }
+    return true;
+  });
+  larga(); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo();
+  if (!foi) { fila = fila.filter(i => i.estado !== 'espera'); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
+}
+function poeNaFila(arquivos) {
+  alerta(''); fila = fila.filter(i => i.estado !== 'erro'); const so = arquivos.length === 1 && !fila.length;
+  for (const arquivo of arquivos) fila.push({ id: crypto.randomUUID(), nome: arquivo.name.replace(/\.[^.]+$/, ''), arquivo, estado: 'espera', abre: so });
+  pintaLista(); andaFila();
+}
+function tira(item) {
+  if (item !== atual || item.estado !== 'anda') { fila = fila.filter(i => i !== item); return pintaLista(); }
+  item.cancelado = true; solta?.(new Cancelou());
+}
+const titulo = () => { const n = fila.filter(i => i.estado !== 'erro').length; document.title = n ? `(${n}) Separando - Ensaio RBK` : 'Ensaio RBK'; };
+addEventListener('beforeunload', e => { if (rodando) e.preventDefault(); }); // fechar a aba perde a fila
+
+/* A lista na tela */
+const cria = (tag, texto, classe) => { const e = document.createElement(tag); if (texto) e.textContent = texto; if (classe) e.className = classe; return e; };
+function pintaItem(li, i) {
+  if (!li.firstChild) { const d = cria('div'); d.append(cria('b', i.nome), cria('small')); const o = cria('button', 'Ouvir'), x = cria('button', 'Cancelar'); o.onclick = () => ouvir(i.ouve, i.pronto).catch(e => console.warn(e)); x.onclick = () => tira(i); li.append(d, o, x, cria('progress')); li.lastChild.max = 1; li.lastChild.setAttribute('aria-label', `Separação de ${i.nome}`); }
+  const [d, o, x, barra] = li.children; d.lastChild.textContent = i.estado === 'erro' ? i.erro : i.estado === 'espera' ? 'Na fila' : `${i.fase}. ${i.resta || ''}`;
+  o.hidden = !i.ouve; x.textContent = i.estado === 'erro' ? 'Fechar' : i.estado === 'espera' ? 'Tirar' : 'Cancelar'; x.setAttribute('aria-label', `${x.textContent}: ${i.nome}`); o.setAttribute('aria-label', `Ouvir: ${i.nome}`);
+  barra.hidden = i.estado !== 'anda'; if (i.feito == null) barra.removeAttribute('value'); else barra.value = i.feito; li.className = i.estado;
+}
+function pintaLista() {
+  $('#filaQuadro').hidden = !fila.length; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
+  const l = musicas(); $('#guardadas').hidden = !l.length; titulo();
+  $('#musicas').replaceChildren(...l.map(m => {
+    const li = cria('li'), a = cria('button', '', 'abre'), x = cria('button', 'Apagar'); a.append(cria('b', m.nome), cria('small', `${minutos(m.dura)}, ocupa ${giga(m.dura * POR_SEGUNDO)}`));
+    a.onclick = () => ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); });
+    let certo = 0; x.setAttribute('aria-label', `Apagar: ${m.nome}`); x.onclick = async () => { if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); await apaga(m.id); pintaLista(); };
+    li.append(a, x); return li;
+  }));
+  const usa = l.reduce((s, m) => s + m.dura * POR_SEGUNDO, 0); $('#espaco').textContent = l.length ? `${l.length} ${l.length === 1 ? 'música ocupa' : 'músicas ocupam'} ${giga(usa)} neste aparelho.` : '';
+}
+function vaiParaLista() { pausa(); espera = false; leitor?.terminate(); ajudante?.terminate(); leitor = ajudante = null; pintaLista(); mostra('escolhe'); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, seco, retardo, tomNo = null, ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isolada = null;
 const BLOCO = 2;
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
-async function ouvir(parcial = null, ate = 0) {
-  ult = parcial || le('ultima', null); if (!ult) return;
-  separando = !!parcial; pronto = parcial ? ate : Math.round(ult.dura * TAXA); espera = false;
-  await leFaixa('voz', 0, 1); // some se o navegador limpou os arquivos
+async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
+  await leFaixa(musica.id, 'voz', 0, 1); // some se o navegador limpou os arquivos
+  const viva = atual?.id === musica.id && atual.pronto; // andou mais um pouco enquanto abria
+  ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
   pos = 0; isolada = null; if (semitons) tom(-semitons); mostraTom();
   $('#faixas').replaceChildren();
   for (const [id, nome] of Object.entries(NOMES)) {
@@ -127,20 +198,20 @@ async function ouvir(parcial = null, ate = 0) {
   faxina?.terminate(); esperas.clear(); reforcos = {}; faxina = new Worker('limpa.js', { type: 'module' }); 
   faxina.onmessage = ({ data: d }) => { esperas.get(d.vez)?.(d); esperas.delete(d.vez); }; faxina.onerror = () => { for (const f of esperas.values()) f({ erro: 'A limpeza não abriu' }); esperas.clear(); faxina = null; };
   mostra('ouve'); isola(null);
-  $('#separando').hidden = !separando; $('#outra').hidden = separando; $('#resultado').textContent = '';
+  $('#separando').hidden = !separando; $('#restaOuve').textContent = separando && atual?.resta || ''; $('#barraOuve').value = separando && atual?.feito || 0; $('#resultado').textContent = '';
   if (!separando) return completa();
   ajudante?.terminate(); leitor?.terminate(); $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Os acordes aparecem quando a separação terminar.'; contaPulso();
 }
 // Com a separação inteira: libera os arquivos para baixar, os acordes e o metrônomo
 async function completa() {
-  const pasta = await (await navigator.storage.getDirectory()).getDirectoryHandle('ensaio-rbk'); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const pasta = await pastaDe(ult.id); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   for (const id in NOMES) { arqs[id] = await (await pasta.getFileHandle(id + '.wav')).getFile(); const u = URL.createObjectURL(new Blob([arqs[id]], { type: 'audio/wav' })); urls.push(u); botoes[id].baixa.href = u; }
-  $('#resultado').textContent = `Resultado do teste: ${minutos(ult.dura)} de música separados em ${minutos(ult.levou)}, pelo ${DIZ[ult.modo]}.`.replace('pelo placa', 'pela placa');
+  $('#resultado').textContent = `Separada em ${minutos(ult.levou)}, pelo ${DIZ[ult.modo]}.`.replace('pelo placa', 'pela placa');
   cifra();
 }
-async function terminou() {
-  await abrindo; if (!separando) return ouvir(); // o começo não abriu durante a separação
-  ult = le('ultima', ult); separando = false; reforcos = {}; $('#separando').hidden = true; $('#outra').hidden = false; chegou(Math.round(ult.dura * TAXA)); return completa();
+async function terminou(item) {
+  await abrindo; abrindo = null; if (!separando || ult.id !== item.id) return;
+  ult = musicas().find(m => m.id === item.id); separando = false; reforcos = {}; $('#separando').hidden = true; chegou(Math.round(ult.dura * TAXA)); return completa();
 }
 function chegou(ate) { pronto = ate; if (espera && (!separando || pronto / TAXA - pos > 10)) toca(); }
 
@@ -156,8 +227,8 @@ function cifra() {
   contaPulso(); if (ult.acordes) { desenhaCifra(); return achaPulso(); }
   const w = leitor = new Worker('cifra.js', { type: 'module' });
   w.onerror = () => { $('#tomOriginal').textContent = 'Não consegui descobrir os acordes desta música.'; };
-  w.onmessage = ({ data: d }) => { w.terminate(); if (w !== leitor) return; if (d.erro) { console.warn(d.erro); w.onerror(); return achaPulso(); } ult = { ...ult, acordes: d.lista, tom: d.tom }; guarda('ultima', ult); desenhaCifra(); achaPulso(); };
-  w.postMessage(1);
+  w.onmessage = ({ data: d }) => { w.terminate(); if (w !== leitor) return; if (d.erro) { console.warn(d.erro); w.onerror(); return achaPulso(); } ult = { ...ult, acordes: d.lista, tom: d.tom }; anota(ult); desenhaCifra(); achaPulso(); };
+  w.postMessage(ult.id);
 }
 function desenhaCifra() {
   const tem = ult.acordes.some(a => a[1] >= 0); $('#acordes').hidden = !tem;
@@ -186,7 +257,7 @@ async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
     const seg = pos + (prox - base); if (seg >= pronto / TAXA - .01) break;
     const ini = Math.round(seg * TAXA), fim = Math.min(ini + BLOCO * TAXA, pronto), quando = prox, n = fim - ini; if (n <= 0) break;
     prox += n / TAXA;
-    const pcm = await Promise.all(Object.keys(NOMES).map(async id => [id, await leFaixa(id, ini, fim)]));
+    const pcm = await Promise.all(Object.keys(NOMES).map(async id => [id, await leFaixa(ult.id, id, ini, fim)]));
     if (meu !== lote) return;
     for (const [id, x] of pcm) {
       const b = ctx.createBuffer(2, n, TAXA), e = b.getChannelData(0), d = b.getChannelData(1);
@@ -198,7 +269,7 @@ async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
 
 /* Isolar: fica só um instrumento, com limpeza ao vivo e volume reforçado. O som cru entra na hora; o limpo assume assim que fica pronto */
 let limpeza = true, faxina = null, vez = 0, reforcos = {}, limpo = null; const esperas = new Map();
-const pede = x => new Promise(ok => { if (!faxina) return ok({ erro: 'sem limpeza' }); esperas.set(++vez, ok); faxina.postMessage({ ...x, vez, ids: Object.keys(NOMES), total: pronto }); });
+const pede = x => new Promise(ok => { if (!faxina) return ok({ erro: 'sem limpeza' }); esperas.set(++vez, ok); faxina.postMessage({ ...x, vez, ids: Object.keys(NOMES), total: pronto, musica: ult.id }); });
 const volume = id => isolada ? id === isolada && !limpo ? reforcos[id]?.ganho || 1 : 0 : ligadas[id] ? 1 : 0;
 function volumes(quando = ctx?.currentTime) { for (const id in ganhos) { ganhos[id].gain.cancelScheduledValues(quando); ganhos[id].gain.setTargetAtTime(volume(id), quando, .015); } }
 function largaLimpo() { if (!limpo) return; const l = limpo; limpo = null; l.no.gain.cancelScheduledValues(ctx.currentTime); l.no.gain.setTargetAtTime(0, ctx.currentTime, .015); setTimeout(() => { for (const s of l.sons) { try { s.stop(); } catch {} } l.no.disconnect(); }, 150); }
@@ -232,10 +303,10 @@ async function comecaLimpo(meu) {
 /* Metrônomo: toca em cima das batidas achadas na música, não num BPM fixo */
 let clique = false, estalos = new Set(), sonsClique = null, proxima = 0, ajudante = null;
 const comCompasso = () => ult?.pulso?.lista?.length;
-function contaPulso() { const p = ult?.pulso; $('#bpm').textContent = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara'; $('#metro').disabled = !p; $('#metro').setAttribute('aria-pressed', clique && !!p); $('#metro').textContent = clique && p ? 'Ligado' : 'Desligado'; }
+function contaPulso() { const p = ult?.pulso || (ult?.semPulso ? null : undefined); $('#bpm').textContent = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara'; $('#metro').disabled = !p; $('#metro').setAttribute('aria-pressed', clique && !!p); $('#metro').textContent = clique && p ? 'Ligado' : 'Desligado'; }
 function achaPulso() {
-  ajudante?.terminate(); if (ult.pulso !== undefined) return contaPulso(); const w = ajudante = new Worker('batida.js');
-  const fim = p => { w.terminate(); if (w !== ajudante) return; ult = { ...ult, pulso: p }; guarda('ultima', ult); contaPulso(); zeraClique(); };
+  ajudante?.terminate(); if (ult.pulso || ult.semPulso) return contaPulso(); const w = ajudante = new Worker('batida.js');
+  const fim = p => { w.terminate(); if (w !== ajudante) return; ult = { ...ult, pulso: p, semPulso: !p }; anota(ult); contaPulso(); zeraClique(); };
   w.onerror = () => fim(null); w.onmessage = ({ data: d }) => { if (d.erro) console.warn(d.erro); fim(d.pulso || null); }; w.postMessage({ arqs, acordes: ult.acordes });
 }
 function zeraClique() { for (const s of estalos) { try { s.stop(); } catch {} } estalos.clear(); const t = agora() + .02; proxima = comCompasso() ? ult.pulso.lista.findIndex(b => b[0] >= t) : -1; }
@@ -274,16 +345,14 @@ async function tom(d) {
 }
 
 let arrasta = false;
-$('#arquivo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) separa(f); };
-$('#para').onclick = () => { encerra(); location.reload(); };
+$('#arquivo').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
 $('#toca').onclick = () => { if (espera) { espera = false; $('#toca').textContent = 'Tocar'; } else tocando ? pausa() : toca(); };
-$('#paraOuve').onclick = () => $('#para').click();
+$('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
 $('#tempo').onpointerdown = () => { arrasta = true; };
 $('#tempo').onchange = e => { arrasta = false; vaiPara(+e.target.value); };
 $('#desce').onclick = () => tom(-1); $('#sobe').onclick = () => tom(1); $('#original').onclick = () => { if (semitons) tom(-semitons); };
 $('#limpeza').onclick = () => { limpeza = !limpeza; isola(isolada); };
 $('#metro').onclick = () => { clique = !clique; ligaSom(); contaPulso(); zeraClique(); if (tocando) marcaTempo(); };
-$('#outra').onclick = () => { pausa(); leitor?.terminate(); ajudante?.terminate(); mostra('escolhe'); $('#ultima').hidden = !le('ultima', null); };
-$('#ultima').onclick = () => ouvir().catch(() => alerta('A última separação não está mais neste aparelho.'));
-$('#ultima').hidden = !le('ultima', null);
+$('#outra').onclick = $('#volta').onclick = vaiParaLista;
+await varre(); pintaLista();
 document.documentElement.dataset.pronto = '1';

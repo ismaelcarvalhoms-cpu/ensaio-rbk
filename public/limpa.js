@@ -45,14 +45,14 @@ export async function reforco(ouve, id, total) {
 }
 
 if (typeof WorkerGlobalScope !== 'undefined') {
-  let ids, total; const ouve = async (id, de, n) => {
+  let ids, total, musica; const ouve = async (id, de, n) => {
     const x = new Float32Array(n * 2), a = Math.max(0, de), z = Math.min(total, de + n); if (z <= a) return x;
-    const p = await leFaixa(id, a, z); for (let i = 0, j = (a - de) * 2; i < p.length; i++, j++) x[j] = p[i] / 32768; return x;
+    const p = await leFaixa(musica, id, a, z); for (let i = 0, j = (a - de) * 2; i < p.length; i++, j++) x[j] = p[i] / 32768; return x;
   };
   let fila = Promise.resolve();
   onmessage = ({ data: d }) => { fila = fila.then(async () => {
     try {
-      ({ ids, total } = d); // total: até onde a separação já chegou
+      ({ ids, total, musica } = d); // total: até onde a separação já chegou
       if (d.reforco) return postMessage({ vez: d.vez, ...await reforco(ouve, d.id, total) });
       const som = await limpa(ouve, ids, d.id, d.ini, d.n, d.forte); postMessage({ vez: d.vez, som }, som.map(x => x.buffer));
     } catch (e) { postMessage({ vez: d.vez, erro: String(e?.message || e) }); }

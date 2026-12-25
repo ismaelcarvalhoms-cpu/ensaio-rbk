@@ -75,3 +75,20 @@ dialog::backdrop{background:#000a}dialog[open]{animation:sobe .22s}
 .comsalva .dock{padding-bottom:12px}.comsalva~#aviso{bottom:calc(230px + var(--baixo))}
 .faixa{flex:none;display:flex;align-items:center;gap:8px;margin:0 12px 6px;padding:7px 8px 7px 14px;border-radius:15px;background:#fff;color:#111}.faixa span{flex:1;line-height:1.2}.faixa b,.faixa small{display:block}.faixa small{color:#4a4a4d}.faixa button{min-height:44px;padding:6px 13px;border-radius:12px;background:#111;color:#fff;font-weight:700;line-height:1.15}.faixa .q{width:44px;padding:0;display:grid;place-items:center;flex:none}.faixa.eq{background:var(--up);color:#fff}.faixa.eq small{color:var(--mid)}.faixa.eq button{background:#fff;color:#111}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;transition:none!important}#abre{animation:sai .6s 2.4s ease-in-out both!important}#abre::before,#abre>*{animation:clareia .5s ease-out both!important}}
+
+/* Tela grande: computador e iPad deitado. Fora destas medidas, nada muda */
+@media (min-width:1000px) and (min-height:500px) and (orientation:landscape){
+:root{--g:28px}
+body.comlado{display:grid;grid-template-columns:clamp(250px,20vw,340px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}body.comlado #app{min-height:0;height:100%}
+#lado{height:100%;min-height:0;display:flex;flex-direction:column;gap:12px;padding:16px 14px 0;background:var(--up);border-right:1px solid #ffffff14}
+.lcasa{display:flex;align-items:center;gap:12px;text-align:left;font-size:20px;line-height:1.05;border-radius:14px}.lcasa small{display:block;font-weight:650;margin-top:3px}#lado .busca{background:var(--fundo);min-height:44px;font-size:16px;flex:none}
+.labas{display:grid;grid-template-columns:1fr auto;gap:6px;flex:none}.labas button{min-height:40px;padding:6px 14px;border-radius:12px;background:var(--fundo);font-weight:680;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.labas [aria-pressed=true]{background:var(--c);color:var(--sobre)}
+#llista{flex:1;min-height:0;overflow-y:auto;position:relative;margin:0 -6px;padding:0 6px 20px;scrollbar-width:thin;scrollbar-color:var(--up2) transparent}
+#llista>button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:7px 10px;border-radius:12px;text-align:left;line-height:1.2}#llista>button:hover{background:var(--up2)}#llista u{text-decoration:none;color:var(--mid);font-weight:700;min-width:18px;font-size:14px}#llista u:empty{display:none}#llista span{flex:1}#llista b,#llista small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#llista b{font-weight:700}#llista em{font-style:normal;font-weight:850;font-size:18px;color:var(--c)}
+#llista>[aria-current]{background:var(--c);color:var(--sobre)}#llista>[aria-current] :is(u,small,em){color:inherit}
+dialog{margin:auto;border-radius:28px;max-width:720px;max-height:88dvh;padding:28px}
+#geral>*{max-width:1500px}#geral>:not(.gtopo){margin-inline:auto}.topo{padding:14px 20px 10px 14px}.topo .nm b{font-size:24px}.topo .nm small{font-size:16px}#aviso{bottom:40px}.comsalva~#aviso{bottom:130px}
+.teclas{color:var(--mid);font-size:14px;text-align:center}.teclas kbd{font:inherit;font-weight:750;color:#fff;background:var(--up2);border-radius:6px;padding:2px 7px}
+.salva{grid-auto-flow:column;grid-template-columns:1fr auto;align-items:center;text-align:left;padding:10px 24px}.salva div{width:auto}.salva button{padding-inline:22px;white-space:nowrap;flex:0 0 auto}
+}
+@media (min-width:1000px) and (min-height:500px) and (orientation:landscape) and (pointer:coarse){.teclas{display:none}}

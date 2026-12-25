@@ -1,6 +1,6 @@
 // Acha cada batida da música inteira, para o metrônomo acompanhar também quem acelera ou segura o andamento.
-// A escuta do Metrônomo RBK diz o BPM de cada trecho; daqui sai o caminho de batidas que melhor passa pelos ataques.
-if (typeof importScripts === 'function') importScripts('rbk/escuta.js');
+// O pulso.js diz o BPM de cada trecho; daqui sai o caminho de batidas que melhor passa pelos ataques.
+if (typeof importScripts === 'function') importScripts('pulso.js');
 const TX = 44100;
 
 function batidas(toque, resto, acordes, E = Escuta) {

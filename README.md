@@ -3,7 +3,7 @@
 App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo que já tem, e o app separa os instrumentos no próprio aparelho. O arquivo não é enviado a nenhum servidor.
 
 - `public/`: o site inteiro, sem montagem e sem servidor
-- `public/rbk/`: visual e escuta que vieram do portal Ágape Music (cópia)
+- `public/rbk/`: visual comum dos apps RBK, cópia do portal Ágape Music
 - `public/pecas/`: motor de IA e mudança de tom; licenças em `LICENCAS.txt`
 - `vercel.json`: os cabeçalhos COOP e COEP são obrigatórios; sem eles a separação usa um núcleo só
 

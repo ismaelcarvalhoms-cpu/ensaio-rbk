@@ -1,5 +1,6 @@
 // Separa a música neste aparelho, fora da tela para ela não travar. Cada faixa vai sendo gravada em arquivo, em pedaços, para gastar pouca memória.
 import * as ort from './pecas/ort.mjs';
+import { pastaDe } from './faixa.js';
 import { TRECHO, QUADROS, FAIXAS_F, paraFrequencia, paraOnda } from './onda.js';
 
 const CRUZA = 34398, PASSO = TRECHO - CRUZA, TAXA = 44100; // o modelo só aceita trechos de 7,8 segundos; eles se cruzam em 1/10. Com 1/4, o padrão do Demucs, o som medido é quase o mesmo e demora 20% mais
@@ -17,7 +18,10 @@ const PESOS = { url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolv
 async function pesos(pasta) {
   const arq = await pasta.getFileHandle('pesos.bin', { create: true });
   if ((await arq.getFile()).size !== PESOS.tamanho) {
-    const r = await fetch(PESOS.url, { headers: { Range: `bytes=${PESOS.de}-${PESOS.de + PESOS.tamanho - 1}` } }); if (r.status !== 206) throw new Error(`O modelo não baixou (${r.status})`);
+    let r; for (let vez = 1; ; vez++) { // com muita gente baixando, o Hugging Face pede para esperar
+      r = await fetch(PESOS.url, { headers: { Range: `bytes=${PESOS.de}-${PESOS.de + PESOS.tamanho - 1}` } }); if ((r.status !== 429 && r.status < 500) || vez > 4) break; await new Promise(ok => setTimeout(ok, vez * 5000));
+    }
+    if (r.status !== 206) throw new Error(`O modelo não baixou (${r.status})`);
     const s = await arq.createSyncAccessHandle();
     try {
       s.truncate(0); let n = 0; const le = r.body.getReader();
@@ -39,9 +43,8 @@ function cabecalhoWav(amostras) {
   return v;
 }
 
-async function separa({ esq, dir, modo }) {
-  const raiz = await navigator.storage.getDirectory(), pasta = await raiz.getDirectoryHandle('ensaio-rbk', { create: true });
-  let dados = await pesos(pasta);
+async function motor(modo) {
+  let dados = await pesos(await pastaDe('', true));
   diz('prepara');
   ort.env.wasm.numThreads = modo === 'simples' || !self.crossOriginIsolated ? 1 : Math.min(navigator.hardwareConcurrency || 1, 6);
   if (modo === 'placa') ort.env.webgpu.powerPreference = 'high-performance'; // notebook com duas placas: usa a forte
@@ -52,9 +55,13 @@ async function separa({ esq, dir, modo }) {
   for (let k = 0, p = 20; k < 5; p += tams[k++]) etapas.push(await ort.InferenceSession.create(new Uint8Array(grafo, p, tams[k]), {
     executionProviders: [modo === 'placa' ? 'webgpu' : 'wasm'], externalData: [{ path: 'pesos.bin', data: new Uint8Array(dados) }],
   }));
-  dados = null; ort.env.wasm.wasmBinary = undefined;
+  ort.env.wasm.wasmBinary = undefined;
+  return etapas;
+}
 
-  const n = esq.length;
+let pronto = null; // numa fila, o motor abre uma vez só
+async function separa({ esq, dir, modo, musica }) {
+  const etapas = await (pronto ??= motor(modo)), pasta = await pastaDe(musica, true), n = esq.length;
   // O Demucs trabalha com a música nivelada; no fim cada faixa volta ao volume original
   let soma = 0, quad = 0; for (let i = 0; i < n; i++) { const m = (esq[i] + dir[i]) / 2; soma += m; quad += m * m; }
   const media = soma / n, desvio = Math.sqrt(Math.max(quad / n - media * media, 0)) + 1e-8;

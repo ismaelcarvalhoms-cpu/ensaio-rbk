@@ -1,6 +1,5 @@
-/* Sincronizar automático: ouve a música que está tocando e acha o BPM, a hora de cada batida e o tempo 1. Usado pelo portal e pelo Metrônomo RBK.
-   Um site não pode ler o som de outro aplicativo, então ele ouve pelo microfone, ou lê um arquivo de áudio do aparelho.
-   Tudo é calculado aqui mesmo: o som não é gravado nem enviado, e só as contas dos últimos segundos ficam na memória. */
+// Ouve uma gravação e acha o BPM, a hora de cada ataque e o tempo 1 de um trecho. Só para o batida.js.
+// Nasceu do src/rbk/escuta.js, que hoje segue outro caminho no Metrônomo RBK; fica separado para uma mudança lá não quebrar o Ensaio.
 const Escuta = (() => {
   const FFT = 512, BANDAS = 26;
   let seno = null, janela = null, ordem = null;
@@ -61,45 +60,8 @@ const Escuta = (() => {
     B.forEach(([i], k) => { if (!k) return; pontos[k % tempos] += perto(g, i) / gm + 1.2 * muda[k] / mm; N[k % tempos]++; }); const P = pontos.map((p, i) => p / (N[i] || 1)), um = P.indexOf(Math.max(...P)), ord = [...P].sort((a, b) => b - a);
     return { bpm, certeza, um: o.hora(fase + um * L), certo1: tempos > 1 && ord[0] - ord[1] > .22 * ord[0] && B.length >= tempos * 3 };
   }
-  // Um arquivo inteiro: vale um minuto, a partir de um quarto da música
-  function arquivo(som, tempos) {
-    const sr = som.sampleRate, dur = Math.min(60, som.duration), de = Math.max(0, Math.min(som.duration * .25, som.duration - dur)), a = Math.floor(de * sr), z = Math.min(som.length, Math.floor((de + dur) * sr)), x = new Float32Array(z - a); for (let c = 0; c < som.numberOfChannels; c++) { const y = som.getChannelData(c); for (let i = a; i < z; i++) x[i - a] += y[i] / som.numberOfChannels; }
-    const o = ouvinte(sr); o.poe(x); const r = analisa(o, tempos); return r && { ...r, um: r.um + de };
-  }
-  /* O microfone. diz recebe cada passo: { fase, titulo, texto, r }. fase: pede, ouve, silencio, achou, incerto ou erro.
-     Em achou, r.um é a hora do tempo 1 no relógio da página (performance.now) */
-  let vez = 0, mic = null, som = null;
-  function para() { vez++; mic?.getTracks().forEach(t => t.stop()); mic = null; som?.close().catch(() => {}); som = null; }
-  const ESPERA = { fase: 'silencio', titulo: 'Reproduza a música no seu dispositivo', texto: 'Ainda não ouvi nada. Aumente o volume ou chegue perto da caixa.' };
-  async function ouve(tempos, diz) {
-    para(); const eu = vez, fim = x => { para(); diz(x); }; diz({ fase: 'pede', titulo: 'Abrindo o microfone', texto: 'Se o celular perguntar, toque em Permitir. O som não é gravado nem enviado.' });
-    let m; try { m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); } catch (e) {
-      if (eu === vez) fim({ fase: 'erro', titulo: e?.name === 'NotAllowedError' ? 'O microfone não foi liberado' : 'Não consegui abrir o microfone', texto: e?.name === 'NotAllowedError' ? 'Libere o microfone para este site nos ajustes do navegador, ou marque com o Toque.' : 'Outro aplicativo pode estar usando. Feche e tente de novo, ou marque com o Toque.' }); return;
-    }
-    if (eu !== vez) { m.getTracks().forEach(t => t.stop()); return; } mic = m;
-    try {
-      const c = som = new (window.AudioContext || window.webkitAudioContext)(), u = URL.createObjectURL(new Blob(["registerProcessor('escuta',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(e){const x=e[0][0];if(!x)return true;if(!this.n)this.t=currentTime;this.b.set(x,this.n);this.n+=x.length;if(this.n>=2048){this.port.postMessage([this.t,this.b]);this.n=0}return true}})"], { type: 'text/javascript' }));
-      await c.audioWorklet.addModule(u); URL.revokeObjectURL(u); await c.resume(); if (eu !== vez) return; const no = new AudioWorkletNode(c, 'escuta', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' }); c.createMediaStreamSource(m).connect(no);
-      const demora = m.getAudioTracks()[0]?.getSettings?.().latency ?? .02; let o = null, ini = 0, quieto = 0, ult = 0, antes = null, abriu = 0;
-      no.port.onmessage = ({ data: [t, x] }) => {
-        if (eu !== vez) return; const agora = performance.now(), dur = x.length / c.sampleRate; abriu ||= agora; let e = 0; for (const v of x) e += v * v; e = Math.sqrt(e / x.length); quieto = e < .0012 ? quieto + dur : 0;
-        // A música ainda não começou, ou parou: a conta recomeça quando o som voltar
-        if (quieto > 1.5 || !o && quieto) { o = antes = null; if (agora - abriu > 45000) { fim({ fase: 'incerto', titulo: 'Não ouvi a música', texto: ESPERA.texto + ' Você também pode marcar com o Toque.' }); return; } if (agora - ult > 400) { ult = agora; diz(agora - abriu > 1200 ? ESPERA : { fase: 'ouve', titulo: 'Ouvindo a música', texto: 'Deixe o celular perto do som.' }); } return; }
-        if (!o) { o = ouvinte(c.sampleRate); ini = t; ult = agora; } o.poe(x); const s = t + dur - ini; if (agora - ult < 900) return; ult = agora;
-        const r = s > 6.5 ? analisa(o, tempos) : null, firme = r && antes && Math.abs(r.bpm / antes.bpm - 1) < .015; antes = r;
-        if (r && firme && r.certeza >= (s < 12 ? .55 : .35) && (r.certo1 || s > 13)) { // espera um pouco mais quando ainda falta certeza do tempo 1
-          const p = performance.now() - (c.currentTime - ini + demora) * 1000 + r.um * 1000; fim({ fase: 'achou', titulo: `${Math.round(r.bpm)} BPM`, texto: r.certo1 ? 'Achei a batida e o tempo 1. Confira ouvindo.' : 'Achei a batida, mas confira o tempo 1. Se cair no lugar errado, toque em Tempo 1 no um da música.', r: { ...r, um: p } }); return; }
-        if (s > 26) { fim({ fase: 'incerto', titulo: 'Não tive certeza do BPM', texto: 'O som chegou, mas sem uma batida clara. Tente num trecho com bateria ou violão, mais alto, ou marque com o Toque.' }); return; }
-        diz({ fase: 'ouve', titulo: 'Ouvindo a música', texto: s < 7 ? 'Deixe o celular perto do som.' : 'Quase lá. Continue tocando.', parte: Math.min(1, s / 14) });
-      };
-    } catch { if (eu === vez) fim({ fase: 'erro', titulo: 'Este navegador não consegue ouvir', texto: 'Atualize o celular ou marque com o Toque.' }); }
-  }
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) para(); });
-  // O BPM quebrado que veio da conta. Perto de um número inteiro vale o inteiro, porque quase toda gravação é feita assim
+  // Perto de um número inteiro vale o inteiro, porque quase toda gravação é feita assim
   const fino = b => Math.abs(b - Math.round(b)) < .2 ? Math.round(b) : b;
-  // O tempo 1 mais perto de agora, contando compassos a partir do que foi ouvido
-  const umAgora = (s, tempos) => { const c = 60000 / s.bpm * tempos; return s.um + Math.floor((performance.now() - s.um) / c) * c; };
-  const quadro = x => `<b>${x.titulo}</b><small>${x.texto}</small>${x.fase === 'ouve' || x.fase === 'silencio' || x.fase === 'pede' ? `<i class="nivel"><i style="width:${Math.round((x.parte || 0) * 100)}%"></i></i>` : ''}`, ligado = x => ['pede', 'ouve', 'silencio'].includes(x?.fase);
-  return { ouvinte, analisa, arquivo, ouve, para, fino, umAgora, quadro, ligado };
+  return { ouvinte, analisa, fino };
 })();
 if (typeof module !== 'undefined') module.exports = Escuta;

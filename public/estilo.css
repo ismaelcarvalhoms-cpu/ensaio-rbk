@@ -1,4 +1,4 @@
-/* Ensaio RBK, página de teste: serve para ouvir a qualidade e ver se o aparelho aguenta. O desenho final vem depois */
+/* Ensaio RBK */
 :root{--c:#19c7b5;--forte:#0a8f83;--esc:#04433f;--fundo:#061013;--up:#10201f;--up2:#1d3634;--mid:#a9bcb9;--sobre:#00211e}
 body{overflow:auto}
 main{max-width:560px;margin:0 auto;padding:calc(20px + var(--cima)) var(--g) calc(32px + var(--baixo))}
@@ -25,3 +25,8 @@ input[type=range]{accent-color:var(--c);width:100%;height:44px}output{font-varia
 #acordes button{flex:none;min-width:58px;height:60px;padding:0 12px;border-radius:10px;font-size:25px;font-weight:800;font-stretch:88%;color:var(--mid)}
 #acordes .on{color:var(--sobre);background:var(--c);font-size:40px;height:78px;padding:0 18px}
 #separando{margin-bottom:18px}#separando .nota{margin-top:8px}#separando .bt{min-height:48px;margin-top:12px;font-size:16px}#faixas a:not([href]){opacity:.35}
+/* Fila e músicas guardadas */
+#filaQuadro,#guardadas{margin-top:32px}.lista{list-style:none;padding:0;margin-top:10px}.lista li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid #ffffff1f;padding:10px 0}
+.lista b{display:block;font-size:18px;font-weight:750;overflow-wrap:anywhere}.lista small{display:block;color:var(--mid);font-size:14px;margin-top:2px}.lista div,.lista .abre{flex:1 1 0;min-width:0;text-align:left}
+.lista button{min-height:48px;padding:0 14px;border-radius:10px;background:var(--up2);font-weight:700}.lista .abre{background:none;padding:4px 0;font-weight:500}.lista progress{flex:0 0 100%;margin-top:2px;height:8px}.lista .erro small{color:#ffb4a8}
+#volta{min-height:44px;margin:-14px 0 6px;color:var(--c);font-weight:700}
