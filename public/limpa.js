@@ -10,29 +10,34 @@ const GRAVE = { voz: 80, bateria: 0, baixo: 25, guitarra: 65, piano: 25, outros:
 
 // ouve(id, de, n) devolve n amostras (esquerda e direita alternadas, -1 a 1) a partir de "de"; fora da música, silêncio
 // forte: o volume normal do instrumento. Quando ele fica muito abaixo disso está em pausa, e o que sobra é resto dos outros
-export async function limpa(ouve, ids, id, ini, n, forte = 0) {
+export const limpa = (ouve, ids, id, ini, n, forte = 0) => limpaVarias(ouve, ids, [{ id, forte, ganho: 1 }], ini, n);
+// Várias de uma vez, já somadas: a mixagem que vai para o arquivo. quais: [{ id, forte, ganho }]
+export async function limpaVarias(ouve, ids, quais, ini, n) {
   const q0 = Math.floor(ini / H) - 4 - VOLTA, q1 = Math.ceil((ini + n) / H) + 1 + VOLTA, Q = q1 - q0 + 1, de = q0 * H, tam = (Q - 1) * H + N;
-  const P = ids.map(() => new Float32Array(Q * BINS)), R = Array(Q), I = Array(Q), eu = ids.indexOf(id);
+  const P = ids.map(() => new Float32Array(Q * BINS)), R = ids.map(() => Array(Q)), I = ids.map(() => Array(Q)), querem = new Set(quais.map(x => ids.indexOf(x.id)));
   const sons = await Promise.all(ids.map(x => ouve(x, de, tam)));
   sons.forEach((x, f) => {
     for (let q = 0; q < Q; q++) {
       const re = new Float64Array(N), im = new Float64Array(N), p = P[f]; for (let i = 0, j = q * H * 2; i < N; i++) { re[i] = x[j++] * janela[i]; im[i] = x[j++] * janela[i]; }
       fft(re, im); for (let k = 0; k < BINS; k++) { const m = N - k & N - 1; p[q * BINS + k] = re[k] ** 2 + im[k] ** 2 + re[m] ** 2 + im[m] ** 2; }
-      if (f === eu) { R[q] = re; I[q] = im; }
+      if (querem.has(f)) { R[f][q] = re; I[f][q] = im; }
     }
   });
-  const suave = (p, q, k) => { let s = 0; for (let a = Math.max(0, q - 1); a <= Math.min(Q - 1, q + 1); a++) for (let b = Math.max(0, k - 1); b <= Math.min(BINS - 1, k + 1); b++) s += p[a * BINS + b]; return s; };
-  const nivel = Float64Array.from({ length: Q }, (_, q) => { let s = 0, c = 0; for (let j = Math.max(0, q * H - VOLTA * H) * 2, z = Math.min(tam, q * H + N + VOLTA * H) * 2; j < z; j += 4) { s += sons[eu][j] ** 2; c++; } return Math.sqrt(s / c); });
-  const e = new Float32Array(n), d = new Float32Array(n), corte = GRAVE[id] * N / TAXA;
-  for (let q = VOLTA; q < Q - VOLTA; q++) {
-    const re = R[q], im = I[q], porta = Math.max(.08, 1 / (1 + (forte * PAUSA / (nivel[q] + 1e-9)) ** 2));
-    for (let k = 0; k < BINS; k++) {
-      let r = 0; for (let f = 0; f < P.length; f++) if (f !== eu) r += suave(P[f], q, k); const s = suave(P[eu], q, k);
-      let g = Math.max(PISO, s / (s + RIVAL * r + 1e-9)); g *= porta; if (k < corte) g *= (k / corte) ** 2;
-      re[k] *= g; im[k] *= g; if (k && k < N / 2) { re[N - k] *= g; im[N - k] *= g; }
+  // A força de cada som em volta de cada ponto: média de 3 instantes por 3 frequências
+  const S = P.map(p => { const v = new Float32Array(Q * BINS), t = new Float32Array(Q * BINS); for (let q = 0; q < Q; q++) for (let k = 0, i = q * BINS; k < BINS; k++, i++) v[i] = p[i] + (k ? p[i - 1] : 0) + (k < BINS - 1 ? p[i + 1] : 0); for (let q = 0; q < Q; q++) for (let k = 0, i = q * BINS; k < BINS; k++, i++) t[i] = v[i] + (q ? v[i - BINS] : 0) + (q < Q - 1 ? v[i + BINS] : 0); return t; });
+  const e = new Float32Array(n), d = new Float32Array(n);
+  for (const { id, forte, ganho } of quais) {
+    const eu = ids.indexOf(id), corte = GRAVE[id] * N / TAXA, nivel = Float64Array.from({ length: Q }, (_, q) => { let s = 0, c = 0; for (let j = Math.max(0, q * H - VOLTA * H) * 2, z = Math.min(tam, q * H + N + VOLTA * H) * 2; j < z; j += 4) { s += sons[eu][j] ** 2; c++; } return Math.sqrt(s / c); });
+    for (let q = VOLTA; q < Q - VOLTA; q++) {
+      const re = R[eu][q], im = I[eu][q], porta = Math.max(.08, 1 / (1 + (forte * PAUSA / (nivel[q] + 1e-9)) ** 2)) * ganho;
+      for (let k = 0; k < BINS; k++) {
+        const i = q * BINS + k, s = S[eu][i]; let r = 0; for (let f = 0; f < S.length; f++) if (f !== eu) r += S[f][i];
+        let g = Math.max(PISO, s / (s + RIVAL * r + 1e-9)) * porta; if (k < corte) g *= (k / corte) ** 2;
+        re[k] *= g; im[k] *= g; if (k && k < N / 2) { re[N - k] *= g; im[N - k] *= g; }
+      }
+      for (let i = 0; i < N; i++) im[i] = -im[i]; fft(re, im); // a volta é a mesma conta com o sinal trocado
+      const z = de + q * H - ini; for (let i = Math.max(0, -z); i < N && z + i < n; i++) { e[z + i] += re[i] * janela[i] / N / 2; d[z + i] -= im[i] * janela[i] / N / 2; }
     }
-    for (let i = 0; i < N; i++) im[i] = -im[i]; fft(re, im); // a volta é a mesma conta com o sinal trocado
-    const z = de + q * H - ini; for (let i = Math.max(0, -z); i < N && z + i < n; i++) { e[z + i] += re[i] * janela[i] / N / 2; d[z + i] -= im[i] * janela[i] / N / 2; }
   }
   return [e, d];
 }

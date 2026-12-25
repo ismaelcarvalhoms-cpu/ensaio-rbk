@@ -45,3 +45,16 @@ test('a letra: corrigir guarda as horas, e cada acorde cai na sua palavra', asyn
   const c = comCifra(l, [[2, 0, 0, -1], [10.05, 9, 1, -1], [11.4, 5, 0, -1], [30, 7, 0, -1]]); assert.deepEqual(c.map(v => v.palavras ? v.palavras.map(p => p.ac) : v.ac), [[0], [[1], [], [], [2], []], [3]]);
   assert.deepEqual(leAcorde('F#m7/C#'), [6, 'm7', 1]); assert.deepEqual(leAcorde('Bb'), [10, '', -1]); assert.equal(leAcorde('H'), null);
 });
+
+test('baixar mixado: volumes, tom, velocidade e metrônomo saem no lugar certo', async () => {
+  const { mistura } = await import('../public/mix.js'), total = TX * 8, ids = ['voz', 'bateria', 'baixo'];
+  const som = { voz: t => .2 * Math.sin(2 * Math.PI * 440 * t), bateria: t => .5 * Math.sin(2 * Math.PI * 180 * t) * Math.exp(-(t % 1) * 40), baixo: t => .3 * Math.sin(2 * Math.PI * 110 * t) };
+  const ouve = async (id, de, n) => { const x = new Float32Array(2 * n); for (let i = 0; i < n; i++) { const t = (de + i) / TX; if (t >= 0 && t < 8) x[2 * i] = x[2 * i + 1] = som[id](t); } return x; };
+  const faz = async o => { const l = []; await mistura({ total, so: null, limpeza: false, semitons: 0, vel: 1, cliques: [], ...o }, ouve, ids, s => l.push(s[0])); const x = new Float32Array(l.reduce((s, p) => s + p.length, 0)); let k = 0; for (const p of l) { x.set(p, k); k += p.length; } return x; };
+  const forca = (x, f, a = TX * 2, n = TX * 3) => { let c = 0, s = 0; for (let i = 0; i < n; i++) { const w = 2 * Math.PI * f * i / TX; c += x[a + i] * Math.cos(w); s += x[a + i] * Math.sin(w); } return 2 * Math.hypot(c, s) / n; };
+  const golpes = x => { const h = []; for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > .3 && (!h.length || i / TX - h.at(-1) > .3)) h.push(i / TX); return h; };
+  const a = await faz({ faixas: { voz: .25, baixo: 1 } }); assert.equal(a.length, total); assert.ok(Math.abs(forca(a, 440) / forca(a, 110) - .05 / .3) < .01); assert.ok(Math.abs(Math.max(...a.slice(TX, 2 * TX)) - .92) < .02);
+  const b = await faz({ faixas: { voz: 1 }, semitons: 2, vel: .8 }); assert.equal(b.length, total / .8); assert.ok(forca(b, 440 * 2 ** (2 / 12)) > .7); assert.ok(forca(b, 440) < .1);
+  const c = golpes(await faz({ faixas: { bateria: 1 }, semitons: 3, vel: .8 })); assert.equal(c.length, 8); c.forEach((h, i) => assert.ok(Math.abs(h - i / .8) < .03, `golpe ${i} em ${h}`));
+  const d = golpes(await faz({ faixas: { voz: .0001 }, vel: .5, cliques: [[1, 1], [2, 0], [3, 0]] })); assert.deepEqual(d.map(h => Math.round(h * 100) / 100), [2, 4, 6]);
+});
