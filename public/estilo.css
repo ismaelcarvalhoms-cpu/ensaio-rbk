@@ -13,6 +13,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:24px}
 h1{font-size:23px;font-weight:var(--forca);letter-spacing:-.025em;line-height:1}h1 span{font-weight:450}
 h2{font-size:19px;font-weight:var(--forca);letter-spacing:-.015em;line-height:1.2}
 .frase{font-size:clamp(32px,9.5vw,40px);font-weight:var(--forca);letter-spacing:-.035em;line-height:1.06;margin-bottom:26px;text-wrap:balance}
+#tema{margin-left:auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--botao);color:inherit;flex:none}#tema svg{width:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}[data-tema=claro] .sol,:root:not([data-tema=claro]) .lua{display:none}
 .nota,small{color:var(--suave);font-size:14px}.nota{margin-top:12px}details p{margin-top:8px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:"";width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);margin-left:10px}[open]>summary::after{transform:rotate(225deg) translate(-3px,-3px)}
 .bt{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;border-radius:var(--canto);background:var(--acao);color:var(--sobre);font-weight:650;font-size:17px;cursor:pointer;padding:8px 18px;text-align:center}
 .bt.claro{background:var(--botao);color:var(--tinta);margin-top:10px}
@@ -64,7 +65,7 @@ output,small{font-variant-numeric:tabular-nums}.horas{text-align:right;line-heig
 /* Computador: as músicas à esquerda e a música aberta no resto da tela, sem rolar a página */
 @media(min-width:960px){
 main{max-width:none;height:100dvh;min-height:560px;padding:0;display:grid;grid-template:auto minmax(0,1fr)/clamp(300px,23vw,380px) minmax(0,1fr)}
-header{grid-area:1/1;margin:0;padding:22px 24px 14px;background:var(--lado);color:var(--ladoTinta)}
+#tema{background:var(--ladoBotao)}header{grid-area:1/1;margin:0;padding:22px 24px 14px;background:var(--lado);color:var(--ladoTinta)}
 #escolhe,#escolhe[hidden]{grid-area:2/1;display:block!important;overflow-y:auto;padding:6px 24px 24px;background:var(--lado);color:var(--ladoTinta);scrollbar-width:thin;scrollbar-color:var(--ladoBotao) transparent}
 #escolhe .nota,#escolhe small{color:var(--ladoSuave)}#escolhe .bt{min-height:48px;font-size:16px}#escolhe .bt:not(.claro){background:var(--ladoAcao);color:var(--ladoSobre)}#escolhe .bt.claro,.lista button{background:var(--ladoBotao);color:var(--ladoTinta)}.lista li{border-color:var(--ladoRisco)}#guardadas,#filaQuadro{margin-top:22px}
 .frase{display:none}
@@ -95,4 +96,8 @@ header{grid-area:1/1;margin:0;padding:22px 24px 14px;background:var(--lado);colo
 body{font-family:Prisma,system-ui,sans-serif}:is(#alerta,#separando,.lista li){border-radius:16px}#acordes .on{padding-left:0;font-size:54px;letter-spacing:-.05em}
 [data-id=voz]{--cor:#ff8a70}[data-id=bateria]{--cor:#f2c866}[data-id=baixo]{--cor:#7fd6c2}[data-id=guitarra]{--cor:#8db8ff}[data-id=piano]{--cor:#e6a3d6}[data-id=outros]{--cor:#cfcac0}
 
+/* Tema claro: a mesma forma, com cada trilha na cor do seu instrumento */
+[data-tema=claro]{color-scheme:light;--fundo:#fff;--base:#fff;--tinta:#15161a;--suave:#5a5f6a;--painel:#eef1fb;--botao:#eceef2;--risco:#e2e4ea;--trilho:#d3d7df;--acao:#1d45f5;--sobre:#fff;--foco:#15161a;--erro:#c22b1a;--cantoOnda:12px;--acorde:#15161a;--ligado:#15161a;--ligadoTinta:#fff;--lado:#f2f3f7;--ladoTinta:#15161a;--ladoSuave:#575c67;--ladoBotao:#e0e3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
+[data-tema=claro] #faixas{--altura:50px}[data-tema=claro] #faixas li{--caixa:color-mix(in srgb,var(--cor) 13%,#fff);--resto:color-mix(in srgb,var(--cor) 45%,#fff)}
+[data-tema=claro] [data-id=voz]{--cor:#1d45f5}[data-tema=claro] [data-id=bateria]{--cor:#e8432e}[data-tema=claro] [data-id=baixo]{--cor:#8a3ffc}[data-tema=claro] [data-id=guitarra]{--cor:#e09000}[data-tema=claro] [data-id=piano]{--cor:#00966d}[data-tema=claro] [data-id=outros]{--cor:#5d6878}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
