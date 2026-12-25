@@ -8,6 +8,7 @@
   let salvo; try { salvo = localStorage.getItem('ensaio-claro-escuro'); } catch {}
   poe(salvo === 'escuro' ? 'escuro' : 'claro');
   document.addEventListener('DOMContentLoaded', () => {
+    const abre = document.querySelector('#abre'); abre.onclick = () => abre.remove(); abre.addEventListener('animationend', e => { if (e.target === abre) abre.remove(); });
     poe(raiz.dataset.tema);
     document.querySelector('#tema').onclick = () => { const t = raiz.dataset.tema === 'claro' ? 'escuro' : 'claro'; poe(t); try { localStorage.setItem('ensaio-claro-escuro', t); } catch {} };
   });

@@ -64,17 +64,32 @@ output,small{font-variant-numeric:tabular-nums}.horas{text-align:right;line-heig
 #letra :is(input,textarea){width:100%;padding:12px;border:1px solid var(--risco);border-radius:12px;background:var(--painel);color:var(--tinta);font:inherit;font-size:17px}#letra textarea{display:block;height:46vh;margin-top:6px;line-height:1.5;resize:vertical}#letra label{display:block;font-size:15px;color:var(--suave)}
 #letra :is(.busca,.troca) button,#letra>button:not(.bt){min-height:46px;padding:0 16px;border-radius:var(--canto);background:var(--botao);color:var(--tinta);font-size:16px}#letra>button{margin-top:12px}.busca{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:18px}.busca label{flex:1 1 220px}.busca input{margin-top:6px}.troca{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0}#letra .troca input{width:110px}.troca small{flex-basis:100%;font-size:15px;color:var(--erro)}
 #vazio{display:none}
+/* Quem fez: assinatura do kit iMoisés Conecta. O "i" é sempre laranja; mascote e nome em petróleo no claro e em branco no escuro */
+@font-face{font-family:Manrope;src:url(dev/manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
+.mascote{display:block;width:1.8em;height:1.8em;flex:none;background:currentColor;-webkit-mask:url(dev/mascote-forte.svg) center/contain no-repeat;mask:url(dev/mascote-forte.svg) center/contain no-repeat}.mascote.fino{-webkit-mask-image:url(dev/mascote-fino.svg);mask-image:url(dev/mascote-fino.svg)}
+.imc{font-family:Manrope,system-ui,sans-serif;font-weight:800;letter-spacing:-.01em}.imc i{font-style:normal;color:#ff8a3d}
+footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-align:center;font:500 14px/1.5 Manrope,system-ui,sans-serif;color:var(--suave)}footer b,footer .mascote{color:var(--dev)}footer p:last-child{font-size:13px}
+.feito{display:flex;align-items:center;justify-content:center;gap:.5em;font-size:16px;margin-bottom:8px;white-space:nowrap}
+@media(max-width:959px){main{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}footer{margin-top:auto}:is(#escolhe,#ouve){margin-bottom:36px}}
+/* Abertura: aparece suave, fica até 1,8 segundo e dá lugar ao app. Um toque pula */
+#abre{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(36px,9vh,84px);padding:24px;background:#1d45f5;color:#fff;text-align:center;animation:sai .4s 1.8s ease-in-out both}
+[data-tema=escuro] #abre{background:#0f1320}
+#abre>*{animation:chega .5s ease-out both}#abre .dev{animation-delay:.2s}#abre svg{display:block;width:clamp(104px,19vh,168px);margin:0 auto 22px;overflow:visible}.nome{font-size:clamp(38px,7vh,56px);font-weight:700;letter-spacing:-.035em;line-height:1}.nome span{font-weight:450}
+.pista{animation:separa .6s .15s cubic-bezier(.2,.8,.3,1) both}.pista:nth-of-type(2){animation-delay:.24s}.pista:nth-of-type(3){animation-delay:.33s}
+#abre .dev{display:grid;justify-items:center;gap:8px}#abre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}#abre .mascote{width:clamp(72px,12vh,96px);height:clamp(72px,12vh,96px)}#abre .imc{font-size:24px;line-height:1.2}
+@keyframes chega{from{opacity:0}}@keyframes separa{from{opacity:0;transform:translateX(-14px)}}@keyframes sai{to{opacity:0;visibility:hidden}}
 
 
 /* Computador: as músicas à esquerda e a música aberta no resto da tela, sem rolar a página */
 @media(min-width:960px){
-main{max-width:none;height:100dvh;min-height:560px;padding:0;display:grid;grid-template:auto minmax(0,1fr)/clamp(300px,23vw,380px) minmax(0,1fr)}
+main{max-width:none;height:100dvh;min-height:560px;padding:0;display:grid;grid-template:auto minmax(0,1fr) auto/clamp(300px,23vw,380px) minmax(0,1fr)}
+footer{grid-area:3/1;margin:0;padding:14px 16px 16px;background:var(--lado);border-color:var(--ladoRisco);color:var(--ladoSuave)}
 #tema{background:var(--ladoBotao)}header{grid-area:1/1;margin:0;padding:22px 24px 14px;background:var(--lado);color:var(--ladoTinta)}
 #escolhe,#escolhe[hidden]{grid-area:2/1;display:block!important;overflow-y:auto;padding:6px 24px 24px;background:var(--lado);color:var(--ladoTinta);scrollbar-width:thin;scrollbar-color:var(--ladoBotao) transparent}
 #escolhe .nota,#escolhe small{color:var(--ladoSuave)}#escolhe .bt{min-height:48px;font-size:16px}#escolhe .bt:not(.claro){background:var(--ladoAcao);color:var(--ladoSobre)}#escolhe .bt.claro,.lista button{background:var(--ladoBotao);color:var(--ladoTinta)}.lista li{border-color:var(--ladoRisco)}#guardadas,#filaQuadro{margin-top:22px}
 .frase{display:none}
 .lista .abre{flex:1 1 110px;background:none;padding:4px 0}.lista li:has(.abre){gap:0;padding:7px 4px 7px 10px;margin:0 -10px;border-radius:var(--canto);border-top:0}.lista li:has(.abre) button:not(.abre){background:none;color:var(--ladoSuave);min-height:40px;font-size:14px;padding:0 7px}.lista li:has(.abre) button:not(.abre):hover{color:var(--ladoTinta);text-decoration:underline;text-underline-offset:3px}.lista li:has([aria-current]){background:var(--ladoAtual)}.lista li:has(.abre):hover{background:var(--ladoAtual)}
-#ouve,#vazio{grid-area:1/2/3/3}
+#ouve,#vazio{grid-area:1/2/4/3}
 #ouve{display:flex;flex-direction:column;overflow-y:auto;padding:24px clamp(24px,3vw,48px) 0;--g:clamp(24px,3vw,48px)}
 #ouve>*{flex:none}#volta,#outra{display:none}
 .cab{display:flex;align-items:baseline;gap:18px;margin-bottom:10px}.cab #nome{flex:1;font-size:clamp(26px,2.4vw,36px)}
@@ -96,11 +111,11 @@ main{max-width:none;height:100dvh;min-height:560px;padding:0;display:grid;grid-t
 
 /* Visual Pistas: a mesa de um estúdio, com uma cor para cada instrumento. Primeiro o tema claro, depois o escuro */
 @font-face{font-family:Pistas;src:url(marca/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:light;--simbolo:url(marca/simbolo.svg);--forca:700;--fundo:#fff;--base:#fff;--tinta:#0e1116;--suave:#5b626e;--painel:#eef2ff;--botao:#eceef2;--risco:#e1e4ea;--trilho:#d5d9e1;--acao:#1d45f5;--sobre:#fff;--foco:#0e1116;--erro:#c22b1a;--canto:9px;--cantoOnda:7px;--ponto:3px;--acorde:#fff;--acordeFundo:#0e1116;--ligado:#0e1116;--ligadoTinta:#fff;--lado:#f1f3f7;--ladoTinta:#0e1116;--ladoSuave:#575e6a;--ladoBotao:#dfe3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
+:root{color-scheme:light;--dev:#0e3b43;--simbolo:url(marca/simbolo.svg);--forca:700;--fundo:#fff;--base:#fff;--tinta:#0e1116;--suave:#5b626e;--painel:#eef2ff;--botao:#eceef2;--risco:#e1e4ea;--trilho:#d5d9e1;--acao:#1d45f5;--sobre:#fff;--foco:#0e1116;--erro:#c22b1a;--canto:9px;--cantoOnda:7px;--ponto:3px;--acorde:#fff;--acordeFundo:#0e1116;--ligado:#0e1116;--ligadoTinta:#fff;--lado:#f1f3f7;--ladoTinta:#0e1116;--ladoSuave:#575e6a;--ladoBotao:#dfe3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
 body{font-family:Pistas,system-ui,sans-serif}
 #faixas{--altura:50px}#faixas li{--caixa:color-mix(in srgb,var(--cor) 13%,var(--fundo));--resto:color-mix(in srgb,var(--cor) 45%,var(--fundo))}
 [data-id=voz]{--cor:#1d45f5}[data-id=bateria]{--cor:#e8432e}[data-id=baixo]{--cor:#8a3ffc}[data-id=guitarra]{--cor:#e09000}[data-id=piano]{--cor:#00966d}[data-id=outros]{--cor:#5d6878}
-[data-tema=escuro]{color-scheme:dark;--fundo:#0f1320;--base:#0f1320;--tinta:#f2f4fb;--suave:#a3abc0;--painel:#1b2238;--botao:#232a3f;--risco:#252c41;--trilho:#38415c;--acao:#3f62ff;--foco:#8fd3ff;--erro:#ff9d8c;--acorde:#0f1320;--acordeFundo:#f2f4fb;--ligado:#f2f4fb;--ligadoTinta:#0f1320;--lado:#171c2d;--ladoTinta:#f2f4fb;--ladoSuave:#a9b1c5;--ladoBotao:#29314a;--ladoRisco:#29314a;--ladoAtual:#232b43;--ladoAcao:#3f62ff}
+[data-tema=escuro]{color-scheme:dark;--dev:#fff;--fundo:#0f1320;--base:#0f1320;--tinta:#f2f4fb;--suave:#a3abc0;--painel:#1b2238;--botao:#232a3f;--risco:#252c41;--trilho:#38415c;--acao:#3f62ff;--foco:#8fd3ff;--erro:#ff9d8c;--acorde:#0f1320;--acordeFundo:#f2f4fb;--ligado:#f2f4fb;--ligadoTinta:#0f1320;--lado:#171c2d;--ladoTinta:#f2f4fb;--ladoSuave:#a9b1c5;--ladoBotao:#29314a;--ladoRisco:#29314a;--ladoAtual:#232b43;--ladoAcao:#3f62ff}
 [data-tema=escuro] #faixas li{--caixa:color-mix(in srgb,var(--cor) 20%,var(--fundo));--resto:color-mix(in srgb,var(--cor) 52%,var(--fundo))}
 [data-tema=escuro] [data-id=voz]{--cor:#7d97ff}[data-tema=escuro] [data-id=bateria]{--cor:#ff7a66}[data-tema=escuro] [data-id=baixo]{--cor:#b98aff}[data-tema=escuro] [data-id=guitarra]{--cor:#ffc53d}[data-tema=escuro] [data-id=piano]{--cor:#3ed3a4}[data-tema=escuro] [data-id=outros]{--cor:#a4afc4}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}.pista{animation:none}}
