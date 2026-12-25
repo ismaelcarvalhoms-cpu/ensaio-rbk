@@ -85,3 +85,8 @@ export function primeiroNome(arquivo, dentro = {}) {
 export const paraArquivo = s => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
 // O padrão dos arquivos: Música - Artista - Trilha Baixo
 export const nomeDoArquivo = (m, ...fim) => paraArquivo([m.nome, m.artista, ...fim].filter(Boolean).join(' - ')) || 'Música';
+// O nome gravado dentro do MP3 (ID3), para aparecer em quem toca o áudio. O final vai entre parênteses, que a leitura do nome sabe tirar
+export function etiqueta(nome, artista, fim) {
+  const quadro = (id, t) => { const b = [1, 255, 254]; for (let i = 0; i < t.length; i++) b.push(t.charCodeAt(i) & 255, t.charCodeAt(i) >> 8); return [...id].map(c => c.charCodeAt(0)).concat([b.length >>> 24, b.length >> 16 & 255, b.length >> 8 & 255, b.length & 255, 0, 0], b); };
+  const q = [...nome ? quadro('TIT2', fim ? `${nome} (${fim})` : nome) : [], ...artista ? quadro('TPE1', artista) : []], n = q.length; return new Uint8Array(n ? [73, 68, 51, 3, 0, 0, n >> 21 & 127, n >> 14 & 127, n >> 7 & 127, n & 127, ...q] : []);
+}
