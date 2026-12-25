@@ -106,7 +106,6 @@ function fechaFormNome() { guardaNome(); $('#formNome').hidden = true; if (ult) 
 const escreveuNome = () => { clearTimeout(digitando?.espera); digitando = { id: ult.id, espera: setTimeout(guardaNome, 400) }; };
 $('#formNome').oninput = escreveuNome; addEventListener('pagehide', guardaNome);
 $('#mudaNome').onclick = () => { if (!$('#formNome').hidden) return fechaFormNome(); const [n, a] = camposNome; n.value = semNome(ult) ? '' : ult.nome; a.value = ult.artista || ''; $('#formNome').hidden = false; $('#mudaNome').textContent = 'Fechar'; n.focus(); };
-$('#troca').onclick = () => { const [n, a] = camposNome;[n.value, a.value] = [a.value, n.value]; escreveuNome(); guardaNome(); };
 $('#formNome').onsubmit = e => { e.preventDefault(); fechaFormNome(); };
 /* A janela do nome, antes de baixar. A pessoa confere música e artista e escreve o final, como "Evidência do baixo".
    Devolve o final escolhido, ou null se ela desistiu. Sem "fim" para mudar, só pergunta que música é */
@@ -438,7 +437,7 @@ $('#mandaMix').onclick = async () => { if (mixPronta) return manda(mixPronta); c
 
 /* Repetir um trecho: um toque marca o começo, outro marca o fim e já repete, o terceiro desliga */
 let laco = null;
-function contaLaco() { const b = $('#laco'); b.children[1].textContent = !laco ? 'Repetir' : laco.length < 2 ? 'Marcar fim' : 'Parar'; b.title = laco ? '' : 'Repetir um trecho: toque no começo e depois no fim'; b.setAttribute('aria-pressed', !!laco); $('#lacoDiz').hidden = !laco; $('#lacoDiz').textContent = !laco ? '' : laco.length < 2 ? `O trecho começa em ${minutos(laco[0])}. Toque em Marcar fim quando ele acabar.` : `Repetindo de ${minutos(laco[0])} a ${minutos(laco[1])}`; }
+function contaLaco() { const b = $('#laco'); b.children[1].textContent = !laco ? 'Repetir' : laco.length < 2 ? 'Fim' : 'Parar'; b.title = laco ? '' : 'Repetir um trecho: toque no começo e depois no fim'; b.setAttribute('aria-pressed', !!laco); $('#lacoDiz').hidden = !laco; $('#lacoDiz').textContent = !laco ? '' : laco.length < 2 ? `Começa em ${minutos(laco[0])}. Toque em Fim para repetir.` : `Repetindo de ${minutos(laco[0])} a ${minutos(laco[1])}`; }
 $('#laco').onclick = () => { const t = agora(); if (!laco) laco = [t]; else if (laco.length === 2) laco = null; else if (t - laco[0] > 1) laco.push(t); else laco = [t]; contaLaco(); if (laco?.length === 2 && tocando) vaiPara(laco[0]); };
 
 /* Letra com cifra. A IA ouve a voz separada, a internet confere as palavras e os acordes entram em cima delas */
@@ -647,6 +646,8 @@ $('#lento').onclick = () => velocidade(vel - .05); $('#rapido').onclick = () => 
 $('#limpeza').onclick = () => { limpeza = !limpeza; mixPronta = null; isola(isolada); };
 $('#metro').onclick = () => { clique = !clique; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); };
 $('#volta').onclick = vaiParaLista;
+// O painel de tocar recolhe para um ponto e reabre com um toque embaixo. Só some quando a pessoa pede
+const recolhe = sim => { $('#ouve').classList.toggle('recolhido', sim); $(sim ? '#reabre' : '#recolhe').focus({ preventScroll: true }); }; $('#recolhe').onclick = () => recolhe(true); $('#reabre').onclick = () => recolhe(false);
 const pula = s => vaiPara(Math.max(0, Math.min(ult.dura - .1, agora() + s))); $('#volta5').onclick = () => pula(-5); $('#avanca5').onclick = () => pula(5);
 for (const b of document.querySelectorAll('[data-passos]')) b.onclick = () => { const abre = $('#passos').classList.toggle('abre'); for (const x of document.querySelectorAll('[data-passos]')) x.setAttribute('aria-expanded', abre); }; // no celular, Tom e Velocidade abrem ao toque
 // No computador: soltar arquivos na janela, espaço para tocar e setas para voltar ou avançar 5 segundos
