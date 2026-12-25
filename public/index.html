@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-visual="2">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <title>Ensaio RBK</title>
@@ -13,20 +13,16 @@
 <meta property="og:description" content="Cada instrumento separado, para estudar.">
 <meta property="og:url" content="https://ensaio-rbk.vercel.app/">
 <meta property="og:locale" content="pt_BR">
-<meta property="og:image" content="https://ensaio-rbk.vercel.app/marca/2/capa.jpg">
+<meta property="og:image" content="https://ensaio-rbk.vercel.app/marca/capa.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Símbolo e nome do Ensaio RBK">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="marca/2/simbolo.svg" type="image/svg+xml">
-<link rel="icon" href="marca/2/32.png" sizes="32x32" type="image/png">
-<link rel="apple-touch-icon" href="marca/2/180.png">
-<link rel="manifest" href="marca/2/app.webmanifest">
-<script>
-// Enquanto o visual não é escolhido, ?visual=1, 2 ou 3 mostra cada proposta
-{ const v = new URLSearchParams(location.search).get('visual'); if (/^[13]$/.test(v)) { document.documentElement.dataset.visual = v; for (const l of document.querySelectorAll('link[href^="marca/2/"]')) l.setAttribute('href', l.getAttribute('href').replace('/2/', `/${v}/`)); document.querySelector('[name=theme-color]').content = v === '1' ? '#ffffff' : '#4b0d25'; } }
-</script>
+<link rel="icon" href="marca/simbolo.svg" type="image/svg+xml">
+<link rel="icon" href="marca/32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="marca/180.png">
+<link rel="manifest" href="marca/app.webmanifest">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>

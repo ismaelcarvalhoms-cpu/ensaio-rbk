@@ -1,4 +1,4 @@
-/* Ensaio RBK. As medidas são as mesmas para todos; cada visual troca letra, cores e formas no fim do arquivo */
+/* Ensaio RBK. As medidas são as mesmas para todos; letra, cores e formas do visual Prisma estão no fim do arquivo */
 :root{--cima:env(safe-area-inset-top,0px);--baixo:env(safe-area-inset-bottom,0px);--g:18px}
 *{box-sizing:border-box;min-width:0;margin:0}
 html{height:100%;background:var(--fundo);-webkit-text-size-adjust:100%}
@@ -89,21 +89,10 @@ header{grid-area:1/1;margin:0;padding:22px 24px 14px;background:var(--lado);colo
 @media(max-width:350px){#faixas b{font-size:16px}#faixas button{padding:0 9px}#toca{min-width:104px;padding:0 12px}}
 @media(hover:hover){.bt:hover{filter:brightness(1.06)}}
 
-/* 1. Pistas: a mesa de um estúdio, clara, com uma cor para cada instrumento */
-@font-face{font-family:L1;src:url(marca/1/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
-[data-visual="1"]{color-scheme:light;--simbolo:url(marca/1/simbolo.svg);--forca:700;--fundo:#fff;--base:#fff;--tinta:#0e1116;--suave:#5b626e;--painel:#eef2ff;--botao:#eceef2;--risco:#e1e4ea;--trilho:#d5d9e1;--acao:#1d45f5;--sobre:#fff;--foco:#0e1116;--erro:#c22b1a;--canto:9px;--cantoOnda:7px;--ponto:3px;--acorde:#fff;--acordeFundo:#0e1116;--ligado:#0e1116;--ligadoTinta:#fff;--lado:#f1f3f7;--ladoTinta:#0e1116;--ladoSuave:#575e6a;--ladoBotao:#dfe3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
-[data-visual="1"] body{font-family:L1,system-ui,sans-serif}
-[data-visual="1"] #faixas li{--caixa:color-mix(in srgb,var(--cor) 13%,#fff);--resto:color-mix(in srgb,var(--cor) 45%,#fff)}[data-visual="1"] #faixas{--altura:50px}
-[data-visual="1"] [data-id=voz]{--cor:#1d45f5}[data-visual="1"] [data-id=bateria]{--cor:#e8432e}[data-visual="1"] [data-id=baixo]{--cor:#8a3ffc}[data-visual="1"] [data-id=guitarra]{--cor:#e09000}[data-visual="1"] [data-id=piano]{--cor:#00966d}[data-visual="1"] [data-id=outros]{--cor:#5d6878}
+/* Visual Prisma: grafite e marfim; a cor só aparece no som que já tocou */
+@font-face{font-family:Prisma;src:url(marca/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--simbolo:url(marca/simbolo.svg);--forca:600;--fundo:#1c1c1f;--base:#1c1c1f;--tinta:#f3f1ec;--suave:#a9a7a2;--painel:#28282c;--botao:#303035;--risco:#35353a;--trilho:#46464c;--acao:#f3f1ec;--sobre:#1c1c1f;--foco:#7fd6c2;--erro:#ff9c86;--canto:999px;--cantoOnda:0;--ponto:50%;--acorde:#f3f1ec;--acordeFundo:none;--ligado:#4a4a51;--ligadoTinta:#f3f1ec;--caixa:none;--resto:#56565d;--lado:#26262a;--ladoTinta:#f3f1ec;--ladoSuave:#aeaca7;--ladoBotao:#38383e;--ladoRisco:#3a3a40;--ladoAtual:#323237;--ladoAcao:#f3f1ec;--ladoSobre:#1c1c1f}
+body{font-family:Prisma,system-ui,sans-serif}:is(#alerta,#separando,.lista li){border-radius:16px}#acordes .on{padding-left:0;font-size:54px;letter-spacing:-.05em}
+[data-id=voz]{--cor:#ff8a70}[data-id=bateria]{--cor:#f2c866}[data-id=baixo]{--cor:#7fd6c2}[data-id=guitarra]{--cor:#8db8ff}[data-id=piano]{--cor:#e6a3d6}[data-id=outros]{--cor:#cfcac0}
 
-/* 2. Prisma: grafite e marfim; a cor só aparece no som que já tocou */
-@font-face{font-family:L2;src:url(marca/2/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
-[data-visual="2"]{color-scheme:dark;--simbolo:url(marca/2/simbolo.svg);--forca:600;--fundo:#1c1c1f;--base:#1c1c1f;--tinta:#f3f1ec;--suave:#a9a7a2;--painel:#28282c;--botao:#303035;--risco:#35353a;--trilho:#46464c;--acao:#f3f1ec;--sobre:#1c1c1f;--foco:#7fd6c2;--erro:#ff9c86;--canto:999px;--cantoOnda:0;--ponto:50%;--acorde:#f3f1ec;--acordeFundo:none;--ligado:#4a4a51;--ligadoTinta:#f3f1ec;--caixa:none;--resto:#56565d;--lado:#26262a;--ladoTinta:#f3f1ec;--ladoSuave:#aeaca7;--ladoBotao:#38383e;--ladoRisco:#3a3a40;--ladoAtual:#323237;--ladoAcao:#f3f1ec;--ladoSobre:#1c1c1f}
-[data-visual="2"] body{font-family:L2,system-ui,sans-serif}[data-visual="2"] :is(#alerta,#separando,.lista li){border-radius:16px}[data-visual="2"] #acordes .on{padding-left:0;font-size:54px;letter-spacing:-.05em}
-[data-visual="2"] [data-id=voz]{--cor:#ff8a70}[data-visual="2"] [data-id=bateria]{--cor:#f2c866}[data-visual="2"] [data-id=baixo]{--cor:#7fd6c2}[data-visual="2"] [data-id=guitarra]{--cor:#8db8ff}[data-visual="2"] [data-id=piano]{--cor:#e6a3d6}[data-visual="2"] [data-id=outros]{--cor:#cfcac0}
-
-/* 3. Ritornelo: o sinal de repetir da partitura, em vinho, coral e rosa claro */
-@font-face{font-family:L3;src:url(marca/3/letra.woff2) format("woff2");font-weight:400 900;font-display:swap}
-[data-visual="3"]{color-scheme:light;--simbolo:url(marca/3/simbolo.svg);--forca:800;--fundo:#ffe9e4;--base:#ffe9e4;--tinta:#3a081b;--suave:#7d4655;--painel:#ffd9d2;--botao:#fcd3cb;--risco:#f0c1b9;--trilho:#e9b3aa;--acao:#4b0d25;--sobre:#ffe9e4;--foco:#ff5c45;--erro:#b3200b;--canto:4px;--cantoOnda:0;--ponto:0;--acorde:#ffe9e4;--acordeFundo:#4b0d25;--ligado:#4b0d25;--ligadoTinta:#ffe9e4;--caixa:none;--resto:#dba49d;--cor:#4b0d25;--lado:#4b0d25;--ladoTinta:#ffe9e4;--ladoSuave:#e3aeb0;--ladoBotao:#6b2540;--ladoRisco:#6b2540;--ladoAtual:#64203a;--ladoAcao:#ff7a65;--ladoSobre:#3a081b}
-[data-visual="3"] body{font-family:L3,system-ui,sans-serif}[data-visual="3"] #faixas b::before{display:none}[data-visual="3"] .cifra{margin-inline:calc(var(--g)*-1);padding:8px var(--g) 12px;background:#ff7a65}[data-visual="3"] :is(#acordes button:not(.on),.cifra .nota){color:#5a1228}[data-visual="3"] #faixas button[aria-label^=Isolar][aria-pressed=true]{background:#ff7a65;color:#3a081b}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
