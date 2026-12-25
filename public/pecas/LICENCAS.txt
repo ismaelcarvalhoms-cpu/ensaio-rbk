@@ -1,0 +1,3 @@
+ort.mjs, ort-wasm.mjs, ort.wasm.gz: ONNX Runtime Web 1.31.1, licença MIT, (c) Microsoft Corporation. https://github.com/microsoft/onnxruntime
+tom.mjs: Signalsmith Stretch 1.3.2, licença MIT, (c) Geraint Luff / Signalsmith Audio. https://github.com/Signalsmith-Audio/signalsmith-stretch
+Modelo (baixado do Hugging Face, não fica aqui): HTDemucs 6s, licença MIT, (c) Meta Platforms. Versões ONNX de StemSplitio e kramp.

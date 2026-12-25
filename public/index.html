@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Ensaio RBK</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#061013">
+<link rel="stylesheet" href="rbk/base.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <header><h1>Ensaio RBK</h1><p>Separe os instrumentos da sua música</p></header>
+
+  <section id="escolhe">
+    <p id="alerta" role="alert" hidden></p>
+    <label class="bt" for="arquivo">Escolher música ou vídeo</label>
+    <input id="arquivo" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov">
+    <p class="nota">De um vídeo, o app usa só o áudio. O arquivo não sai deste aparelho. Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p>
+    <button id="ultima" class="bt claro" hidden>Abrir a última separação</button>
+  </section>
+
+  <section id="anda" hidden>
+    <h2 id="fase">Abrindo o áudio</h2>
+    <progress id="barra" max="1"></progress>
+    <p id="resta" class="nota" aria-live="polite"></p>
+    <p class="nota">Deixe esta tela aberta até terminar.</p>
+    <button id="para" class="bt claro">Cancelar</button>
+  </section>
+
+  <section id="ouve" hidden>
+    <h2 id="nome"></h2>
+    <div id="separando" hidden><p><b>Ainda separando.</b> Já dá para ouvir o começo.</p><progress id="barraOuve" max="1" aria-label="Separação"></progress><p id="restaOuve" class="nota"></p><p class="nota">Deixe esta tela aberta até terminar.</p><button id="paraOuve" class="bt claro">Cancelar</button></div>
+    <div class="cifra"><p id="tomOriginal" class="nota" aria-live="polite">Descobrindo os acordes</p><div id="acordes" hidden></div></div>
+    <div class="toca"><button id="toca" class="bt">Tocar</button><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><output id="hora"></output></div>
+    <div class="tom"><button id="original" aria-pressed="true">Tom original</button><button id="desce" aria-label="Descer meio tom">−</button><output id="semi">original</output><button id="sobe" aria-label="Subir meio tom">+</button></div>
+    <div class="linha"><span>Metrônomo <small id="bpm" aria-live="polite">Achando a pulsação</small></span><button id="metro" aria-pressed="false" aria-label="Metrônomo" disabled>Desligado</button></div>
+    <div class="linha"><span>Limpeza ao vivo <small>Age no instrumento isolado</small></span><button id="limpeza" aria-pressed="true" aria-label="Limpeza ao vivo">Ligada</button></div>
+    <ul id="faixas"></ul>
+    <p id="resultado" class="nota"></p>
+    <button id="outra" class="bt claro">Separar outra música</button>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
