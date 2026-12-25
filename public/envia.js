@@ -1,0 +1,42 @@
+// O link de uma música: sobe as trilhas uma vez, cria o link e, em quem recebe, baixa de volta.
+const DIZ = { desligado: 'O link ainda não está ligado neste app.', cheio: 'O espaço dos links está cheio. Ele se esvazia sozinho, porque cada link vale 7 dias.', grande: 'Esta música é grande demais para o link.', venceu: 'Este link venceu ou não existe mais. Peça para a pessoa enviar de novo.' };
+export class SemLink extends Error {}
+async function pede(x, signal) {
+  let r; try { r = await fetch('/api/m', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x), signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw new SemLink('Sem internet para criar o link.'); }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[r.status === 413 ? 'grande' : j.erro] || (r.status === 404 ? DIZ.desligado : 'Não consegui criar o link agora.')); return j;
+}
+/* Devolve { id, quando } das trilhas que subiram. O fetch não conta o andamento do envio, por isso o XMLHttpRequest */
+export async function sobe(arquivo, anda, signal) {
+  const { id, para, cabecalhos } = await pede({ tamanho: arquivo.size }, signal);
+  await new Promise((ok, nao) => {
+    const q = new XMLHttpRequest(); q.open('PUT', para); for (const k in cabecalhos) q.setRequestHeader(k, cabecalhos[k]);
+    q.upload.onprogress = e => anda(e.loaded / e.total); q.onload = () => { if (q.status < 300) return ok(); console.warn(q.status, q.responseText); nao(new SemLink('Não consegui enviar as trilhas. Tente de novo.')); }; q.onerror = () => nao(new SemLink('A internet caiu no meio do envio. Tente de novo.')); q.onabort = () => nao(new DOMException('', 'AbortError'));
+    signal.addEventListener('abort', () => q.abort()); if (signal.aborted) return nao(new DOMException('', 'AbortError')); q.send(arquivo);
+  });
+  return { id, quando: Date.now() };
+}
+export const criaLink = async (x, signal) => `${location.origin}/api/m?c=${(await pede(x, signal)).codigo}`;
+
+export async function leLink(codigo) {
+  let r; try { r = await fetch(`/api/m?dados=1&c=${encodeURIComponent(codigo)}`); } catch { throw new SemLink('Sem internet para abrir o link. Toque nele de novo.'); }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[j.erro] || 'Não consegui abrir o link agora. Toque nele de novo.'); return j;
+}
+/* Baixa o pacote e entrega cada arquivo de dentro dele assim que chega: [nome, bytes, quanto já veio]. É o zip sem compressão do zip.js */
+export async function* noCaminho(url, parou) {
+  const r = await fetch(url); if (r.status === 404 || r.status === 403) throw new SemLink(DIZ.venceu); if (!r.ok) throw new Error(`download ${r.status}`);
+  const total = +r.headers.get('content-length') || 0, l = r.body.getReader(); let resto = [], tem = 0, veio = 0;
+  const junta = n => { const x = new Uint8Array(n); let k = 0; while (k < n) { const p = resto[0], q = Math.min(p.length, n - k); x.set(p.subarray(0, q), k); k += q; if (q === p.length) resto.shift(); else resto[0] = p.subarray(q); } tem -= n; return x; };
+  const espera = async n => { while (tem < n) { if (parou()) return false; const { done, value } = await l.read(); if (done) throw new Error('download incompleto'); resto.push(value); tem += value.length; veio += value.length; } return !parou(); };
+  try {
+    for (;;) {
+      if (!await espera(4)) return; const s = junta(4); if (s[0] !== 0x50 || s[1] !== 0x4b) throw new Error('download estragado'); if (s[2] !== 3) return; // acabaram os arquivos: começa o índice
+      if (!await espera(26)) return; const v = new DataView(junta(26).buffer), tam = v.getUint32(14, true), n = v.getUint16(22, true) + v.getUint16(24, true); if (!await espera(n + tam)) return;
+      const nome = new TextDecoder().decode(junta(n)); yield [nome, junta(tam), total ? veio / total : null];
+    }
+  } finally { l.cancel().catch(() => {}); }
+}
+// De quantas amostras este navegador atrasou o MP3. Na dúvida fica o atraso do pedaço anterior, que costuma ser o mesmo
+export function achaDesvio(marca, [esq, dir], antes) {
+  if (!marca) return antes ?? 0; const { em, som } = marca, nota = l => { let c = 0, q = 1e-9; for (let i = 0; i < som.length; i++) { const v = (esq[em + l + i] || 0) + (dir[em + l + i] || 0); c += v * som[i]; q += v * v; } return c / Math.sqrt(q); };
+  let melhor = antes ?? 0, m = nota(melhor) * (antes == null ? 1 : 1.005); for (let l = -1300; l <= 2600; l++) { const c = nota(l); if (c > m) { m = c; melhor = l; } } return melhor;
+}

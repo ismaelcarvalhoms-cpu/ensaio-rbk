@@ -72,3 +72,19 @@ test('o nome da música: limpa o arquivo, confere no catálogo e monta o padrão
   assert.deepEqual([primeiroNome('xx', { nome: 'Canção Nova', artista: 'FulanaDiasVEVO' }).nome, primeiroNome('xx', { nome: 'Fulana Dias - Canção Nova (Clipe Oficial)', artista: 'Canal do Zé' }).artista], ['Canção Nova', 'Fulana Dias']);
   assert.equal(nomeDoArquivo({ nome: 'Canção: Nova', artista: 'Fulana Dias' }, 'Trilha Baixo'), 'Canção Nova - Fulana Dias - Trilha Baixo'); assert.equal(nomeDoArquivo({ nome: 'Sem nome', artista: '' }, 'Trilha Voz'), 'Sem nome - Trilha Voz');
 });
+
+test('enviar: o nome vai dentro do MP3 e o link leva ao app com o título certo', async () => {
+  const { etiqueta, etiquetas, primeiroNome } = await import('../public/nome.js'), b = new Blob([etiqueta('Canção Nova', 'Fulana Dias', 'Baixo em destaque'), new Uint8Array(500)]), d = await etiquetas(b);
+  assert.deepEqual(d, { nome: 'Canção Nova (Baixo em destaque)', artista: 'Fulana Dias' }); const r = primeiroNome('x', d); assert.deepEqual([r.nome, r.artista], ['Canção Nova', 'Fulana Dias']); assert.equal(etiqueta('', '', 'x').length, 0);
+  const { GET, POST } = await import('../api/m.js'), antes = globalThis.fetch, posto = {}; let usado = 0;
+  const manda = (x, h = {}) => POST(new Request('https://app.teste/api/m', { method: 'POST', headers: { host: 'app.teste', origin: 'https://app.teste', ...h }, body: JSON.stringify(x) }));
+  assert.equal((await manda({ tamanho: 5 })).status, 503); process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_LojaTeste_segredo';
+  globalThis.fetch = async (u, o = {}) => { u = new URL(u); if (o.method === 'PUT') { posto[u.searchParams.get('pathname')] = o.body; return Response.json({}); } if (u.host === 'vercel.com') return Response.json({ blobs: [{ size: usado }] }); assert.equal(u.host, 'lojateste.public.blob.vercel-storage.com'); const c = posto[u.pathname.slice(1)]; return new Response(c || '', { status: c ? 200 : 404 }); };
+  try {
+    const a = await (await manda({ tamanho: 5e6 })).json(), t = a.cabecalhos.authorization.split('_').pop(), [, dados] = Buffer.from(t, 'base64').toString().split('.'), p = JSON.parse(Buffer.from(dados, 'base64')); assert.equal(p.pathname, `m/${a.id}.zip`); assert.equal(p.maximumSizeInBytes, 5e6); assert.equal(p.ttlDays, 7); assert.ok(!JSON.stringify(a).includes('segredo'));
+    usado = 949e6; assert.equal((await manda({ tamanho: 5e6 })).status, 507); assert.equal((await manda({ tamanho: 5e8 })).status, 413); assert.equal((await manda({ tamanho: 5 }, { origin: 'https://outro.site' })).status, 403); assert.equal((await manda({ id: '../x', titulo: 'a', dados: {} })).status, 400);
+    const { codigo } = await (await manda({ id: a.id, titulo: 'Canção <b>"Nova"', dados: { nome: 'Canção' }, mix: {}, fim: 'x' })).json(), pega = q => GET(new Request(`https://app.teste/api/m?${q}`, { headers: { host: 'app.teste' } })), pagina = await (await pega(`c=${codigo}`)).text();
+    assert.ok(pagina.includes('og:title" content="Canção &#60;b&#62;&#34;Nova&#34;"')); assert.ok(pagina.includes(`location.replace("/?m=${codigo}")`)); assert.equal((await (await pega(`dados=1&c=${codigo}`)).json()).zip, `https://lojateste.public.blob.vercel-storage.com/m/${a.id}.zip`);
+    assert.equal((await pega('dados=1&c=AAAAAAAAAAAA')).status, 404); assert.ok(!(await (await pega('c="><script>alert(1)</script>')).text()).includes('<script>alert'));
+  } finally { globalThis.fetch = antes; delete process.env.BLOB_READ_WRITE_TOKEN; }
+});
