@@ -13,3 +13,10 @@ export async function leFaixa(musica, id, de, ate) {
     } catch (e) { if (vez > 8 || e.name === 'NotFoundError') throw e; await new Promise(ok => setTimeout(ok, 25 * (vez + 1))); }
   }
 }
+
+export function cabecalhoWav(amostras) {
+  const v = new DataView(new ArrayBuffer(44)), t = (p, s) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0))), n = amostras * 4;
+  t(0, 'RIFF'); v.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+  v.setUint32(24, 44100, true); v.setUint32(28, 44100 * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n, true);
+  return v;
+}

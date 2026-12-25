@@ -2,6 +2,7 @@
 import { TIPOS } from './acordes.js';
 import { leFaixa, pastaDe } from './faixa.js';
 import { audioDoVideo } from './video.js';
+import { abreZip } from './zip.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitarra e violão', piano: 'Piano', outros: 'Outros' };
 const DIZ = { placa: 'placa de vídeo', nucleos: 'processador', simples: 'processador, modo econômico' };
@@ -59,7 +60,7 @@ async function abre(arquivo) {
 }
 
 /* As músicas guardadas. A lista fica no navegador e as faixas em pastas, uma por música */
-const musicas = () => le('musicas', []);
+const musicas = () => le('musicas', []), busca = id => musicas().find(m => m.id === id);
 const anota = m => { const l = musicas(), i = l.findIndex(x => x.id === m.id); if (i < 0) l.unshift(m); else l[i] = m; guarda('musicas', l); };
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
@@ -108,7 +109,27 @@ function roda(modo, som, item) {
     obreiro.postMessage({ ...som, modo, musica: item.id }, [som.esq.buffer, som.dir.buffer]);
   });
 }
+const arquivoPronto = async f => { if (new DataView(await f.slice(0, 4).arrayBuffer().then(b => b.byteLength < 4 ? new ArrayBuffer(4) : b)).getUint32(0) !== 0x504b0304) return null; const z = await abreZip(f); if (!z?.['ensaio.json']) throw new Aviso('Este arquivo não é uma música do Ensaio RBK ou veio incompleto.'); return z; };
+// Um ajudante que responde uma vez e fecha
+const ajuda = (url, opcoes, dados, anda, passa = []) => new Promise(ok => { const w = new Worker(url, opcoes), fim = d => { w.terminate(); ok(d); }; w.onerror = e => fim({ erro: e.message || 'O ajudante não abriu' }); w.onmessage = ({ data: d }) => d.feito === undefined ? fim(d) : anda?.(d.feito); w.postMessage(dados, passa); });
+async function importa(item, zip) {
+  mudou(item, { estado: 'anda', fase: 'Abrindo a música pronta', feito: 0, resta: '' });
+  const estragado = new Aviso('Este arquivo está incompleto. Baixe de novo e tente outra vez.'); let j; try { j = JSON.parse(new TextDecoder().decode(await zip['ensaio.json']())); } catch { throw estragado; }
+  const { amostras, nomes, marca, app, versao, ...dados } = j; if (versao > 1) throw new Aviso('Este arquivo é de uma versão mais nova do app. Recarregue a página e tente de novo.');
+  if (!(amostras > 0) || Object.keys(NOMES).some(id => !zip[`${nomes?.[id]}.mp3`])) throw estragado;
+  const precisa = amostras * 24 * 1.02, tem = await livre(); if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: esta música ocupa ${giga(precisa)} e há ${giga(Math.max(0, tem))} para o app.`);
+  let desvio = 0, n = 0; for (const id of [...Object.keys(NOMES)].sort((a, b) => (b === marca?.id) - (a === marca?.id))) { // a faixa da marca vai primeiro
+    if (item.cancelado) throw new Cancelou(); let som; try { som = await decodifica(await zip[`${nomes[id]}.mp3`]()); } catch (e) { console.warn(e); throw estragado; }
+    const esq = som.getChannelData(0).slice(), dir = som.numberOfChannels > 1 ? som.getChannelData(1).slice() : esq.slice();
+    if (id === marca?.id) { let m = 0; for (let l = -1300; l <= 2600; l++) { let c = 0, q = 1e-9; for (let i = 0; i < marca.som.length; i++) { const v = (esq[marca.de + l + i] || 0) + (dir[marca.de + l + i] || 0); c += v * marca.som[i]; q += v * v; } c /= Math.sqrt(q); if (c > m) { m = c; desvio = l; } } }
+    const r = await ajuda('pacote.js', { type: 'module' }, { musica: item.id, id, esq, dir, desvio, total: amostras }, null, [esq.buffer, dir.buffer]); if (r.erro) throw /quota/i.test(r.erro) ? new Aviso('Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.') : new Error(r.erro);
+    mudou(item, { feito: ++n / 6 });
+  }
+  if (item.cancelado) throw new Cancelou();
+  anota({ ...dados, nome: String(dados.nome || item.nome), dura: amostras / TAXA, id: item.id, quando: Date.now(), pronta: true }); if (item.abre && !$('#escolhe').hidden) await ouvir(busca(item.id));
+}
 async function separa(item) {
+  const zip = await arquivoPronto(item.arquivo); if (zip) return importa(item, zip);
   const abreSom = async () => { try { const s = await abre(item.arquivo); return { esq: s.esq, dir: s.dir }; } catch (e) { throw e instanceof Aviso ? e : new Aviso('Não consegui abrir o áudio deste arquivo. Tente MP3, M4A, WAV, MP4 ou MOV.'); } };
   mudou(item, { estado: 'anda', fase: 'Abrindo o áudio', feito: null, resta: '' });
   let erro; for (const modo of modos) {
@@ -118,7 +139,7 @@ async function separa(item) {
     const t = performance.now();
     try {
       await roda(modo, som, item); guarda('andando', null);
-      anota({ id: item.id, nome: item.nome, dura, modo, levou: Math.round((performance.now() - t) / 1000), quando: Date.now() }); return;
+      anota({ id: item.id, nome: item.nome, dura, modo, levou: Math.round((performance.now() - t) / 1000), quando: Date.now() }); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
     } catch (e) {
       larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
       if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|quota/i.test(e.message)) break;
@@ -132,7 +153,7 @@ async function andaFila() {
   const foi = await sozinho(async () => {
     while ((atual = fila.find(i => i.estado === 'espera'))) {
       const item = atual; titulo();
-      try { await separa(item); fila = fila.filter(i => i !== item); await terminou(item); }
+      try { await separa(item); fila = fila.filter(i => i !== item); pintaLista(); await terminou(item); await descobre(item.id); }
       catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } await apaga(item.id); }
       pintaLista();
     }
@@ -165,14 +186,27 @@ function pintaLista() {
   $('#filaQuadro').hidden = !fila.length; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
   const l = musicas(); $('#guardadas').hidden = !l.length; titulo();
   $('#musicas').replaceChildren(...l.map(m => {
-    const li = cria('li'), a = cria('button', '', 'abre'), x = cria('button', 'Apagar'); a.append(cria('b', m.nome), cria('small', `${minutos(m.dura)}, ocupa ${giga(m.dura * POR_SEGUNDO)}`));
+    const li = cria('li'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; a.append(cria('b', m.nome), cria('small', `${minutos(m.dura)}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(m.dura * POR_SEGUNDO)}`}`));
+    g.disabled = x.disabled = !!salvando; g.setAttribute('aria-label', `Salvar em um arquivo: ${m.nome}`); g.onclick = () => salva(m);
     a.onclick = () => ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); });
     let certo = 0; x.setAttribute('aria-label', `Apagar: ${m.nome}`); x.onclick = async () => { if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); await apaga(m.id); pintaLista(); };
-    li.append(a, x); return li;
+    li.append(a, g, x); return li;
   }));
+  const faltam = l.filter(m => !m.salva).length; $('#salvaTodas').hidden = faltam < 2; $('#salvaTodas').disabled = !!salvando; $('#salvaTodas').textContent = `Salvar as ${faltam} que faltam`;
   const usa = l.reduce((s, m) => s + m.dura * POR_SEGUNDO, 0); $('#espaco').textContent = l.length ? `${l.length} ${l.length === 1 ? 'música ocupa' : 'músicas ocupam'} ${giga(usa)} neste aparelho.` : '';
 }
-function vaiParaLista() { pausa(); espera = false; leitor?.terminate(); ajudante?.terminate(); leitor = ajudante = null; pintaLista(); mostra('escolhe'); }
+/* Salvar a música pronta em um arquivo, para o Drive ou para o grupo */
+let salvando = null;
+async function salva(m) {
+  if (salvando) return; salvando = m.id; const diz = t => { const e = $('#musicas').querySelector(`[data-id="${m.id}"] small`); if (e) e.textContent = t; }; pintaLista(); diz('Montando o arquivo');
+  try {
+    await descobre(m.id); const { id, quando, pronta, salva: _, ...dados } = busca(m.id), r = await ajuda('pacote.js', { type: 'module' }, { musica: id, dados, nomes: NOMES }, f => diz(`Montando o arquivo: ${Math.round(f * 100)}%`)); if (r.erro) throw new Error(r.erro);
+    const a = cria('a'), u = URL.createObjectURL(r.arquivo); a.href = u; a.download = `${dados.nome.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Música'} - Ensaio RBK.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    if (busca(id)) anota({ ...busca(id), salva: r.arquivo.size }); return true;
+  } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
+}
+$('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva)) if (!await salva(m)) break; };
+function vaiParaLista() { pausa(); espera = false; pintaLista(); mostra('escolhe'); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, seco, retardo, tomNo = null, ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isolada = null;
@@ -200,13 +234,13 @@ async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda e
   mostra('ouve'); isola(null);
   $('#separando').hidden = !separando; $('#restaOuve').textContent = separando && atual?.resta || ''; $('#barraOuve').value = separando && atual?.feito || 0; $('#resultado').textContent = '';
   if (!separando) return completa();
-  ajudante?.terminate(); leitor?.terminate(); $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Os acordes aparecem quando a separação terminar.'; contaPulso();
+  $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Os acordes aparecem quando a separação terminar.'; contaPulso();
 }
 // Com a separação inteira: libera os arquivos para baixar, os acordes e o metrônomo
 async function completa() {
   const pasta = await pastaDe(ult.id); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   for (const id in NOMES) { arqs[id] = await (await pasta.getFileHandle(id + '.wav')).getFile(); const u = URL.createObjectURL(new Blob([arqs[id]], { type: 'audio/wav' })); urls.push(u); botoes[id].baixa.href = u; }
-  $('#resultado').textContent = `Separada em ${minutos(ult.levou)}, pelo ${DIZ[ult.modo]}.`.replace('pelo placa', 'pela placa');
+  $('#resultado').textContent = ult.pronta ? '' : `Separada em ${minutos(ult.levou)}, pelo ${DIZ[ult.modo]}.`.replace('pelo placa', 'pela placa');
   cifra();
 }
 async function terminou(item) {
@@ -217,18 +251,28 @@ function chegou(ate) { pronto = ate; if (espera && (!separando || pronto / TAXA 
 
 /* Cifra: os acordes saem das faixas separadas, ficam guardados e acompanham a música e o tom */
 const SUS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], BEM = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
-let naHora = -1, atraso = 0, leitor = null;
+let naHora = -1, atraso = 0;
 // Fá, si bemol, mi bemol, lá bemol e ré bemol (e as relativas menores) se escrevem com bemol
 const escala = () => { const t = ult?.tom; if (!t) return SUS; const maior = (t[0] + (t[1] ? 3 : 0) + semitons + 24) % 12; return [5, 10, 3, 8, 1].includes(maior) ? BEM : SUS; };
 const nota = n => escala()[(n + semitons + 24) % 12];
 const nomeAcorde = ([, f, t, b]) => f < 0 ? '–' : nota(f) + TIPOS[t][0] + (b >= 0 ? '/' + nota(b) : '');
+// Acordes e batidas de uma música guardada. Roda uma vez só por música, também para a que não está aberta
+const descobrindo = new Map();
+async function descobre(id, avisa) {
+  await descobrindo.get(id);
+  const vai = (async () => {
+    const poe = x => { const m = busca(id); if (!m) return null; anota({ ...m, ...x }); avisa?.(busca(id)); return m; }; let m = busca(id);
+    if (m && !m.acordes) { const d = await ajuda('cifra.js', { type: 'module' }, id); if (d.erro) console.warn(d.erro); m = poe({ acordes: d.lista || [], tom: d.tom || null }) && busca(id); }
+    if (m && !m.pulso && !m.semPulso) {
+      const arqs = {}, pasta = await pastaDe(id); for (const f in NOMES) arqs[f] = await (await pasta.getFileHandle(f + '.wav')).getFile();
+      const d = await ajuda('batida.js', {}, { arqs, acordes: m.acordes }); if (d.erro) console.warn(d.erro); poe({ pulso: d.pulso || null, semPulso: !d.pulso });
+    }
+  })().catch(e => console.warn(e)); descobrindo.set(id, vai); await vai; if (descobrindo.get(id) === vai) descobrindo.delete(id);
+  avisa?.(busca(id));
+}
 function cifra() {
-  naHora = -1; leitor?.terminate(); $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Descobrindo os acordes';
-  contaPulso(); if (ult.acordes) { desenhaCifra(); return achaPulso(); }
-  const w = leitor = new Worker('cifra.js', { type: 'module' });
-  w.onerror = () => { $('#tomOriginal').textContent = 'Não consegui descobrir os acordes desta música.'; };
-  w.onmessage = ({ data: d }) => { w.terminate(); if (w !== leitor) return; if (d.erro) { console.warn(d.erro); w.onerror(); return achaPulso(); } ult = { ...ult, acordes: d.lista, tom: d.tom }; anota(ult); desenhaCifra(); achaPulso(); };
-  w.postMessage(ult.id);
+  const id = ult.id; naHora = -1; $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Descobrindo os acordes'; contaPulso(); if (ult.acordes) desenhaCifra();
+  descobre(id, m => { if (!m || ult.id !== id || separando) return; const antes = ult; ult = m; if (m.acordes && !antes.acordes) desenhaCifra(); contaPulso(); if (m.pulso && !antes.pulso) zeraClique(); });
 }
 function desenhaCifra() {
   const tem = ult.acordes.some(a => a[1] >= 0); $('#acordes').hidden = !tem;
@@ -301,14 +345,9 @@ async function comecaLimpo(meu) {
 }
 
 /* Metrônomo: toca em cima das batidas achadas na música, não num BPM fixo */
-let clique = false, estalos = new Set(), sonsClique = null, proxima = 0, ajudante = null;
+let clique = false, estalos = new Set(), sonsClique = null, proxima = 0;
 const comCompasso = () => ult?.pulso?.lista?.length;
 function contaPulso() { const p = ult?.pulso || (ult?.semPulso ? null : undefined); $('#bpm').textContent = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara'; $('#metro').disabled = !p; $('#metro').setAttribute('aria-pressed', clique && !!p); $('#metro').textContent = clique && p ? 'Ligado' : 'Desligado'; }
-function achaPulso() {
-  ajudante?.terminate(); if (ult.pulso || ult.semPulso) return contaPulso(); const w = ajudante = new Worker('batida.js');
-  const fim = p => { w.terminate(); if (w !== ajudante) return; ult = { ...ult, pulso: p, semPulso: !p }; anota(ult); contaPulso(); zeraClique(); };
-  w.onerror = () => fim(null); w.onmessage = ({ data: d }) => { if (d.erro) console.warn(d.erro); fim(d.pulso || null); }; w.postMessage({ arqs, acordes: ult.acordes });
-}
 function zeraClique() { for (const s of estalos) { try { s.stop(); } catch {} } estalos.clear(); const t = agora() + .02; proxima = comCompasso() ? ult.pulso.lista.findIndex(b => b[0] >= t) : -1; }
 function marcaTempo() {
   if (!clique || proxima < 0 || !comCompasso()) return;
@@ -345,7 +384,7 @@ async function tom(d) {
 }
 
 let arrasta = false;
-$('#arquivo').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
+$('#arquivo').onchange = $('#pronta').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
 $('#toca').onclick = () => { if (espera) { espera = false; $('#toca').textContent = 'Tocar'; } else tocando ? pausa() : toca(); };
 $('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
 $('#tempo').onpointerdown = () => { arrasta = true; };

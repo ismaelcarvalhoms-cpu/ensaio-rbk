@@ -15,10 +15,13 @@
   <section id="escolhe">
     <p id="alerta" role="alert" hidden></p>
     <label class="bt" for="arquivo">Escolher músicas ou vídeos</label>
-    <input id="arquivo" type="file" multiple accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov">
+    <input id="arquivo" class="some" type="file" multiple accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov">
     <p class="nota">Pode escolher várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. Nada sai deste aparelho. Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p>
+    <label class="bt claro" for="pronta">Abrir música pronta</label>
+    <input id="pronta" class="some" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed">
+    <p class="nota">Recebeu o arquivo de uma música já separada? Abra aqui e ouça, sem separar de novo.</p>
     <div id="filaQuadro" hidden><h2>Separando</h2><ul id="fila" class="lista"></ul><p class="nota">Deixe esta aba aberta até terminar. No computador, pode usar outras abas e programas, mas não deixe ele dormir.</p></div>
-    <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p></div>
+    <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p><button id="salvaTodas" class="bt claro" hidden></button><p class="nota">Salvar junta as faixas, a cifra e o metrônomo em um arquivo, para guardar no Drive ou mandar para o grupo.</p></div>
   </section>
 
   <section id="ouve" hidden>

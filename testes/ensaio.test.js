@@ -18,3 +18,9 @@ test('o Ensaio acha os acordes e o tom', () => {
   h.poe(pcm(i => { const [f, ns] = em(i); let v = 0; for (const x of ns) v += .15 * Math.sin(hz(60 + (f + x) % 12) * i); return v; }), 0); b.poe(pcm(i => .4 * Math.sin(hz(36 + em(i)[0]) * i)), 0);
   const l = acordes(h.som, b.som); assert.deepEqual(l.filter(a => a[1] >= 0).map(([, f, t]) => [f, TIPOS[t][0]]), [[0, ''], [9, 'm'], [5, ''], [7, ''], [0, '']]); assert.deepEqual(tomDe(l, S * seq.length), [0, 0]);
 });
+
+test('a música pronta vira um zip e abre de volta, inteira', async () => {
+  const { fazZip, abreZip } = await import('../public/zip.js'), x = new Uint8Array(70000).map((_, i) => i * 7), z = fazZip([['ensaio.json', new TextEncoder().encode('{"a":"ção"}')], ['Guitarra e violão.mp3', x]]);
+  const l = await abreZip(z); assert.deepEqual(Object.keys(l), ['ensaio.json', 'Guitarra e violão.mp3']); assert.equal(new TextDecoder().decode(await l['ensaio.json']()), '{"a":"ção"}'); assert.deepEqual(new Uint8Array(await l['Guitarra e violão.mp3']()), x);
+  assert.equal(await abreZip(z.slice(0, 30000)), null);
+});

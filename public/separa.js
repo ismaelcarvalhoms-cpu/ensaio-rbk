@@ -1,6 +1,6 @@
 // Separa a música neste aparelho, fora da tela para ela não travar. Cada faixa vai sendo gravada em arquivo, em pedaços, para gastar pouca memória.
 import * as ort from './pecas/ort.mjs';
-import { pastaDe } from './faixa.js';
+import { pastaDe, cabecalhoWav } from './faixa.js';
 import { TRECHO, QUADROS, FAIXAS_F, paraFrequencia, paraOnda } from './onda.js';
 
 const CRUZA = 34398, PASSO = TRECHO - CRUZA, TAXA = 44100; // o modelo só aceita trechos de 7,8 segundos; eles se cruzam em 1/10. Com 1/4, o padrão do Demucs, o som medido é quase o mesmo e demora 20% mais
@@ -34,13 +34,6 @@ async function pesos(pasta) {
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
   if (sha !== PESOS.sha) { await pasta.removeEntry('pesos.bin'); throw new Error('O download veio com defeito'); }
   return b;
-}
-
-function cabecalhoWav(amostras) {
-  const v = new DataView(new ArrayBuffer(44)), t = (p, s) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0))), n = amostras * 4;
-  t(0, 'RIFF'); v.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
-  v.setUint32(24, TAXA, true); v.setUint32(28, TAXA * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n, true);
-  return v;
 }
 
 async function motor(modo) {
