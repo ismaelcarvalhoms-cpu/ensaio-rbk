@@ -89,7 +89,7 @@
 </main>
 <div id="avisa" role="status" hidden><span></span><button></button><button aria-label="Fechar o aviso">×</button></div>
 <dialog id="janela" aria-labelledby="janelaTitulo"><form id="janelaForm"><h2 id="janelaTitulo"></h2><label>Música<input maxlength="80" autocomplete="off"></label><label>Artista<input maxlength="80" autocomplete="off"></label><label>Final do nome<input maxlength="80" autocomplete="off" enterkeyhint="done"></label><p class="nota">O arquivo vai se chamar <b id="janelaVe"></b></p><div><button id="janelaSai" type="button">Cancelar</button><button class="bt">Baixar</button></div></form></dialog>
-<dialog id="envia" aria-labelledby="enviaTitulo"><h2 id="enviaTitulo"></h2><b id="enviaNome"></b><progress id="enviaAnda" max="1" aria-label="Preparando o envio"></progress><button id="enviaVai" class="bt"></button><p id="enviaDiz" class="nota" role="status"></p><p class="nota">Vai uma mensagem com o nome da música e o link. Ele abre no app as trilhas e a sua mixagem. As trilhas ficam na internet por 7 dias e depois se apagam.</p><button id="enviaSai"></button></dialog>
+<dialog id="envia" aria-labelledby="enviaTitulo"><h2 id="enviaTitulo" tabindex="-1" autofocus></h2><b id="enviaNome"></b><progress id="enviaAnda" max="1" aria-label="Preparando o envio"></progress><button id="enviaVai" class="bt"></button><p id="enviaDiz" class="nota" role="status"></p><p class="nota">Vai uma mensagem com o nome da música e o link. Ele abre no app as trilhas e a sua mixagem. As trilhas ficam na internet por 7 dias e depois se apagam.</p><button id="enviaSai"></button></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

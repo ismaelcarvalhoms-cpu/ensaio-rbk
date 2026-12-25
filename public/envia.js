@@ -5,15 +5,17 @@ async function pede(x, signal) {
   let r; try { r = await fetch('/api/m', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x), signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw new SemLink('Sem internet para criar o link.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[r.status === 413 ? 'grande' : j.erro] || (r.status === 404 ? DIZ.desligado : 'Não consegui criar o link agora.')); return j;
 }
-/* Devolve { id, quando } das trilhas que subiram. O fetch não conta o andamento do envio, por isso o XMLHttpRequest */
-export async function sobe(arquivo, anda, signal) {
-  const { id, para, cabecalhos } = await pede({ tamanho: arquivo.size }, signal);
-  await new Promise((ok, nao) => {
-    const q = new XMLHttpRequest(); q.open('PUT', para); for (const k in cabecalhos) q.setRequestHeader(k, cabecalhos[k]);
-    q.upload.onprogress = e => anda(e.loaded / e.total); q.onload = () => { if (q.status < 300) return ok(); console.warn(q.status, q.responseText); nao(new SemLink('Não consegui enviar as trilhas. Tente de novo.')); }; q.onerror = () => nao(new SemLink('A internet caiu no meio do envio. Tente de novo.')); q.onabort = () => nao(new DOMException('', 'AbortError'));
-    signal.addEventListener('abort', () => q.abort()); if (signal.aborted) return nao(new DOMException('', 'AbortError')); q.send(arquivo);
+// Abre a autorização e já devolve o código das trilhas, para o link ser criado enquanto elas sobem
+export const autoriza = (tamanho, signal) => pede({ tamanho }, signal);
+/* Sobe as trilhas. Internet ruim cai no meio: tenta três vezes antes de desistir. O fetch não conta o andamento do envio, por isso o XMLHttpRequest */
+export async function sobe(arquivo, { para, cabecalhos }, anda, signal) {
+  const uma = () => new Promise((ok, nao) => {
+    if (signal.aborted) return nao(new DOMException('', 'AbortError')); const q = new XMLHttpRequest(), corta = () => q.abort(); q.open('PUT', para); for (const k in cabecalhos) q.setRequestHeader(k, cabecalhos[k]);
+    q.upload.onprogress = e => anda(e.loaded / e.total); q.onloadend = () => signal.removeEventListener('abort', corta); q.onabort = () => nao(new DOMException('', 'AbortError')); q.onerror = () => nao(new SemLink('A internet caiu no meio do envio.'));
+    q.onload = () => { if (q.status < 300 || /already exists/i.test(q.responseText)) return ok(); console.warn(q.status, q.responseText); nao(Object.assign(new SemLink('Não consegui enviar as trilhas.'), { fim: q.status < 500 })); }; // já existe: a vez anterior chegou, só a resposta se perdeu
+    signal.addEventListener('abort', corta); q.send(arquivo);
   });
-  return { id, quando: Date.now() };
+  for (let vez = 1; ; vez++) try { return await uma(); } catch (e) { if (!(e instanceof SemLink) || e.fim || vez === 3) throw e; console.warn(e); await new Promise(ok => setTimeout(ok, 1500 * vez)); }
 }
 export const criaLink = async (x, signal) => `${location.origin}/api/m?c=${(await pede(x, signal)).codigo}`;
 

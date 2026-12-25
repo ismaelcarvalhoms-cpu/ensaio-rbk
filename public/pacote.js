@@ -1,42 +1,46 @@
 // A música pronta em um arquivo só: um zip com um MP3 por instrumento e o ensaio.json, que leva a cifra, as batidas e o tom.
 // Quem recebe abre no app e já ouve; e os MP3 também servem fora dele. Este ajudante comprime as faixas e, na volta, grava as que a tela abriu.
 import { createEncoder } from './pecas/mp3.mjs';
-import { leFaixa, pastaDe, cabecalhoWav } from './faixa.js';
+import { leNoTempo, pastaDe, cabecalhoWav } from './faixa.js';
 import { fazZip } from './zip.js';
 const TAXA = 44100, B = TAXA * 2, AMOSTRA = 4096;
 
-async function monta({ musica, dados, nomes }) {
+async function monta({ musica, dados, nomes, minhas }) {
   const wasm = await WebAssembly.compile(await (await fetch('./pecas/mp3.wasm')).arrayBuffer()), total = Math.round(dados.dura * TAXA), ids = Object.keys(nomes), arquivos = []; let feito = 0, alto = null;
   for (const id of ids) {
     const mp3 = await createEncoder('audio/mpeg', wasm), partes = []; mp3.configure({ channels: 2, sampleRate: TAXA, vbrQuality: 4 });
     for (let i = 0; i < total; i += B) {
-      const n = Math.min(B, total - i), p = await leFaixa(musica, id, i, i + n), e = new Float32Array(n), d = new Float32Array(n);
+      const n = Math.min(B, total - i), p = await leNoTempo(musica, id, minhas, i, i + n), e = new Float32Array(n), d = new Float32Array(n);
       for (let k = 0; k < n; k++) { e[k] = p[2 * k] / 32768; d[k] = p[2 * k + 1] / 32768; const v = Math.abs(p[2 * k] + p[2 * k + 1]); if (v > (alto?.v || 0)) alto = { v, id, em: i + k }; }
       partes.push(mp3.encode([e, d]).slice()); feito += n; postMessage({ feito: feito / total / ids.length });
     }
     partes.push(mp3.finalize().slice()); arquivos.push([`${nomes[id]}.mp3`, new Uint8Array(await new Blob(partes).arrayBuffer())]);
   }
   // Cada navegador abre o MP3 com um atraso diferente, de até 30 milésimos. Um pedacinho do som original diz de quanto foi
-  let marca = null; if (alto) { const de = Math.max(0, Math.min(total - AMOSTRA, alto.em - AMOSTRA / 2)), n = Math.min(AMOSTRA, total); const p = await leFaixa(musica, alto.id, de, de + n); marca = { id: alto.id, de, som: Array.from({ length: n }, (_, i) => p[2 * i] + p[2 * i + 1] >> 1) }; }
+  let marca = null; if (alto) { const de = Math.max(0, Math.min(total - AMOSTRA, alto.em - AMOSTRA / 2)), n = Math.min(AMOSTRA, total); const p = await leNoTempo(musica, alto.id, minhas, de, de + n); marca = { id: alto.id, de, som: Array.from({ length: n }, (_, i) => p[2 * i] + p[2 * i + 1] >> 1) }; }
   return fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', versao: 1, ...dados, amostras: total, nomes, marca }))], ...arquivos]);
 }
 
 /* O pacote do link. A mesma música, em pedaços de 10 segundos na ordem em que tocam: quem recebe começa a ouvir com o primeiro, sem esperar o resto.
    Cada pedaço leva uma sobra antes e outra depois, porque o MP3 estraga as pontas, e uma marca do som original para acertar o atraso do navegador */
 const PEDACO = TAXA * 10, ANTES = 4608, DEPOIS = 2304, MARCA = 1024;
-async function montaLink({ musica, dados, ids }) {
-  const wasm = await WebAssembly.compile(await (await fetch('./pecas/mp3.wasm')).arrayBuffer()), total = Math.round(dados.dura * TAXA), vezes = Math.ceil(total / PEDACO), arquivos = [['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total }))]];
-  for (let k = 0; k < vezes; k++) {
+const MUDO = 33; // abaixo de -60 dB ninguém ouve: a faixa vai vazia e volta como silêncio
+// Um dos ajudantes que preparam o pacote ao mesmo tempo: faz os pedaços "vez", "vez + de", "vez + 2 de"... e entrega cada um pronto.
+// ini e dura: só o pedaço da música que ficou depois do corte
+async function pedacos({ musica, ini, dura, ids, minhas, vez, de: quantos }) {
+  const mp3 = await createEncoder('audio/mpeg', await WebAssembly.compile(await (await fetch('./pecas/mp3.wasm')).arrayBuffer())), total = Math.round(dura * TAXA);
+  for (let k = vez; k * PEDACO < total; k += quantos) {
     const de = k * PEDACO - ANTES, n = Math.min(PEDACO, total - k * PEDACO) + ANTES + DEPOIS, a = Math.max(0, de), z = Math.min(total, de + n), mp3s = []; let alto = { v: 0 };
     for (const id of ids) {
-      const p = await leFaixa(musica, id, a, z), e = new Float32Array(n), d = new Float32Array(n); let forte = { v: 0 };
-      for (let i = 0, o = a - de; i < z - a; i++) { e[o + i] = p[2 * i] / 32768; d[o + i] = p[2 * i + 1] / 32768; const v = Math.abs(p[2 * i] + p[2 * i + 1]); if (v > forte.v && o + i >= ANTES && o + i < n - DEPOIS) forte = { v, i }; }
+      const p = await leNoTempo(musica, id, minhas, ini + a, ini + z), e = new Float32Array(n), d = new Float32Array(n); let forte = { v: 0 }, pico = 0;
+      for (let i = 0, o = a - de; i < z - a; i++) { e[o + i] = p[2 * i] / 32768; d[o + i] = p[2 * i + 1] / 32768; pico = Math.max(pico, Math.abs(p[2 * i]), Math.abs(p[2 * i + 1])); const v = Math.abs(p[2 * i] + p[2 * i + 1]); if (v > forte.v && o + i >= ANTES && o + i < n - DEPOIS) forte = { v, i }; }
+      if (pico < MUDO) { mp3s.push([`${k}-${id}`, new Uint8Array(0)]); continue; }
       if (forte.v > alto.v) { const m = Math.max(0, Math.min(z - a - MARCA, forte.i - MARCA / 2)); alto = { v: forte.v, id, em: m + a - de, som: Int16Array.from({ length: MARCA }, (_, x) => (p[2 * (m + x)] || 0) + (p[2 * (m + x) + 1] || 0) >> 1) }; }
-      const mp3 = await createEncoder('audio/mpeg', wasm); mp3.configure({ channels: 2, sampleRate: TAXA, vbrQuality: 4 }); const partes = [mp3.encode([e, d]).slice(), mp3.finalize().slice()]; mp3s.push([`${k}-${id}`, new Uint8Array(await new Blob(partes).arrayBuffer())]);
+      mp3.configure({ channels: 2, sampleRate: TAXA, vbrQuality: id === 'baixo' ? 6 : 5 }); const partes = [mp3.encode([e, d]).slice(), mp3.finalize().slice()]; mp3s.push([`${k}-${id}`, new Uint8Array(await new Blob(partes).arrayBuffer())]);
     }
-    arquivos.push([`${k}-marca`, new TextEncoder().encode(JSON.stringify(alto.id ? { id: alto.id, em: alto.em, som: [...alto.som] } : null))], ...mp3s); postMessage({ feito: (k + 1) / vezes });
+    postMessage({ k, arquivos: [[`${k}-marca`, new TextEncoder().encode(JSON.stringify(alto.id ? { id: alto.id, em: alto.em, som: [...alto.som] } : null))], ...mp3s] });
   }
-  return fazZip(arquivos);
+  postMessage({ acabou: 1 });
 }
 
 // Grava um pedaço de cada faixa a partir da amostra "em". O primeiro pedaço cria o arquivo
@@ -52,4 +56,4 @@ async function grava({ musica, faixas, desvio, total, em = 0, n: quantas = total
   }
 }
 
-onmessage = async ({ data: d }) => { try { if (d.faixas) { await grava(d); postMessage({ gravou: 1 }); } else postMessage({ arquivo: await (d.link ? montaLink : monta)(d) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
+onmessage = async ({ data: d }) => { try { if (d.faixas) { await grava(d); postMessage({ gravou: 1 }); } else if (d.de) await pedacos(d); else postMessage({ arquivo: await monta(d) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };

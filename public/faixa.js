@@ -14,6 +14,13 @@ export async function leFaixa(musica, id, de, ate) {
   }
 }
 
+// O mesmo, contando também a trilha autoral, que pode entrar depois do começo ou sobrar no fim: fora dela, silêncio.
+// minhas: { código: { nome, desloc, amostras } }. desloc é a amostra da música em que ela entra, e pode ser negativa
+export async function leNoTempo(musica, id, minhas, de, ate) {
+  const t = minhas?.[id]; if (!t) return leFaixa(musica, id, de, ate);
+  const x = new Int16Array((ate - de) * 2), a = Math.max(de, t.desloc), z = Math.min(ate, t.desloc + t.amostras); if (z > a) x.set(await leFaixa(musica, id, a - t.desloc, z - t.desloc), (a - de) * 2); return x;
+}
+
 export function cabecalhoWav(amostras) {
   const v = new DataView(new ArrayBuffer(44)), t = (p, s) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0))), n = amostras * 4;
   t(0, 'RIFF'); v.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
