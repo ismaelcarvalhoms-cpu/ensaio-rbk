@@ -66,7 +66,7 @@ output,small{font-variant-numeric:tabular-nums}.horas{text-align:right;line-heig
 #vazio{display:none}
 /* Quem fez: assinatura do kit iMoisés Conecta. O "i" é sempre laranja; mascote e nome em petróleo no claro e em branco no escuro */
 @font-face{font-family:Manrope;src:url(dev/manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
-.mascote{display:block;width:1.8em;height:1.8em;flex:none;background:currentColor;-webkit-mask:url(dev/mascote-forte.svg) center/contain no-repeat;mask:url(dev/mascote-forte.svg) center/contain no-repeat}.mascote.fino{-webkit-mask-image:url(dev/mascote-fino.svg);mask-image:url(dev/mascote-fino.svg)}
+.mascote{display:block;width:1.8em;height:1.8em;flex:none;background:currentColor;-webkit-mask:url(dev/mascote-forte.svg) center/contain no-repeat;mask:url(dev/mascote-forte.svg) center/contain no-repeat}
 .imc{font-family:Manrope,system-ui,sans-serif;font-weight:800;letter-spacing:-.01em}.imc i{font-style:normal;color:#ff8a3d}
 footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-align:center;font:500 14px/1.5 Manrope,system-ui,sans-serif;color:var(--suave)}footer b,footer .mascote{color:var(--dev)}footer p:last-child{font-size:13px}
 .feito{display:flex;align-items:center;justify-content:center;gap:.5em;font-size:16px;margin-bottom:8px;white-space:nowrap}
@@ -76,7 +76,7 @@ footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-a
 [data-tema=escuro] #abre{background:#0f1320}
 #abre>*{animation:chega .5s ease-out both}#abre .dev{animation-delay:.2s}#abre svg{display:block;width:clamp(104px,19vh,168px);margin:0 auto 22px;overflow:visible}.nome{font-size:clamp(38px,7vh,56px);font-weight:700;letter-spacing:-.035em;line-height:1}.nome span{font-weight:450}
 .pista{animation:separa .6s .15s cubic-bezier(.2,.8,.3,1) both}.pista:nth-of-type(2){animation-delay:.24s}.pista:nth-of-type(3){animation-delay:.33s}
-#abre .dev{display:grid;justify-items:center;gap:8px}#abre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}#abre .mascote{width:clamp(72px,12vh,96px);height:clamp(72px,12vh,96px)}#abre .imc{font-size:24px;line-height:1.2}
+#abre .dev{display:grid;justify-items:center;gap:8px}#abre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}#abre .dev p{display:flex;align-items:center;gap:.5em;font-size:20px}
 @keyframes chega{from{opacity:0}}@keyframes separa{from{opacity:0;transform:translateX(-14px)}}@keyframes sai{to{opacity:0;visibility:hidden}}
 
 
