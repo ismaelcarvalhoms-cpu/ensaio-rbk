@@ -1,4 +1,4 @@
-ort.mjs, ort-wasm.mjs, ort.wasm.gz: ONNX Runtime Web 1.31.1, licença MIT, (c) Microsoft Corporation. https://github.com/microsoft/onnxruntime
+ort.mjs, ort-wasm.mjs, ort-leve.mjs, ort.wasm.gz (e o motor leve, baixado do jsDelivr): ONNX Runtime Web 1.31.1, licença MIT, (c) Microsoft Corporation. https://github.com/microsoft/onnxruntime
 tom.mjs: Signalsmith Stretch 1.3.2, licença MIT, (c) Geraint Luff / Signalsmith Audio. https://github.com/Signalsmith-Audio/signalsmith-stretch. Mudança: só o motor, sem a ligação com o navegador, que fica em tom.js
 Modelo (baixado do Hugging Face, não fica aqui): HTDemucs 6s, licença MIT, (c) Meta Platforms. Versões ONNX de StemSplitio e kramp.
 mp3.mjs, mp3.wasm: wasm-media-encoders 0.7.0, licença MIT, (c) Arseney Romanenko (https://github.com/arseneyr/wasm-media-encoders), com o codificador LAME, licença LGPL, (c) The LAME Project (https://lame.sourceforge.io). O mp3.mjs saiu sem as cópias embutidas do wasm.
