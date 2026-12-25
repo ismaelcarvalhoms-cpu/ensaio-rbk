@@ -1,42 +1,66 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-visual="2">
 <head>
 <meta charset="utf-8">
 <title>Ensaio RBK</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#061013">
-<link rel="stylesheet" href="rbk/base.css">
+<meta name="description" content="Escolha uma música, separe os instrumentos e estude cada um: isole, mude o tom e acompanhe a cifra.">
+<meta name="theme-color" content="#1c1c1f">
+<meta name="apple-mobile-web-app-title" content="Ensaio RBK">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ensaio RBK">
+<meta property="og:title" content="Ensaio RBK">
+<meta property="og:description" content="Cada instrumento separado, para estudar.">
+<meta property="og:url" content="https://ensaio-rbk.vercel.app/">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:image" content="https://ensaio-rbk.vercel.app/marca/2/capa.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Símbolo e nome do Ensaio RBK">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="marca/2/simbolo.svg" type="image/svg+xml">
+<link rel="icon" href="marca/2/32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="marca/2/180.png">
+<link rel="manifest" href="marca/2/app.webmanifest">
+<script>
+// Enquanto o visual não é escolhido, ?visual=1, 2 ou 3 mostra cada proposta
+{ const v = new URLSearchParams(location.search).get('visual'); if (/^[13]$/.test(v)) { document.documentElement.dataset.visual = v; for (const l of document.querySelectorAll('link[href^="marca/2/"]')) l.setAttribute('href', l.getAttribute('href').replace('/2/', `/${v}/`)); document.querySelector('[name=theme-color]').content = v === '1' ? '#ffffff' : '#4b0d25'; } }
+</script>
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 <main>
-  <header><h1>Ensaio RBK</h1><p>Cada instrumento separado, para estudar</p></header>
+  <header><i class="simbolo" aria-hidden="true"></i><h1>Ensaio <span>RBK</span></h1></header>
 
-  <section id="escolhe">
+  <section id="escolhe" aria-label="Músicas">
     <p id="alerta" role="alert" hidden></p>
+    <p class="frase">Cada instrumento separado, para estudar.</p>
     <label class="bt" for="arquivo">Escolher músicas ou vídeos</label>
     <input id="arquivo" class="some" type="file" multiple accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov">
-    <p class="nota">Pode escolher várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. Nada sai deste aparelho. Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p>
     <label class="bt claro" for="pronta">Abrir música pronta</label>
     <input id="pronta" class="some" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed">
-    <p class="nota">Recebeu o arquivo de uma música já separada? Abra aqui e ouça, sem separar de novo.</p>
+    <details class="nota"><summary>Como funciona</summary><p>Escolha uma ou várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. Nada sai deste aparelho.</p><p>Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p><p>Música pronta é o arquivo de uma música já separada. Ela abre sem separar de novo.</p></details>
     <div id="filaQuadro" hidden><h2>Separando</h2><ul id="fila" class="lista"></ul><p class="nota">Deixe esta aba aberta até terminar. No computador, pode usar outras abas e programas, mas não deixe ele dormir.</p></div>
     <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p><button id="salvaTodas" class="bt claro" hidden></button><p class="nota">Salvar junta as faixas, a cifra e o metrônomo em um arquivo, para guardar no Drive ou mandar para o grupo.</p></div>
   </section>
 
-  <section id="ouve" hidden>
-    <button id="volta">‹ Suas músicas</button>
-    <h2 id="nome"></h2>
+  <section id="ouve" aria-label="Música aberta" hidden>
+    <div class="cab"><button id="volta">‹ Suas músicas</button><h2 id="nome"></h2><p id="resultado" class="nota"></p></div>
     <div id="separando" hidden><p><b>Ainda separando.</b> Já dá para ouvir o começo.</p><progress id="barraOuve" max="1" aria-label="Separação"></progress><p id="restaOuve" class="nota"></p><p class="nota">Deixe esta tela aberta até terminar.</p><button id="paraOuve" class="bt claro">Cancelar</button></div>
-    <div class="cifra"><p id="tomOriginal" class="nota" aria-live="polite">Descobrindo os acordes</p><div id="acordes" hidden></div></div>
-    <div class="toca"><button id="toca" class="bt">Tocar</button><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><output id="hora"></output></div>
-    <div class="tom"><button id="original" aria-pressed="true">Tom original</button><button id="desce" aria-label="Descer meio tom">−</button><output id="semi">original</output><button id="sobe" aria-label="Subir meio tom">+</button></div>
-    <div class="linha"><span>Metrônomo <small id="bpm" aria-live="polite">Achando a pulsação</small></span><button id="metro" aria-pressed="false" aria-label="Metrônomo" disabled>Desligado</button></div>
-    <div class="linha"><span>Limpeza ao vivo <small>Age no instrumento isolado</small></span><button id="limpeza" aria-pressed="true" aria-label="Limpeza ao vivo">Ligada</button></div>
+    <div class="cifra"><div id="acordes" hidden></div><p id="tomOriginal" class="nota" aria-live="polite">Descobrindo os acordes</p></div>
+    <section id="letra" aria-label="Letra" hidden></section>
     <ul id="faixas"></ul>
-    <p id="resultado" class="nota"></p>
+    <div class="ajustes">
+      <div class="tom"><button id="original" aria-pressed="true">Tom original</button><button id="desce" aria-label="Descer meio tom">−</button><output id="semi">original</output><button id="sobe" aria-label="Subir meio tom">+</button></div>
+      <div class="linha"><span>Metrônomo <small id="bpm" aria-live="polite">Achando a pulsação</small></span><button id="metro" aria-pressed="false" aria-label="Metrônomo" disabled>Desligado</button></div>
+      <div class="linha"><span>Limpeza ao vivo <small>Age no instrumento isolado</small></span><button id="limpeza" aria-pressed="true" aria-label="Limpeza ao vivo">Ligada</button></div>
+    </div>
+    <div class="toca"><button id="toca" class="bt">Tocar</button><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><span class="horas"><output id="hora"></output><small id="dura"></small></span></div>
     <button id="outra" class="bt claro">Voltar às músicas</button>
   </section>
+
+  <section id="vazio" aria-label="Começar"><i class="simbolo" aria-hidden="true"></i><h2>Solte uma música aqui</h2><p>O app separa voz, bateria, baixo, guitarra e violão, piano e os outros sons.</p><label class="bt" for="arquivo">Escolher no computador</label></section>
 </main>
 <script type="module" src="app.js"></script>
 </body>

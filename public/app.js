@@ -11,6 +11,7 @@ const minutos = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } };
 const guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
 const mostra = q => { for (const s of ['escolhe', 'ouve']) $('#' + s).hidden = s !== q; };
+const botaoToca = t => { $('#toca').textContent = t; $('#toca').dataset.estado = t; };
 const alerta = t => { $('#alerta').textContent = t; $('#alerta').hidden = !t; };
 
 /* Memória. O Safari não conta quanta memória o iPhone tem, e fecha a página sem avisar quando falta.
@@ -64,6 +65,7 @@ const musicas = () => le('musicas', []), busca = id => musicas().find(m => m.id 
 const anota = m => { const l = musicas(), i = l.findIndex(x => x.id === m.id); if (i < 0) l.unshift(m); else l[i] = m; guarda('musicas', l); };
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
+  if (ult?.id === id && !$('#ouve').hidden && !separando) vaiParaLista(); // no computador, a lista fica ao lado da música aberta
   guarda('musicas', musicas().filter(m => m.id !== id));
   try { if (id) await (await (await pastaDe('')).getDirectoryHandle('musicas')).removeEntry(id, { recursive: true }); else for (const f in NOMES) await (await pastaDe('')).removeEntry(f + '.wav'); } catch (e) { console.warn(e); }
 }
@@ -186,7 +188,7 @@ function pintaLista() {
   $('#filaQuadro').hidden = !fila.length; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
   const l = musicas(); $('#guardadas').hidden = !l.length; titulo();
   $('#musicas').replaceChildren(...l.map(m => {
-    const li = cria('li'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; a.append(cria('b', m.nome), cria('small', `${minutos(m.dura)}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(m.dura * POR_SEGUNDO)}`}`));
+    const li = cria('li'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.nome), cria('small', `${minutos(m.dura)}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(m.dura * POR_SEGUNDO)}`}`));
     g.disabled = x.disabled = !!salvando; g.setAttribute('aria-label', `Salvar em um arquivo: ${m.nome}`); g.onclick = () => salva(m);
     a.onclick = () => ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); });
     let certo = 0; x.setAttribute('aria-label', `Apagar: ${m.nome}`); x.onclick = async () => { if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); await apaga(m.id); pintaLista(); };
@@ -200,13 +202,13 @@ let salvando = null;
 async function salva(m) {
   if (salvando) return; salvando = m.id; const diz = t => { const e = $('#musicas').querySelector(`[data-id="${m.id}"] small`); if (e) e.textContent = t; }; pintaLista(); diz('Montando o arquivo');
   try {
-    await descobre(m.id); const { id, quando, pronta, salva: _, ...dados } = busca(m.id), r = await ajuda('pacote.js', { type: 'module' }, { musica: id, dados, nomes: NOMES }, f => diz(`Montando o arquivo: ${Math.round(f * 100)}%`)); if (r.erro) throw new Error(r.erro);
+    await descobre(m.id); const { id, quando, pronta, salva: _, volumes: __, ...dados } = busca(m.id), r = await ajuda('pacote.js', { type: 'module' }, { musica: id, dados, nomes: NOMES }, f => diz(`Montando o arquivo: ${Math.round(f * 100)}%`)); if (r.erro) throw new Error(r.erro);
     const a = cria('a'), u = URL.createObjectURL(r.arquivo); a.href = u; a.download = `${dados.nome.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Música'} - Ensaio RBK.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
     if (busca(id)) anota({ ...busca(id), salva: r.arquivo.size }); return true;
   } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
 }
 $('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva)) if (!await salva(m)) break; };
-function vaiParaLista() { pausa(); espera = false; pintaLista(); mostra('escolhe'); }
+function vaiParaLista() { pausa(); espera = false; mostra('escolhe'); pintaLista(); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, seco, retardo, tomNo = null, ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isolada = null;
@@ -214,24 +216,28 @@ const BLOCO = 2;
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
   await leFaixa(musica.id, 'voz', 0, 1); // some se o navegador limpou os arquivos
+  pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = atual?.id === musica.id && atual.pronto; // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
   pos = 0; isolada = null; if (semitons) tom(-semitons); mostraTom();
-  $('#faixas').replaceChildren();
+  niveis = { ...busca(musica.id)?.volumes }; $('#faixas').replaceChildren();
   for (const [id, nome] of Object.entries(NOMES)) {
     ligadas[id] = true;
-    const li = document.createElement('li'), b = document.createElement('b'), so = document.createElement('button'), liga = document.createElement('button'), baixa = document.createElement('a');
+    const li = document.createElement('li'), onda = document.createElement('div'), b = document.createElement('b'), so = document.createElement('button'), liga = document.createElement('button'), baixa = document.createElement('a');
     b.textContent = nome; liga.textContent = 'Som'; liga.setAttribute('aria-pressed', 'true'); liga.setAttribute('aria-label', `Som: ${nome}`);
     so.textContent = 'Isolar'; so.setAttribute('aria-label', `Isolar: ${nome}`); so.onclick = () => isola(isolada === id ? null : id);
     liga.onclick = () => { if (isolada) { for (const x in NOMES) ligadas[x] = x === isolada; isolada = null; } ligadas[id] = !ligadas[id]; isola(null); };
-    botoes[id] = { li, so, liga, baixa };
+    const vol = document.createElement('input'); vol.type = 'range'; vol.className = 'volume'; vol.max = 100; vol.value = niveis[id] ?? 100; vol.setAttribute('aria-label', `Volume: ${nome}`); vol.title = 'Volume'; vol.style.setProperty('--pos', `${vol.value}%`);
+    vol.oninput = () => { niveis[id] = +vol.value; vol.style.setProperty('--pos', `${vol.value}%`); volumes(); if (limpo && isolada === id) { limpo.no.gain.cancelScheduledValues(ctx.currentTime); limpo.no.gain.setTargetAtTime(limpo.ganho * nivel(id) ** 2, ctx.currentTime, .015); } };
+    vol.onchange = () => { const m = busca(ult.id); if (m) anota({ ...m, volumes: { ...niveis } }); };
+    botoes[id] = { li, so, liga, baixa, onda }; li.dataset.id = id; onda.className = 'onda'; onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara(Math.max(0, Math.min(.999, (e.clientX - q.left) / q.width)) * ult.dura); };
     baixa.download = `${ult.nome} - ${nome}.wav`; baixa.title = 'Baixar'; baixa.setAttribute('aria-label', `Baixar: ${nome}`); baixa.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14"/></svg>';
-    li.append(b, so, liga, baixa); $('#faixas').append(li);
+    li.append(b, so, liga, baixa, vol, onda); $('#faixas').append(li);
   }
-  $('#nome').textContent = ult.nome; $('#tempo').max = ult.dura; $('#tempo').value = 0; $('#hora').textContent = minutos(0);
+  $('#nome').textContent = ult.nome; $('#tempo').max = ult.dura; $('#tempo').value = 0; $('#hora').textContent = minutos(0); $('#dura').textContent = minutos(ult.dura); poeAgulha(0); comecaOndas();
   faxina?.terminate(); esperas.clear(); reforcos = {}; faxina = new Worker('limpa.js', { type: 'module' }); 
   faxina.onmessage = ({ data: d }) => { esperas.get(d.vez)?.(d); esperas.delete(d.vez); }; faxina.onerror = () => { for (const f of esperas.values()) f({ erro: 'A limpeza não abriu' }); esperas.clear(); faxina = null; };
-  mostra('ouve'); isola(null);
+  mostra('ouve'); isola(null); pintaLista();
   $('#separando').hidden = !separando; $('#restaOuve').textContent = separando && atual?.resta || ''; $('#barraOuve').value = separando && atual?.feito || 0; $('#resultado').textContent = '';
   if (!separando) return completa();
   $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Os acordes aparecem quando a separação terminar.'; contaPulso();
@@ -247,7 +253,28 @@ async function terminou(item) {
   await abrindo; abrindo = null; if (!separando || ult.id !== item.id) return;
   ult = musicas().find(m => m.id === item.id); separando = false; reforcos = {}; $('#separando').hidden = true; chegou(Math.round(ult.dura * TAXA)); return completa();
 }
-function chegou(ate) { pronto = ate; if (espera && (!separando || pronto / TAXA - pos > 10)) toca(); }
+function chegou(ate) { pronto = ate; medeOndas(); if (espera && (!separando || pronto / TAXA - pos > 10)) toca(); }
+
+/* O desenho do som em cada faixa. Clicar nele pula para aquele ponto */
+const COLUNAS = 240; let ondas = null, forcas = {}, medidas = 0;
+const poeAgulha = t => $('#ouve').style.setProperty('--p', `${ult?.dura ? Math.min(100, t / ult.dura * 100) : 0}%`);
+function comecaOndas() {
+  ondas?.terminate(); forcas = {}; medidas = 0; const w = ondas = new Worker('ondas.js', { type: 'module' });
+  for (const id in NOMES) forcas[id] = new Float32Array(COLUNAS);
+  w.onmessage = ({ data: d }) => { if (w !== ondas) return; if (d.erro) return console.warn(d.erro); for (const id in d.forcas) forcas[id].set(d.forcas[id], d.de); pintaOndas(); };
+  w.onerror = e => console.warn(e.message); medeOndas();
+}
+function medeOndas() { // enquanto separa, mede só o pedaço que chegou
+  if (!ondas) return; const ate = Math.min(COLUNAS, Math.floor(pronto / TAXA / ult.dura * COLUNAS + .01)); if (ate <= medidas) return;
+  ondas.postMessage({ musica: ult.id, ids: Object.keys(NOMES), dura: ult.dura, colunas: COLUNAS, de: medidas, ate }); medidas = ate;
+}
+function pintaOndas() {
+  const maior = Math.max(.02, ...Object.values(forcas).map(f => Math.max(...f)));
+  for (const id in NOMES) {
+    let d = ''; forcas[id].forEach((v, i) => { const a = Math.max(1.5, (v / maior) ** .75 * 48); d += `M${i * 3} ${(50 - a).toFixed(1)}h2v${(2 * a).toFixed(1)}h-2z`; });
+    const svg = `<svg viewBox="0 0 ${COLUNAS * 3} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`; botoes[id].onda.innerHTML = svg + svg;
+  }
+}
 
 /* Cifra: os acordes saem das faixas separadas, ficam guardados e acompanham a música e o tom */
 const SUS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], BEM = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -283,11 +310,11 @@ function desenhaCifra() {
 function segueCifra(t) {
   if (!ult?.acordes || $('#acordes').hidden) return; t -= semitons ? atraso : 0;
   let k = 0; while (k + 1 < ult.acordes.length && ult.acordes[k + 1][0] <= t + .05) k++;
-  if (k === naHora) return; const L = $('#acordes').children; L[naHora]?.classList.remove('on'); L[k].classList.add('on'); naHora = k;
-  $('#acordes').scrollTo({ left: L[k].offsetLeft - 18, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  if (k === naHora) return; const L = $('#acordes').children; $('#acordes .on')?.classList.remove('on'); L[k].classList.add('on'); naHora = k;
+  $('#acordes').scrollTo({ left: L[k].offsetLeft - parseFloat(getComputedStyle($('#acordes')).paddingLeft), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
 function vaiPara(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); pos = v; // só dá para pular até onde já separou
-  $('#tempo').value = v; $('#hora').textContent = minutos(v); segueCifra(v); if (ia) toca(); }
+  $('#tempo').value = v; $('#hora').textContent = minutos(v); poeAgulha(v); segueCifra(v); if (ia) toca(); }
 function ligaSom() {
   if (ctx) return;
   if (navigator.audioSession) navigator.audioSession.type = 'playback'; // no iPhone, toca mesmo no modo silencioso
@@ -314,7 +341,8 @@ async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
 /* Isolar: fica só um instrumento, com limpeza ao vivo e volume reforçado. O som cru entra na hora; o limpo assume assim que fica pronto */
 let limpeza = true, faxina = null, vez = 0, reforcos = {}, limpo = null; const esperas = new Map();
 const pede = x => new Promise(ok => { if (!faxina) return ok({ erro: 'sem limpeza' }); esperas.set(++vez, ok); faxina.postMessage({ ...x, vez, ids: Object.keys(NOMES), total: pronto, musica: ult.id }); });
-const volume = id => isolada ? id === isolada && !limpo ? reforcos[id]?.ganho || 1 : 0 : ligadas[id] ? 1 : 0;
+let niveis = {}; const nivel = id => (niveis[id] ?? 100) / 100; // o volume que a pessoa escolheu para cada faixa, guardado com a música
+const volume = id => (isolada ? id === isolada && !limpo ? reforcos[id]?.ganho || 1 : 0 : ligadas[id] ? 1 : 0) * nivel(id) ** 2;
 function volumes(quando = ctx?.currentTime) { for (const id in ganhos) { ganhos[id].gain.cancelScheduledValues(quando); ganhos[id].gain.setTargetAtTime(volume(id), quando, .015); } }
 function largaLimpo() { if (!limpo) return; const l = limpo; limpo = null; l.no.gain.cancelScheduledValues(ctx.currentTime); l.no.gain.setTargetAtTime(0, ctx.currentTime, .015); setTimeout(() => { for (const s of l.sons) { try { s.stop(); } catch {} } l.no.disconnect(); }, 150); }
 function isola(id) {
@@ -338,7 +366,7 @@ async function comecaLimpo(meu) {
     if (quando < ctx.currentTime + .03) { if (comecou) { largaLimpo(); return volumes(); } ini = Math.round((agora() + 1) * TAXA); if (++l.falhas > 3) return l.no.disconnect(); continue; } // aparelho lento: segue com o som cru
     const b = ctx.createBuffer(2, n, TAXA); b.copyToChannel(r.som[0], 0); b.copyToChannel(r.som[1], 1);
     const s = ctx.createBufferSource(); s.buffer = b; s.connect(l.no); s.start(quando); l.sons.add(s); soltos.add(s); s.onended = () => { l.sons.delete(s); soltos.delete(s); s.disconnect(); };
-    if (!comecou) { comecou = true; limpo = l; l.no.gain.setTargetAtTime(l.ganho, quando, .015); volumes(quando); }
+    if (!comecou) { comecou = true; limpo = l; l.no.gain.setTargetAtTime(l.ganho * nivel(id) ** 2, quando, .015); volumes(quando); }
     ini += n; while (eu() && base + ini / TAXA - pos - ctx.currentTime > 4) await new Promise(ok => setTimeout(ok, 200));
     if (!eu()) return;
   }
@@ -359,14 +387,14 @@ function marcaTempo() {
 }
 const agora = () => tocando ? Math.max(pos, Math.min(separando ? pronto / TAXA : ult.dura, pos + ctx.currentTime - base)) : pos;
 async function toca() {
-  ligaSom(); ctx.resume(); espera = false; tocando = true; $('#toca').textContent = 'Pausar'; if (pos >= ult.dura - .1) pos = 0;
+  ligaSom(); ctx.resume(); espera = false; tocando = true; botaoToca('Pausar'); if (pos >= ult.dura - .1) pos = 0;
   base = prox = ctx.currentTime + .25; const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
   clearInterval(relogio); relogio = setInterval(() => {
-    carrega(meu); marcaTempo(); const t = agora(); if (document.activeElement !== $('#tempo') || !arrasta) $('#tempo').value = t; $('#hora').textContent = minutos(t); segueCifra(t);
-    if (t >= ult.dura) { pausa(); pos = 0; } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; $('#toca').textContent = 'Esperando'; }
+    carrega(meu); marcaTempo(); const t = agora(); if (document.activeElement !== $('#tempo') || !arrasta) $('#tempo').value = t; $('#hora').textContent = minutos(t); poeAgulha(t); segueCifra(t);
+    if (t >= ult.dura) { pausa(); pos = 0; } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
   }, 60);
 }
-function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); $('#toca').textContent = 'Tocar'; }
+function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); }
 const mostraTom = () => {
   const conta = semitons ? `${semitons > 0 ? '+' : '−'}${Math.abs(semitons)}` : '', t = ult?.tom, nome = t && nota(t[0]) + (t[1] ? 'm' : ''), antes = semitons; let orig = '';
   if (t) { semitons = 0; orig = nota(t[0]) + (t[1] ? 'm' : ''); semitons = antes; }
@@ -385,7 +413,7 @@ async function tom(d) {
 
 let arrasta = false;
 $('#arquivo').onchange = $('#pronta').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
-$('#toca').onclick = () => { if (espera) { espera = false; $('#toca').textContent = 'Tocar'; } else tocando ? pausa() : toca(); };
+$('#toca').onclick = () => { if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
 $('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
 $('#tempo').onpointerdown = () => { arrasta = true; };
 $('#tempo').onchange = e => { arrasta = false; vaiPara(+e.target.value); };
@@ -393,5 +421,16 @@ $('#desce').onclick = () => tom(-1); $('#sobe').onclick = () => tom(1); $('#orig
 $('#limpeza').onclick = () => { limpeza = !limpeza; isola(isolada); };
 $('#metro').onclick = () => { clique = !clique; ligaSom(); contaPulso(); zeraClique(); if (tocando) marcaTempo(); };
 $('#outra').onclick = $('#volta').onclick = vaiParaLista;
+// No computador: soltar arquivos na janela, espaço para tocar e setas para voltar ou avançar 5 segundos
+addEventListener('resize', () => { naHora = -1; if (ult) segueCifra(agora()); }); // o acorde da hora volta para o começo da linha
+const temArquivo = e => [...e.dataTransfer?.types || []].includes('Files');
+addEventListener('dragover', e => { if (temArquivo(e)) { e.preventDefault(); document.body.classList.add('solta'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('solta'); });
+addEventListener('drop', e => { if (!temArquivo(e)) return; e.preventDefault(); document.body.classList.remove('solta'); const f = [...e.dataTransfer.files]; if (f.length) poeNaFila(f); });
+addEventListener('keydown', e => {
+  if ($('#ouve').hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,summary,textarea')) return;
+  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) $('#toca').click(); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); vaiPara(Math.max(0, Math.min(ult.dura - .1, agora() + (e.key === 'ArrowLeft' ? -5 : 5)))); }
+});
 await varre(); pintaLista();
 document.documentElement.dataset.pronto = '1';
