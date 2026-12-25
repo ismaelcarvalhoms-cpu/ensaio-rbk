@@ -1,12 +1,14 @@
 # Ensaio RBK
 
-App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo que já tem, e o app separa os instrumentos no próprio aparelho. Nada sai do aparelho, a não ser que a pessoa toque em Enviar.
+App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo que já tem, e o app separa os instrumentos no próprio aparelho. O som não sai do aparelho, a não ser que a pessoa toque em Enviar.
 
 - `public/`: o site inteiro, sem montagem
 - `public/marca/`: símbolo, ícones, capa dos links e letra do visual Pistas; `tema.js` troca entre claro e escuro; as cores ficam em variáveis no fim de `estilo.css`
 - `public/dev/`: assinatura da iMoisés-Conecta (mascote e fonte Manrope), usada na abertura e no rodapé
 - `public/pecas/`: motor de IA e mudança de tom; licenças em `LICENCAS.txt`
 - `api/m.js`: os links do Enviar. As trilhas e o nome ficam 7 dias no Vercel Blob (armazenamento público, variável `BLOB_READ_WRITE_TOKEN`)
+- `api/acesso.js` e `api/_acesso.js`: a entrada com senha e a área de ADM (`public/adm.html`). Precisam de um banco Neon ligado ao projeto na Vercel (`DATABASE_URL`; as tabelas `ensaio_dados` e `ensaio_registro` se criam sozinhas) e da variável `ADM_CHAVE`, que cria o primeiro ADM e serve para quem esqueceu a senha. Sem eles, o app abre sem pedir senha. IP, cidade e registros se apagam em 90 dias
+- `public/acesso.js`: a porta. O `app.js` só começa depois que ela libera
 - `vercel.json`: os cabeçalhos COOP e COEP são obrigatórios; sem eles a separação usa um núcleo só
 
 O modelo (55 MB) vem do Hugging Face na primeira vez, em versão fixa e conferida por sha256.

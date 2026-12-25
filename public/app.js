@@ -6,6 +6,7 @@ import { audioDoVideo } from './video.js';
 import { abreZip, fazZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
 import { autoriza, sobe, criaLink, leLink, noCaminho, achaDesvio, SemLink } from './envia.js';
+import { registra, fazendo, convidado } from './acesso.js';
 import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitar', piano: 'Piano', outros: 'Outros' };
@@ -15,7 +16,7 @@ const minutos = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } };
 const guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
 const mostra = q => { for (const s of ['escolhe', 'ouve']) $('#' + s).hidden = s !== q; };
-const botaoToca = t => { $('#toca').setAttribute('aria-label', t === 'Esperando' ? 'Esperando a separação. Toque para parar' : t); $('#toca').dataset.estado = t; };
+const botaoToca = t => { $('#toca').setAttribute('aria-label', t === 'Esperando' ? 'Esperando a separação. Toque para parar' : t); $('#toca').dataset.estado = t; pintaOuvir(); };
 const icone = (d, classe = '') => `<svg class="${classe}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 // O aviso que aparece por cima da tela, com um botão que leva ao que ficou pronto
 let someAviso = 0; const fechaAviso = () => { clearTimeout(someAviso); $('#avisa').hidden = true; };
@@ -196,7 +197,7 @@ async function separa(item) {
     if (item.cancelado) throw new Cancelou(); mudou(item, { estado: 'anda', fase: 'Preparando', feito: null, resta: '' }); item.t = performance.now(); item.antes = pendentes().find(p => p.id === item.id)?.levou || 0;
     try {
       await roda(modo, item); guarda('andando', null); guarda('modosRuins', null);
-      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null);
+      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null); registra('separou', doisNomes(item));
       pastaDe(item.id).then(p => p.removeEntry('som.pcm')).catch(e => console.warn(e)); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
     } catch (e) {
       larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
@@ -221,6 +222,7 @@ async function andaFila() {
   if (!foi) { fila = fila.filter(i => i.estado !== 'espera'); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
 }
 function poeNaFila(arquivos) {
+  if (convidado()) return alerta('Para separar músicas, entre com a sua senha.');
   alerta(''); fila = fila.filter(i => i.estado !== 'erro' || i.amostras); const so = arquivos.length === 1 && !fila.some(i => i.estado !== 'erro');
   for (const arquivo of arquivos) {
     const cru = arquivo.name.replace(/\.[^.]+$/, ''), zip = /\.zip$/i.test(arquivo.name), { nome, artista } = zip ? { nome: cru } : primeiroNome(cru), item = { id: crypto.randomUUID(), nome, artista, arquivoNome: cru, arquivo, estado: 'espera', abre: so }; fila.push(item);
@@ -245,7 +247,7 @@ function pintaItem(li, i) {
 }
 function pintaLista() {
   $('#filaQuadro').hidden = !fila.length; const soLink = fila.length > 0 && fila.every(i => i.link); $('#filaQuadro h2').textContent = soLink ? 'Abrindo a música' : 'Separando'; $('#filaQuadro .nota').hidden = soLink; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
-  const l = musicas(); $('#guardadas').hidden = !l.length; titulo();
+  const l = musicas().filter(m => !convidado() || m.veio); $('#guardadas').hidden = !l.length; titulo();
   $('#musicas').replaceChildren(...l.map(m => {
     const li = cria('li'), gera = cria('small', escrevendo?.id === m.id ? escrevendo.diz : '', 'gera'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.nome), cria('small', `${m.artista ? `${m.artista}, ` : semNome(m) && m.arquivo ? `${m.arquivo}, ` : ''}${minutos(durou(m))}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(ocupa(m))}`}${m.veio && !m.ficou ? `, sai do app em ${diasPara(m.ate)}` : ''}`), gera);
     g.disabled = x.disabled = !!salvando; g.setAttribute('aria-label', `Salvar em um arquivo: ${m.nome}`); g.onclick = async () => { if (!semNome(m) || await pedeNome(m.id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(m.id)); };
@@ -257,7 +259,7 @@ function pintaLista() {
   const semLetra = l.filter(m => !m.letra && !m.semVoz).length; $('#todasLetras').hidden = semLetra < 2; $('#todasLetras').disabled = !!escrevendo; $('#todasLetras').textContent = escrevendo ? `Gerando a letra de "${escrevendo.nome}"` : `Gerar a letra das ${semLetra} que faltam`;
   const usa = l.reduce((s, m) => s + ocupa(m), 0); $('#espaco').textContent = l.length ? `${l.length} ${l.length === 1 ? 'música ocupa' : 'músicas ocupam'} ${giga(usa)} neste aparelho.` : '';
 }
-const baixaArquivo = (arquivo, nome) => { const a = cria('a'), u = URL.createObjectURL(arquivo); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+const baixaArquivo = (arquivo, nome) => { registra('baixou', nome); const a = cria('a'), u = URL.createObjectURL(arquivo); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
 /* Salvar a música pronta em um arquivo, para o Drive ou para o grupo */
 let salvando = null;
 // O que vai junto com a música. Fica de fora o que só vale neste aparelho
@@ -301,11 +303,11 @@ const MAIS_MINHAS = 6, trilhas = (m = ult) => [...Object.keys(NOMES), ...Object.
 const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?.dura ?? 0, durou = m => m.corte ? m.corte[1] - m.corte[0] : m.dura, noRelogio = t => minutos(Math.max(0, t - comeca()));
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
-  guardaNome(); musica = busca(musica.id) || musica; await leFaixa(musica.id, 'voz', 0, 1); // some se o navegador limpou os arquivos
+  guardaNome(); musica = busca(musica.id) || musica; await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); // some se o navegador limpou os arquivos
   pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = atual?.id === musica.id && atual.pronto; // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
-  pos = comeca(); isolada = null; fechaCorte(); fechaAjuste(); cheia = null; enderecos = {}; falhouMinha = ''; if (semitons) tom(-semitons); mostraTom(); velocidade(1);
+  pos = comeca(); isolada = null; cortando = null; fechaAjuste(); enderecos = {}; falhouMinha = ''; if (semitons) tom(-semitons); mostraTom(); velocidade(1);
   niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
   for (const id in ganhos) if (!NOMES[id]) { ganhos[id].disconnect(); delete ganhos[id]; } ligadas = { metro: true }; for (const id of trilhas()) ligadas[id] = true; fazLinhas();
   $('#formNome').hidden = true; salvouAgora = null; pintaPrazo(); pintaNome(); medidasDoTempo(); poeAgulha(pos); comecaOndas();
@@ -334,7 +336,7 @@ function fazLinha(id) {
   vol.oninput = () => { niveis[id] = +vol.value; if (destaque) destaque.antes[id] = id === destaque.id ? niveis[id] : Math.min(100, niveis[id] * 2); vol.style.setProperty('--pos', `${vol.value}%`); volumes(); if (limpo && isolada === id) { limpo.no.gain.cancelScheduledValues(ctx.currentTime); limpo.no.gain.setTargetAtTime(limpo.ganho * nivel(id) ** 2, ctx.currentTime, .015); } };
   vol.onchange = () => { anotaVolumes(); contaMix(); };
   const realca = document.createElement('button'); realca.className = 'realca'; realca.innerHTML = icone('m12 3.5 2.6 5.4 5.9.8-4.300 4.100 1 5.9-5.200-2.8-5.200 2.8 1-5.9-4.300-4.100 5.9-.8z'); realca.onclick = () => destaca(destaque?.id === id ? null : id);
-  botoes[id] = { li, so, liga, baixa, onda, vol, realca }; li.dataset.id = id; onda.className = 'onda'; onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara(Math.max(0, Math.min(.999, (e.clientX - q.left) / q.width)) * (acaba() - comeca()) + comeca()); };
+  botoes[id] = { li, so, liga, baixa, onda, vol, realca }; li.dataset.id = id; onda.className = 'onda'; onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara(Math.max(0, Math.min(.999, (e.clientX - q.left) / q.width)) * (mostraAte() - mostraDe()) + mostraDe()); };
   baixa.className = 'baixa'; baixa.title = 'Baixar'; baixa.onclick = e => baixaFaixa(e, id); baixa.setAttribute('aria-label', `Baixar: ${nome}`); baixa.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14"/></svg>';
   if (enderecos[id]) baixa.href = enderecos[id]; li.append(b, realca, onda, liga, vol, so, baixa); return li;
 }
@@ -352,20 +354,26 @@ function linhaMetro() {
   const onda = cria('div', '', 'onda'), liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'); metro = cria('li', '', 'metro'); metro.dataset.id = 'metro'; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', 'Som: Metrônomo');
   const pinta = () => { liga.setAttribute('aria-pressed', ligadas.metro); metro.classList.toggle('muda', !ligadas.metro); vol.style.setProperty('--pos', `${vol.value}%`); if (ctx) volumes(); contaMix(); };
   Object.assign(vol, { type: 'range', max: 100, value: niveis.metro ?? 80, title: 'Volume' }); vol.setAttribute('aria-label', 'Volume: Metrônomo'); vol.oninput = () => { niveis.metro = +vol.value; pinta(); }; vol.onchange = anotaVolumes; liga.onclick = () => { ligadas.metro = !ligadas.metro; pinta(); };
-  onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara((e.clientX - q.left) / q.width * (acaba() - comeca()) + comeca()); };
+  onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara((e.clientX - q.left) / q.width * (mostraAte() - mostraDe()) + mostraDe()); };
   metro.append(cria('b', 'Metrônomo'), onda, liga, vol); $('#faixas .adiciona').before(metro); pintaMetro(); pinta();
 }
 function pintaMetro() {
-  if (!metro) return; const L = COLUNAS * 3, d = ult.pulso.lista.filter(b => b[0] >= comeca() && b[0] < acaba()).map(([t, um]) => { const x = ((t - comeca()) / (acaba() - comeca()) * L).toFixed(1), a = um ? 40 : 18; return `M${x} ${50 - a}h1.4v${2 * a}h-1.4z`; }).join('');
+  if (!metro) return; const L = COLUNAS * 3, d = ult.pulso.lista.filter(b => b[0] >= mostraDe() && b[0] < mostraAte()).map(([t, um]) => { const x = ((t - mostraDe()) / (mostraAte() - mostraDe()) * L).toFixed(1), a = um ? 40 : 18; return `M${x} ${50 - a}h1.4v${2 * a}h-1.4z`; }).join('');
   const svg = `<svg viewBox="0 0 ${L} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`; metro.children[1].innerHTML = svg + svg;
 }
 
 /* Cortar a música: as duas pontas correm sobre o som inteiro. Nada é apagado, então dá para puxar de volta quando quiser */
 let geral = null, cortando = null; // cortando: [começo, fim] enquanto o corte está aberto
-const fechaCorte = () => { cortando = null; };
+function abreCorte(sim) {
+  if (!!cortando === sim) return; const d0 = mostraDe(), a0 = mostraAte(); cortando = sim ? [comeca(), acaba()] : null; geral.replaceWith(linhaGeral()); poeAgulha(agora()); pintaMetro(); if (ult.corte) {
+    // mudou a escala: estica o desenho que já existe e mede de novo
+    const d1 = mostraDe(), passo = (mostraAte() - d1) / COLUNAS; for (const id in forcas) { const f = forcas[id]; forcas[id] = f.map((_, i) => f[Math.floor((d1 + (i + .5) * passo - d0) / (a0 - d0) * COLUNAS)] || 0); } comecaOndas();
+  }
+  pintaOndas();
+}
 function linhaGeral() {
-  geral = cria('li', '', 'geral'); const onda = cria('div', '', 'onda'), abre = botao('Cortar', 'isola corta', () => { cortando = cortando ? null : [comeca(), acaba()]; refazGeral(); }); geral.dataset.id = 'geral'; abre.setAttribute('aria-expanded', !!cortando); if (cortando) abre.textContent = 'Pronto';
-  onda.onclick = e => { if (e.target.closest('.alca')) return; const q = onda.getBoundingClientRect(), f = (e.clientX - q.left) / q.width; vaiPara(cortando ? f * ult.dura : f * (acaba() - comeca()) + comeca()); };
+  geral = cria('li', '', 'geral'); const onda = cria('div', '', 'onda'), abre = botao('Cortar', 'isola corta', () => abreCorte(!cortando)); geral.dataset.id = 'geral'; abre.setAttribute('aria-expanded', !!cortando); if (cortando) abre.textContent = 'Pronto';
+  onda.onclick = e => { if (e.target.closest('.alca')) return; const q = onda.getBoundingClientRect(), f = (e.clientX - q.left) / q.width; vaiPara(f * (mostraAte() - mostraDe()) + mostraDe()); };
   geral.append(cria('b', 'Música'), onda, abre); if (!cortando) return geral; geral.classList.add('aberta');
   const quadro = cria('div', '', 'pontas'); [['Começo', 0], ['Fim', 1]].forEach(([nome, k]) => {
     const alca = cria('div', '', 'alca'); alca.tabIndex = 0; alca.dataset.k = k; alca.setAttribute('role', 'slider'); alca.setAttribute('aria-label', nome); alca.setAttribute('aria-valuemin', 0); alca.setAttribute('aria-valuemax', Math.round(ult.dura));
@@ -375,12 +383,11 @@ function linhaGeral() {
   });
   quadro.append(botao('Voltar ao tamanho original', 'pil inteira', () => { cortando = [0, ult.dura]; poeCorte(0, true); }), cria('p', 'Arraste as pontas, ou toque em Aqui para usar o ponto em que a música está. Nada é apagado: dá para puxar de volta quando quiser.', 'nota')); geral.append(quadro); return geral;
 }
-function refazGeral() { const velho = geral; velho.replaceWith(linhaGeral()); if (cortando && !cheia) { if (ult.corte) ondas?.postMessage({ vez: 'cheia', musica: ult.id, ids: Object.keys(NOMES), ini: 0, dura: ult.dura, colunas: COLUNAS, de: 0, ate: COLUNAS }); else if (forcas.voz) cheia = soma(Object.keys(NOMES).map(id => forcas[id])); } pintaGeral(); }
 function pintaGeral() {
-  if (!geral || !forcas.voz) return; const f = cortando ? cheia : soma(Object.keys(NOMES).map(id => forcas[id])), onda = geral.children[1], alcas = [...onda.querySelectorAll('.alca')]; if (f) { desenhaOnda(onda, f, Math.max(.02, ...f)); onda.append(...alcas); } pintaPontas();
+  if (!geral || !forcas.voz) return; const f = soma(Object.keys(NOMES).map(id => forcas[id])), onda = geral.children[1], alcas = [...onda.querySelectorAll('.alca')]; if (f) { desenhaOnda(onda, f, Math.max(.02, ...f)); onda.append(...alcas); } pintaPontas();
 }
 function pintaPontas() {
-  if (!cortando || !geral) return; const [a, b] = cortando, o = geral.querySelectorAll('.pontas output'), h = geral.querySelectorAll('.alca'); geral.style.setProperty('--a', `${a / ult.dura * 100}%`); geral.style.setProperty('--b', `${b / ult.dura * 100}%`); geral.style.setProperty('--q', `${agora() / ult.dura * 100}%`);
+  $('#faixas').classList.toggle('cortando', !!cortando); if (!cortando || !geral) return; const [a, b] = cortando, o = geral.querySelectorAll('.pontas output'), h = geral.querySelectorAll('.alca'); const F = $('#faixas'); F.style.setProperty('--a', `${a / ult.dura * 100}%`); F.style.setProperty('--b', `${b / ult.dura * 100}%`);
   [a, b].forEach((t, k) => { o[k].textContent = emSegundos(t); h[k]?.setAttribute('aria-valuenow', Math.round(t)); h[k]?.setAttribute('aria-valuetext', emSegundos(t)); }); geral.querySelector('.inteira').disabled = a < .01 && b > ult.dura - .01;
 }
 function ponta(k, t, grava = true) { t = Math.round(t * 100) / 100; if (k) cortando[1] = Math.min(ult.dura, Math.max(cortando[0] + 1, t)); else cortando[0] = Math.max(0, Math.min(cortando[1] - 1, t)); pintaPontas(); if (grava) poeCorte(k); }
@@ -388,25 +395,33 @@ function ponta(k, t, grava = true) { t = Math.round(t * 100) / 100; if (k) corta
 function poeCorte(k, tudo) {
   const [a, b] = cortando, antes = JSON.stringify(ult.corte), corte = a < .01 && b > ult.dura - .01 ? undefined : [a, b]; if (JSON.stringify(corte) === antes) return; const ia = tocando; if (ia) pausa(); mexe(ult.id, { corte });
   if (laco && laco.some(t => t < comeca() || t > acaba())) { laco = null; contaLaco(); } if (!tudo && ia) pos = k ? Math.max(a, b - 3) : a; pos = Math.max(comeca(), Math.min(acaba(), pos)); medidasDoTempo(); poeAgulha(pos);
-  comecaOndas(); pintaMetro(); if (ult.acordes) desenhaCifra(); pintaLetra(); pintaLista(); pintaPontas(); pintaAjuste(); if (ia) toca();
+  if (ult.acordes) desenhaCifra(); pintaLetra(); pintaLista(); pintaPontas(); pintaAjuste(); if (ia) toca();
 }
 
 /* Trilha autoral: a gravação da própria pessoa, que entra como mais um instrumento */
 let trazendo = null, ajustando = null, falhouMinha = ''; // trazendo: { id, diz }. ajustando: { id, perto, diz, larga }
+const RISCOS = Array.from({ length: 34 }, (_, i) => { const h = 3 + 9 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * .45)); return `M${i * 6 + 3} ${(12 - h).toFixed(1)}v${(2 * h).toFixed(1)}`; }).join('');
 function linhaAdiciona() {
-  const li = cria('li', '', 'adiciona'), r = cria('label', '', 'pil'), arq = cria('input', '', 'some'), p = cria('p', trazendo?.diz || falhouMinha || 'Sua gravação, em áudio ou vídeo.', 'nota'); r.innerHTML = icone('M12 5v14M5 12h14'); r.append(cria('span', 'Adicionar trilha autoral')); r.htmlFor = arq.id = 'minhaTrilha';
-  arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); li.append(r, arq, p); if (Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
+  const li = cria('li', '', 'adiciona'), r = cria('label', '', 'nova'), arq = cria('input', '', 'some'), txt = cria('span'), p = cria('small', trazendo?.diz || falhouMinha || 'Escolha a sua gravação. O app acha o lugar dela na música.', 'nota');
+  r.innerHTML = `<i>${icone(trazendo ? 'M12 4v11M7 10l5 5 5-5M5 20h14' : 'M12 5v14M5 12h14')}</i>`; txt.append(cria('strong', trazendo ? 'Trazendo a sua trilha' : 'Adicionar trilha autoral'), p); r.append(txt); r.insertAdjacentHTML('beforeend', `<svg class="riscos" viewBox="0 0 204 24" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="${RISCOS}"/></svg>`); r.htmlFor = arq.id = 'minhaTrilha';
+  arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); r.style.setProperty('--v', `${(trazendo?.feito || 0) * 100}%`); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); li.append(r, arq); if (Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
 }
+// O nome sai do arquivo, menos quando é um daqueles que o celular inventa: "Gravação 12", "PTT-2026", "IMG_0031"
+function nomeDoSom(arquivo) {
+  const n = (arquivo.name || '').replace(/\.\w{2,5}$/, '').replace(/[_\s]+/g, ' ').trim();
+  return !/\p{L}{3}/u.test(n) || /\d{4}/.test(n) || /^(nov[ao] |new )?(grava|record|[aá]udio|voice|voz \d|memo\b|ptt|aud|whatsapp|img|vid|mov|untitled|sem t|track|faixa|screen|tela|captura|document)/i.test(n) ? 'Autoral' : n.slice(0, 24).trim();
+}
+function nomeLivre(base, outros) { outros = outros.map(n => n.toLowerCase()); let n = base, k = 1; while (outros.includes(n.toLowerCase())) n = `${base.slice(0, 21)} ${++k}`; return n; }
 async function trazMinha(arquivo) {
-  if (trazendo || separando) return; const id = ult.id, nova = `minha${Date.now().toString(36)}`, diz = t => { trazendo = { id, diz: t }; $('#faixas .adiciona')?.replaceWith(linhaAdiciona()); }; falhouMinha = ''; diz('Abrindo a sua gravação'); let w;
+  if (trazendo || separando || convidado()) return; const id = ult.id, nova = `minha${Date.now().toString(36)}`, diz = (t, feito) => { trazendo = { id, diz: t, feito }; $('#faixas .adiciona')?.replaceWith(linhaAdiciona()); }; falhouMinha = ''; diz('Abrindo a sua gravação'); let w;
   try {
     const som = await abre(arquivo), n = som.length, precisa = n * 4 * 1.02, tem = await livre(); if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: a gravação ocupa ${giga(precisa)}.`);
     const L = [0, 1].map(c => som.getChannelData(Math.min(c, som.numberOfChannels - 1))); let pico = 0; for (const c of L) for (const v of c) pico = Math.max(pico, Math.abs(v)); const ganho = Math.min(8, .7 / pico); // gravação de celular costuma vir baixa
     w = new Worker('pacote.js', { type: 'module' }); for (let i = 0; i < n; i += PEDACO) {
-      const q = Math.min(PEDACO, n - i), p = L.map(c => c.slice(i, i + q).map(v => v * ganho)); await new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage({ musica: id, faixas: { [nova]: p }, desvio: 0, total: n, em: i, n: q }, p.map(x => x.buffer)); }); diz(`Guardando: ${Math.round((i + q) / n * 100)}%`);
+      const q = Math.min(PEDACO, n - i), p = L.map(c => c.slice(i, i + q).map(v => v * ganho)); await new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage({ musica: id, faixas: { [nova]: p }, desvio: 0, total: n, em: i, n: q }, p.map(x => x.buffer)); }); diz(`Guardando: ${Math.round((i + q) / n * 100)}%`, (i + q) / n);
     }
-    const m = busca(id); if (!m) return; const nomes = Object.values(m.minhas || {}).map(t => t.nome); let k = 1; while (nomes.includes(k > 1 ? `Autoral ${k}` : 'Autoral')) k++;
-    mexe(id, { minhas: { ...m.minhas, [nova]: { nome: k > 1 ? `Autoral ${k}` : 'Autoral', desloc: 0, amostras: n } } }); trazendo = null; if (ult?.id !== id) return;
+    const m = busca(id); if (!m) return; const nome = nomeLivre(nomeDoSom(arquivo), [...Object.values(NOMES), ...Object.values(m.minhas || {}).map(t => t.nome)]);
+    mexe(id, { minhas: { ...m.minhas, [nova]: { nome, desloc: 0, amostras: n } } }); registra('autoral', doisNomes(m)); trazendo = null; if (ult?.id !== id) return;
     const a = await (await (await pastaDe(id)).getFileHandle(`${nova}.wav`)).getFile(); if (ult?.id !== id) return; arqs[nova] = a; ligadas[nova] = true; forcas[nova] = new Float32Array(COLUNAS); if (destaque) destaque.antes[nova] = 100; refazLinhas(); poeArquivo(nova); medeUma(nova); abreAjuste(nova, true);
   } catch (e) { console.warn(e); falhouMinha = e instanceof Aviso ? e.message : /quota/i.test(e.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : 'Não consegui abrir esta gravação. Tente MP3, M4A, WAV, MP4 ou MOV.'; } finally { w?.terminate(); trazendo = null; if (ult && $('#faixas .adiciona')) $('#faixas .adiciona').replaceWith(linhaAdiciona()); }
 }
@@ -417,36 +432,48 @@ async function tiraMinha(id) {
 }
 
 /* O ajuste no tempo. Em cima fica a música, embaixo a trilha: arrastando, ela anda. O automático compara as duas e propõe o lugar */
-const deslocS = id => ult.minhas[id].desloc / TAXA, VISTAS = [6, 40];
+const deslocS = id => ult.minhas[id].desloc / TAXA, VISTAS = [6, 40], SONS = ['Minha guitarra', 'Meu violão', 'Minha voz', 'Meu teclado', 'Meu baixo'];
+const pintaOuvir = () => { const b = $('#faixas .ajuste .forte span'), para = $('#toca').dataset.estado; if (b) b.textContent = !para || para === 'Tocar' ? 'Ouvir junto com a música' : 'Parar'; };
 function linhaAjuste(id) {
-  const li = cria('li', '', 'ajuste'), eu = ajustando?.id === id, topo = cria('div', '', 'linha'), nome = cria('form', '', 'linha'); li.dataset.id = id; const abre = botao(eu ? 'Fechar o ajuste' : 'Ajustar no tempo', 'pil', () => eu ? (fechaAjuste(), refazLinhas()) : abreAjuste(id)); abre.setAttribute('aria-expanded', eu);
-  nome.hidden = true; const campo = cria('input'); campo.maxLength = 24; campo.value = nomeDe(id); campo.setAttribute('aria-label', 'Nome da trilha'); campo.enterKeyHint = 'done'; const ok = cria('button', 'Guardar', 'pil'); nome.append(campo, ok);
-  nome.onsubmit = e => { e.preventDefault(); const base = campo.value.trim() || nomeDe(id), outros = trilhas().filter(x => x !== id).map(x => nomeDe(x).toLowerCase()); let n = base, k = 1; while (outros.includes(n.toLowerCase())) n = `${base.slice(0, 21)} ${++k}`; mexe(ult.id, { minhas: { ...ult.minhas, [id]: { ...ult.minhas[id], nome: n } } }); refazLinhas(); };
-  topo.append(abre, botao('Mudar nome', 'texto', () => { nome.hidden = !nome.hidden; if (!nome.hidden) { campo.focus(); campo.select(); } }), comCerteza(botao('Apagar', 'texto', null, `Apagar a trilha ${nomeDe(id)}`), () => tiraMinha(id))); li.append(topo, nome); if (!eu) return li;
-  const tela = cria('canvas'), fino = cria('div', '', 'fino'), acoes = cria('div', '', 'linha'), zoom = botao(ajustando.perto ? 'Ver de longe' : 'Ver de perto', 'pil', () => { ajustando.perto = !ajustando.perto; zoom.textContent = ajustando.perto ? 'Ver de longe' : 'Ver de perto'; pintaAjuste(); }), auto = botao('Ajustar automaticamente', 'pil forte', () => encaixa(id, true)), diz = cria('p', '', 'nota'); diz.setAttribute('role', 'status');
-  tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'A música em cima e a sua trilha embaixo. Arraste para mover a trilha');
+  const li = cria('li', '', 'ajuste'), eu = ajustando?.id === id ? ajustando : null, topo = cria('div', '', 'linha topo'), nome = cria('form', '', 'linha'), fecha = () => { fechaAjuste(); refazLinhas(); }; li.dataset.id = id; li.classList.toggle('painel', !!eu);
+  const batiza = n => { mexe(ult.id, { minhas: { ...ult.minhas, [id]: { ...ult.minhas[id], nome: nomeLivre(n, trilhas().filter(x => x !== id).map(nomeDe)) } } }); refazLinhas(); };
+  nome.hidden = true; const campo = cria('input'); campo.maxLength = 24; campo.value = nomeDe(id); campo.setAttribute('aria-label', 'Nome da trilha'); campo.enterKeyHint = 'done'; const ok = cria('button', 'Guardar', 'pil'); nome.append(campo, ok); nome.onsubmit = e => { e.preventDefault(); batiza(campo.value.trim() || nomeDe(id)); };
+  topo.append(eu ? cria('strong', nomeDe(id)) : botao('Ajustar no tempo', 'pil', () => abreAjuste(id)), botao('Mudar nome', 'texto', () => { nome.hidden = !nome.hidden; if (!nome.hidden) { campo.focus(); campo.select(); } }), comCerteza(botao('Apagar', 'texto', null, `Apagar a trilha ${nomeDe(id)}`), () => tiraMinha(id))); li.append(topo, nome); if (!eu) return li;
+  if (/^Autoral( \d+)?$/.test(nomeDe(id))) { const s = cria('div', '', 'linha sons'); s.append(cria('span', 'Que som é este?'), ...SONS.map(n => botao(n, 'ficha', () => batiza(n)))); li.append(s); }
+  const achado = cria('div', '', 'achado'), diz = cria('p', '', 'nota'), palco = cria('div', '', 'palco'), tela = cria('canvas'), acoes = cria('div', '', 'linha acoes'), mao = cria('details'), fino = cria('div', '', 'fino'), mais = cria('div', '', 'linha');
+  achado.innerHTML = '<div class="grau"><i></i><i></i><i></i><span></span></div><strong></strong>'; diz.setAttribute('role', 'status'); achado.append(diz, cria('progress'), cria('div', '', 'linha lugares'));
+  tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'A música em cima e a sua trilha embaixo. Arraste para mover a trilha'); palco.append(tela, cria('span', 'Música'), cria('span', nomeDe(id)));
   tela.onpointerdown = e => { tela.setPointerCapture(e.pointerId); const x0 = e.clientX, d0 = deslocS(id), c = agora(), V = VISTAS[+!ajustando.perto], L = tela.clientWidth; tela.onpointermove = m => { ajustando.arrasta = { c, desloc: limita(id, d0 + (m.clientX - x0) / L * V) }; pintaAjuste(); }; tela.onpointerup = tela.onpointercancel = () => { tela.onpointermove = tela.onpointerup = tela.onpointercancel = null; const a = ajustando?.arrasta; if (!a) return; ajustando.arrasta = null; poeDesloc(id, a.desloc); }; };
+  const ouvir = botao('', 'pil forte', () => { if (tocando || espera) { espera = false; pausa(); return botaoToca('Tocar'); } if (isolada) isola(null); vaiPara(deslocS(id) - 2); toca(); }); ouvir.innerHTML = `${icone('M4 14v-2a8 8 0 0 1 16 0v2M4 14h4v6H4zM16 14h4v6h-4z')}<span></span>`; acoes.append(ouvir, botao('Está no lugar', 'pil', fecha));
   const passo = (t, s, d) => botao(t, '', () => poeDesloc(id, deslocS(id) + s), d); fino.append(passo('−0,1', -.1, 'Um décimo de segundo antes'), passo('−0,01', -.01, 'Um centésimo de segundo antes'), cria('output'), passo('+0,01', .01, 'Um centésimo de segundo depois'), passo('+0,1', .1, 'Um décimo de segundo depois'));
-  acoes.append(auto, botao('Começar aqui', 'pil', () => poeDesloc(id, agora()), 'A trilha começa no ponto em que a música está'), zoom); li.append(acoes, diz, tela, fino); return li;
+  const zoom = botao(eu.perto ? 'Ver de longe' : 'Ver de perto', 'pil', () => { eu.perto = !eu.perto; zoom.textContent = eu.perto ? 'Ver de longe' : 'Ver de perto'; pintaAjuste(); }); mais.append(botao('Ajustar automaticamente', 'pil denovo', () => encaixa(id, true)), botao('Começar aqui', 'pil', () => poeDesloc(id, agora()), 'A trilha começa no ponto em que a música está'), zoom);
+  mao.open = eu.mao; mao.ontoggle = () => { eu.mao = mao.open; }; mao.append(cria('summary', 'Acertar à mão'), fino, mais); li.append(achado, palco, acoes, mao); return li;
 }
 const limita = (id, s) => Math.max(1 - ult.minhas[id].amostras / TAXA, Math.min(ult.dura - 1, s));
 let voltaTocar = 0;
-function poeDesloc(id, s, diz = '') {
-  mexe(ult.id, { minhas: { ...ult.minhas, [id]: { ...ult.minhas[id], desloc: Math.round(limita(id, s) * TAXA) } } }); if (ajustando?.id === id) ajustando.diz = diz; medeUma(id); pintaAjuste(); pintaLista();
+function poeDesloc(id, s, achou = null) {
+  mexe(ult.id, { minhas: { ...ult.minhas, [id]: { ...ult.minhas[id], desloc: Math.round(limita(id, s) * TAXA) } } }); if (ajustando?.id === id) Object.assign(ajustando, { achou, diz: '' }); medeUma(id); pintaAjuste(); pintaLista();
   clearTimeout(voltaTocar); voltaTocar = setTimeout(() => { if (tocando) vaiPara(agora()); }, 250); // o som que já estava na fila sai no lugar antigo; recomeça no novo
 }
 function fechaAjuste() { ajustando?.larga(); ajustando = null; }
-function abreAjuste(id, procura) { fechaAjuste(); fechaCorte(); const w = new Worker('encaixa.js'); ajustando = { id, w, perto: true, diz: '', larga: () => w.terminate() }; refazLinhas(); $(`#faixas .ajuste[data-id="${id}"]`).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); encaixa(id, procura); }
-async function encaixa(id, procura) {
-  const eu = ajustando, musica = ult.id; if (!eu || eu.vai) return; eu.vai = true; const diz = t => { eu.diz = t; pintaAjuste(); }, texto = procura ? 'Procurando o lugar certo' : 'Desenhando o som'; diz(texto);
-  const d = await new Promise(ok => { eu.w.onerror = e => ok({ erro: e.message || 'O ajudante não abriu' }); eu.w.onmessage = ({ data }) => data.feito === undefined ? ok(data) : diz(`${texto}: ${Math.round(data.feito * 100)}%`); eu.w.postMessage({ id, arqs: Object.fromEntries(Object.keys(NOMES).map(x => [x, arqs[x]])), arquivo: arqs[id], procura, perto: deslocS(id), desenho: !eu.musica }); });
-  if (ajustando !== eu || ult.id !== musica) return; eu.vai = false; if (d.erro) { console.warn(d.erro); return diz('Não consegui comparar os sons neste aparelho. Use o ajuste à mão.'); } if (d.musica) { eu.musica = d.musica; eu.minha = d.minha; }
-  if (!procura) return diz(''); if (!d.achou) return diz('Não achei onde ela entra. Arraste a trilha até o lugar certo.');
-  poeDesloc(id, d.achou.em, d.achou.certo ? 'Encaixei a trilha. Ouça e, se precisar, acerte à mão.' : 'Este é o lugar mais parecido, mas não tenho certeza. Ouça. Se a parte se repete na música, arraste para perto do lugar certo e ajuste de novo.'); if (!tocando) vaiPara(deslocS(id) - 2); // para ouvir a entrada
+function abreAjuste(id, procura) { fechaAjuste(); abreCorte(false); const w = new Worker('encaixa.js'); ajustando = { id, w, perto: true, mao: !procura, diz: '', larga: () => w.terminate() }; refazLinhas(); $(`#faixas .ajuste[data-id="${id}"]`).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); encaixa(id, procura); }
+async function encaixa(id, procura, perto = deslocS(id)) {
+  const eu = ajustando, musica = ult.id; if (!eu || eu.vai) return; const diz = (t, feito = 0) => { eu.diz = t; eu.feito = feito; pintaAjuste(); }, abreMao = () => { eu.mao = true; const d = $(`#faixas .ajuste[data-id="${id}"] details`); if (d) d.open = true; }; Object.assign(eu, { vai: true, achou: null, procura }); diz('');
+  const d = await new Promise(ok => { eu.w.onerror = e => ok({ erro: e.message || 'O ajudante não abriu' }); eu.w.onmessage = ({ data }) => data.feito === undefined ? ok(data) : diz('', data.feito); eu.w.postMessage({ id, arqs: Object.fromEntries(Object.keys(NOMES).map(x => [x, arqs[x]])), arquivo: arqs[id], procura, perto, desenho: !eu.musica }); });
+  if (ajustando !== eu || ult.id !== musica) return; eu.vai = false; if (d.erro) { console.warn(d.erro); abreMao(); return diz('Não consegui comparar os sons neste aparelho. Arraste a trilha até o lugar certo.'); } if (d.musica) { eu.musica = d.musica; eu.minha = d.minha; }
+  if (!procura) return diz(''); if (!d.achou) { eu.achou = { grau: 0, lugares: [] }; abreMao(); return diz(''); }
+  poeDesloc(id, d.achou.em, d.achou); if (d.achou.grau < 2) abreMao(); if (!tocando) vaiPara(deslocS(id) - 2); // para ouvir a entrada
+}
+// O que o app achou: o quanto confia, o que fazer agora e, quando a parte se repete, os outros lugares para experimentar
+const ACHADO = [['Não achei onde ela entra', 'Arraste a trilha até o lugar certo.'], ['Este é o lugar mais parecido', 'Não tenho certeza. Ouça junto e, se precisar, arraste a trilha.'], ['Esta parte se repete na música', 'Escolhi um dos lugares. Ouça junto e, se não for este, toque em outro.'], ['Encaixei a trilha', 'Ouça junto para confirmar.']];
+function pintaAchado(li, eu, desloc) {
+  const { achou, vai, id } = eu, q = li.querySelector('.achado'), g = achou?.grau, mesma = g === 2 && achou.lugares.length < 2, hora = emSegundos(desloc - comeca()), [a, b] = vai ? [eu.procura ? 'Procurando o lugar certo' : 'Desenhando o som', eu.procura ? 'Comparo as batidas e as notas da sua trilha com as da música.' : ''] : achou ? [ACHADO[mesma ? 1 : g][0], mesma ? 'Pode estar uma batida adiantada ou atrasada. Ouça junto.' : ACHADO[g][1]] : ['A posição da trilha', eu.diz || 'Arraste a trilha no desenho ou use os botões.'];
+  const poe = (s, t) => { const e = q.querySelector(s); if (e.textContent !== t) e.textContent = t; }; poe('strong', !vai && g ? `${a}, em ${hora}` : a); poe('.nota', b); const m = q.querySelector('.grau'), p = q.querySelector('progress'), l = q.querySelector('.lugares'), nivel = mesma ? 1 : g; m.hidden = vai || g == null; m.dataset.grau = nivel; poe('.grau span', `Certeza ${['nenhuma', 'baixa', 'média', 'alta'][nivel] || ''}`); p.hidden = !vai; p.value = eu.feito || 0;
+  const chave = g === 2 && !mesma && !vai ? achou.lugares.join() : ''; l.hidden = !chave; if (l.dataset.chave !== chave) { l.dataset.chave = chave; l.replaceChildren(...(chave ? achou.lugares : []).map(s => { const t = minutos(Math.max(0, Math.round(s - comeca()))), f = botao(t, 'ficha', () => encaixa(id, true, s), `Experimentar em ${t}`); f.setAttribute('aria-pressed', Math.abs(s - achou.em) < .5); return f; })); }
 }
 function pintaAjuste() {
-  pintaPontas(); const eu = ajustando, li = eu && $(`#faixas .ajuste[data-id="${eu.id}"]`), tela = li?.querySelector('canvas'); if (!tela) return; const id = eu.id, desloc = eu.arrasta?.desloc ?? deslocS(id), diz = li.querySelector('.nota'), auto = li.querySelector('.forte');
-  li.querySelector('output').textContent = emSegundos(desloc - comeca()); if (diz.textContent !== eu.diz) diz.textContent = eu.diz; diz.hidden = !eu.diz; auto.disabled = !!eu.vai;
+  pintaPontas(); const eu = ajustando, li = eu && $(`#faixas .ajuste[data-id="${eu.id}"]`), tela = li?.querySelector('canvas'); if (!tela) return; const id = eu.id, desloc = eu.arrasta?.desloc ?? deslocS(id);
+  li.querySelector('output').textContent = emSegundos(desloc - comeca()); pintaAchado(li, eu, desloc); pintaOuvir(); for (const b of li.querySelectorAll('.forte,.denovo')) b.disabled = !!eu.vai;
   const L = tela.clientWidth, A = tela.clientHeight, z = Math.min(2, devicePixelRatio || 1); if (!L) return; if (tela.width !== Math.round(L * z)) { tela.width = Math.round(L * z); tela.height = Math.round(A * z); }
   const g = tela.getContext('2d'), V = VISTAS[+!eu.perto], t0 = (eu.arrasta?.c ?? agora()) - V * .3, cor = getComputedStyle(li), meio = A / 2, x = t => (t - t0) / V * L; g.setTransform(z, 0, 0, z, 0, 0); g.clearRect(0, 0, L, A);
   g.fillStyle = cor.getPropertyValue('--risco'); if (eu.perto) for (const [t, um] of ult.pulso?.lista || []) if (t > t0 && t < t0 + V) g.fillRect(x(t), 0, um ? 2 : 1, A);
@@ -468,19 +495,21 @@ async function terminou(item) {
 function chegou(ate) { pronto = ate; medeOndas(); if (espera && (!separando || pronto / TAXA - pos > (ult.veio ? 3 : 10))) toca(); }
 
 /* O desenho do som em cada faixa. Clicar nele pula para aquele ponto */
-const COLUNAS = 240; let ondas = null, forcas = {}, cheia = null, medidas = 0; // cheia: a música sem o corte, para a hora de cortar
-const poeAgulha = t => $('#ouve').style.setProperty('--p', `${ult?.dura ? Math.max(0, Math.min(100, (t - comeca()) / (acaba() - comeca()) * 100)) : 0}%`);
+const COLUNAS = 240; let ondas = null, forcas = {}, medidas = 0;
+// O pedaço que as linhas mostram. Com o corte aberto é a música inteira, para todas ficarem na mesma escala das pontas
+const mostraDe = () => cortando ? 0 : comeca(), mostraAte = () => cortando ? ult.dura : acaba();
+const poeAgulha = t => { const em = (a, b) => `${ult?.dura ? Math.max(0, Math.min(100, (t - a) / (b - a) * 100)) : 0}%`; $('#ouve').style.setProperty('--p', em(comeca(), acaba())); $('#faixas').style.setProperty('--p', em(mostraDe(), mostraAte())); };
 function comecaOndas() {
   ondas?.terminate(); const antes = forcas; forcas = {}; medidas = 0; const w = ondas = new Worker('ondas.js', { type: 'module' });
   for (const id of trilhas()) forcas[id] = antes.de === ult.id && antes[id] || new Float32Array(COLUNAS); Object.defineProperty(forcas, 'de', { value: ult.id });
-  w.onmessage = ({ data: d }) => { if (w !== ondas) return; if (d.erro) return console.warn(d.erro); if (d.vez === 'cheia') { cheia = soma(Object.values(d.forcas)); return pintaGeral(); } for (const id in d.forcas) forcas[id]?.set(d.forcas[id], d.de); pintaOndas(); };
+  w.onmessage = ({ data: d }) => { if (w !== ondas) return; if (d.erro) return console.warn(d.erro); for (const id in d.forcas) forcas[id]?.set(d.forcas[id], d.de); pintaOndas(); };
   w.onerror = e => console.warn(e.message); medeOndas();
 }
 function medeOndas() { // enquanto separa, mede só o pedaço que chegou
-  if (!ondas) return; const ate = Math.min(COLUNAS, Math.floor((pronto / TAXA - comeca()) / (acaba() - comeca()) * COLUNAS + .01)); if (ate <= medidas) return;
-  ondas.postMessage({ musica: ult.id, minhas: ult.minhas, ids: trilhas(), ini: comeca(), dura: acaba() - comeca(), colunas: COLUNAS, de: medidas, ate }); medidas = ate;
+  if (!ondas) return; const ate = Math.min(COLUNAS, Math.floor((pronto / TAXA - mostraDe()) / (mostraAte() - mostraDe()) * COLUNAS + .01)); if (ate <= medidas) return;
+  ondas.postMessage({ musica: ult.id, minhas: ult.minhas, ids: trilhas(), ini: mostraDe(), dura: mostraAte() - mostraDe(), colunas: COLUNAS, de: medidas, ate }); medidas = ate;
 }
-const medeUma = id => ondas?.postMessage({ musica: ult.id, minhas: ult.minhas, ids: [id], ini: comeca(), dura: acaba() - comeca(), colunas: COLUNAS, de: 0, ate: COLUNAS });
+const medeUma = id => ondas?.postMessage({ musica: ult.id, minhas: ult.minhas, ids: [id], ini: mostraDe(), dura: mostraAte() - mostraDe(), colunas: COLUNAS, de: 0, ate: COLUNAS });
 const soma = l => l[0].map((_, i) => Math.hypot(...l.map(f => f[i])));
 function desenhaOnda(onda, f, maior) {
   let d = ''; f.forEach((v, i) => { const a = Math.max(1.5, Math.min(1, v / maior) ** .75 * 48); d += `M${i * 3} ${(50 - a).toFixed(1)}h2v${(2 * a).toFixed(1)}h-2z`; });
@@ -733,7 +762,7 @@ async function fazLetra(id, { modelo = 'leve', nome, denovo } = {}) {
   try {
     const palavras = denovo ? m.letra.ouvidas : await ouveVoz(id, modelo);
     if (!palavras.length) { poeLetra(id, { semVoz: true }); return true; }
-    Object.assign(escrevendo, { diz: 'Conferindo a letra na internet', etapa: 2, feito: null, larga: null }); contaLetra(); const letra = await confere(id, palavras, nome || (semNome(m) ? '' : doisNomes(m))); if (modelo === 'cuidado' || (denovo && m.letra.cuidado)) letra.cuidado = true; poeLetra(id, { letra, semVoz: false }); deu = true;
+    Object.assign(escrevendo, { diz: 'Conferindo a letra na internet', etapa: 2, feito: null, larga: null }); contaLetra(); const letra = await confere(id, palavras, nome || (semNome(m) ? '' : doisNomes(m))); if (modelo === 'cuidado' || (denovo && m.letra.cuidado)) letra.cuidado = true; poeLetra(id, { letra, semVoz: false }); deu = true; registra('letra', doisNomes(m));
     if (letra.fonte === 'internet' && letra.artista) { const agoraM = busca(id); if (semNome(agoraM)) renomeia(id, { nome: leNome(letra.titulo).nome, artista: letra.artista, nomeou: 'letra' }); else if (!agoraM.artista) renomeia(id, { artista: letra.artista }); } // a letra confirmada também diz que música é
     return true;
   } catch (e) { if (!(e instanceof Cancelou)) { console.warn(e); aviso = /fetch|network|load|50\d|429/i.test(e.message) ? 'O download falhou. Confira a internet e tente de novo.' : /memory|alloc/i.test(e.message) ? 'Faltou memória neste aparelho. Gere a letra pelo computador.' : 'Não consegui gerar a letra. Tente de novo.'; } return false; } finally { escrevendo = null; pintaLista(); if (ult) pintaLetra(); if (deu && !(aba === 'letra' && ult?.id === id && !$('#ouve').hidden)) avisa(ult?.id === id ? 'A letra ficou pronta' : `A letra de "${busca(id)?.nome}" ficou pronta`, 'Ver a letra', async () => { const m = busca(id); if (!m) return; try { if (ult?.id !== id || $('#ouve').hidden) await ouvir(m); poeAba('letra'); } catch (e) { console.warn(e); } }, 15000); }
@@ -928,17 +957,18 @@ for (const b of document.querySelectorAll('[data-passos]')) b.onclick = () => { 
 // No computador: soltar arquivos na janela, espaço para tocar e setas para voltar ou avançar 5 segundos
 addEventListener('resize', () => { naHora = -1; if (ult) segueCifra(agora()); }); // o acorde da hora volta para o começo da linha
 const temArquivo = e => [...e.dataTransfer?.types || []].includes('Files');
-addEventListener('dragover', e => { if (temArquivo(e)) { e.preventDefault(); document.body.classList.add('solta'); } });
+addEventListener('dragover', e => { if (temArquivo(e)) { e.preventDefault(); document.body.classList.add('solta'); $('#faixas .nova')?.classList.toggle('mira', !!e.target.closest?.('.adiciona')); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('solta'); });
-addEventListener('drop', e => { if (!temArquivo(e)) return; e.preventDefault(); document.body.classList.remove('solta'); const f = [...e.dataTransfer.files]; if (f.length) poeNaFila(f); });
+addEventListener('drop', e => { if (!temArquivo(e)) return; e.preventDefault(); document.body.classList.remove('solta'); const f = [...e.dataTransfer.files], minha = e.target.closest?.('.adiciona'); if (minha) { minha.firstChild.classList.remove('mira'); if (f.length) trazMinha(f[0]); } else if (f.length) poeNaFila(f); }); // em cima do botão, vira trilha autoral
 addEventListener('keydown', e => {
   if ($('#ouve').hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,summary,textarea')) return;
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) $('#toca').click(); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); pula(e.key === 'ArrowLeft' ? -5 : 5); }
 });
+fazendo(() => rodando && atual && !atual.link ? `Separando ${doisNomes(atual)}` : tocando ? `Ouvindo ${doisNomes(ult)}` : '');
 await varre(); await venceu();
 // O que ficou pela metade continua sozinho, da parte em que parou. Se nenhum modo coube na memória, espera a pessoa pedir
-if (!ocupado) for (const { feitas, levou, ...p } of pendentes()) fila.push({ ...p, estado: semModo ? 'erro' : 'espera', erro: SEM_MEMORIA, abre: false });
+if (!ocupado && !convidado()) for (const { feitas, levou, ...p } of pendentes()) fila.push({ ...p, estado: semModo ? 'erro' : 'espera', erro: SEM_MEMORIA, abre: false });
 const codigoDoLink = new URLSearchParams(location.search).get('m'), continua = () => { if (!rodando && !semModo && fila.some(i => i.amostras)) { alerta(CONTINUA); setTimeout(andaFila, 1500); } };
 pintaLista(); arrumaNomes(); if (codigoDoLink) recebe(codigoDoLink).finally(continua); else continua(); // a música do link passa na frente
 document.documentElement.dataset.pronto = '1';
