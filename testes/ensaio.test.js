@@ -88,3 +88,11 @@ test('enviar: o nome vai dentro do MP3 e o link leva ao app com o título certo'
     assert.equal((await pega('dados=1&c=AAAAAAAAAAAA')).status, 404); assert.ok(!(await (await pega('c="><script>alert(1)</script>')).text()).includes('<script>alert'));
   } finally { globalThis.fetch = antes; delete process.env.BLOB_READ_WRITE_TOKEN; }
 });
+
+test('a trilha autoral entra no lugar certo da música', async () => {
+  const { fft } = await import('../public/onda.js'), { ouveSom, encaixe } = new Function(`${le('pulso.js')};${le('encaixa.js')};return { ouveSom: (f) => ouveSom(f, Escuta), encaixe }`)(), S = 40, musica = new Float32Array(TX * S); let s = 5; const sorte = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let t = .3; t < S - 1; t += .25 + Math.floor(sorte() * 3) * .125) { const f = 110 * 2 ** (Math.floor(sorte() * 24) / 12), a = Math.round(t * TX); for (let i = 0; i < 12000; i++) musica[a + i] += .3 * Math.sin(2 * Math.PI * f * i / TX) * Math.exp(-i / 4000); }
+  const ouve = x => { const o = ouveSom(fft); for (let i = 0; i < x.length; i += TX * 4) o.poe(x.subarray(i, i + TX * 4)); return o.fim(); }, M = ouve(musica);
+  const r = encaixe({ todos: M, bateria: { ataque: new Float32Array(M.ataque.length) }, banda: M }, ouve(musica.slice(12.34 * TX, 12.34 * TX + 14 * TX).map(v => v * .4)), 0);
+  assert.ok(Math.abs(r.em - 12.34) < .01, `entrou em ${r.em}`); assert.equal(r.certo, true); assert.equal(encaixe({ todos: M, bateria: M, banda: M }, ouve(new Float32Array(TX * 8)), 0), null);
+});
