@@ -1,4 +1,4 @@
-/* Ensaio RBK. As medidas são as mesmas para todos; letra, cores e formas do visual Prisma estão no fim do arquivo */
+/* Ensaio RBK. As medidas são as mesmas para todos; letra, cores e formas do visual Pistas estão no fim do arquivo */
 :root{--cima:env(safe-area-inset-top,0px);--baixo:env(safe-area-inset-bottom,0px);--g:18px}
 *{box-sizing:border-box;min-width:0;margin:0}
 html{height:100%;background:var(--fundo);-webkit-text-size-adjust:100%}
@@ -13,7 +13,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:24px}
 h1{font-size:23px;font-weight:var(--forca);letter-spacing:-.025em;line-height:1}h1 span{font-weight:450}
 h2{font-size:19px;font-weight:var(--forca);letter-spacing:-.015em;line-height:1.2}
 .frase{font-size:clamp(32px,9.5vw,40px);font-weight:var(--forca);letter-spacing:-.035em;line-height:1.06;margin-bottom:26px;text-wrap:balance}
-#tema{margin-left:auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--botao);color:inherit;flex:none}#tema svg{width:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}[data-tema=claro] .sol,:root:not([data-tema=claro]) .lua{display:none}
+#tema{margin-left:auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--botao);color:inherit;flex:none}#tema svg{width:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}:root:not([data-tema=escuro]) .sol,[data-tema=escuro] .lua{display:none}
 .nota,small{color:var(--suave);font-size:14px}.nota{margin-top:12px}details p{margin-top:8px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:"";width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);margin-left:10px}[open]>summary::after{transform:rotate(225deg) translate(-3px,-3px)}
 .bt{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;border-radius:var(--canto);background:var(--acao);color:var(--sobre);font-weight:650;font-size:17px;cursor:pointer;padding:8px 18px;text-align:center}
 .bt.claro{background:var(--botao);color:var(--tinta);margin-top:10px}
@@ -90,14 +90,13 @@ main{max-width:none;height:100dvh;min-height:560px;padding:0;display:grid;grid-t
 @media(max-width:350px){#faixas b{font-size:16px}#faixas button{padding:0 9px}#toca{min-width:104px;padding:0 12px}}
 @media(hover:hover){.bt:hover{filter:brightness(1.06)}}
 
-/* Visual Prisma: grafite e marfim; a cor só aparece no som que já tocou */
-@font-face{font-family:Prisma;src:url(marca/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:dark;--simbolo:url(marca/simbolo.svg);--forca:600;--fundo:#1c1c1f;--base:#1c1c1f;--tinta:#f3f1ec;--suave:#a9a7a2;--painel:#28282c;--botao:#303035;--risco:#35353a;--trilho:#46464c;--acao:#f3f1ec;--sobre:#1c1c1f;--foco:#7fd6c2;--erro:#ff9c86;--canto:999px;--cantoOnda:0;--ponto:50%;--acorde:#f3f1ec;--acordeFundo:none;--ligado:#4a4a51;--ligadoTinta:#f3f1ec;--caixa:none;--resto:#56565d;--lado:#26262a;--ladoTinta:#f3f1ec;--ladoSuave:#aeaca7;--ladoBotao:#38383e;--ladoRisco:#3a3a40;--ladoAtual:#323237;--ladoAcao:#f3f1ec;--ladoSobre:#1c1c1f}
-body{font-family:Prisma,system-ui,sans-serif}:is(#alerta,#separando,.lista li){border-radius:16px}#acordes .on{padding-left:0;font-size:54px;letter-spacing:-.05em}
-[data-id=voz]{--cor:#ff8a70}[data-id=bateria]{--cor:#f2c866}[data-id=baixo]{--cor:#7fd6c2}[data-id=guitarra]{--cor:#8db8ff}[data-id=piano]{--cor:#e6a3d6}[data-id=outros]{--cor:#cfcac0}
-
-/* Tema claro: a mesma forma, com cada trilha na cor do seu instrumento */
-[data-tema=claro]{color-scheme:light;--fundo:#fff;--base:#fff;--tinta:#15161a;--suave:#5a5f6a;--painel:#eef1fb;--botao:#eceef2;--risco:#e2e4ea;--trilho:#d3d7df;--acao:#1d45f5;--sobre:#fff;--foco:#15161a;--erro:#c22b1a;--cantoOnda:12px;--acorde:#15161a;--ligado:#15161a;--ligadoTinta:#fff;--lado:#f2f3f7;--ladoTinta:#15161a;--ladoSuave:#575c67;--ladoBotao:#e0e3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
-[data-tema=claro] #faixas{--altura:50px}[data-tema=claro] #faixas li{--caixa:color-mix(in srgb,var(--cor) 13%,#fff);--resto:color-mix(in srgb,var(--cor) 45%,#fff)}
-[data-tema=claro] [data-id=voz]{--cor:#1d45f5}[data-tema=claro] [data-id=bateria]{--cor:#e8432e}[data-tema=claro] [data-id=baixo]{--cor:#8a3ffc}[data-tema=claro] [data-id=guitarra]{--cor:#e09000}[data-tema=claro] [data-id=piano]{--cor:#00966d}[data-tema=claro] [data-id=outros]{--cor:#5d6878}
+/* Visual Pistas: a mesa de um estúdio, com uma cor para cada instrumento. Primeiro o tema claro, depois o escuro */
+@font-face{font-family:Pistas;src:url(marca/letra.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light;--simbolo:url(marca/simbolo.svg);--forca:700;--fundo:#fff;--base:#fff;--tinta:#0e1116;--suave:#5b626e;--painel:#eef2ff;--botao:#eceef2;--risco:#e1e4ea;--trilho:#d5d9e1;--acao:#1d45f5;--sobre:#fff;--foco:#0e1116;--erro:#c22b1a;--canto:9px;--cantoOnda:7px;--ponto:3px;--acorde:#fff;--acordeFundo:#0e1116;--ligado:#0e1116;--ligadoTinta:#fff;--lado:#f1f3f7;--ladoTinta:#0e1116;--ladoSuave:#575e6a;--ladoBotao:#dfe3ea;--ladoRisco:#dcdfe6;--ladoAtual:#fff;--ladoAcao:#1d45f5;--ladoSobre:#fff}
+body{font-family:Pistas,system-ui,sans-serif}
+#faixas{--altura:50px}#faixas li{--caixa:color-mix(in srgb,var(--cor) 13%,var(--fundo));--resto:color-mix(in srgb,var(--cor) 45%,var(--fundo))}
+[data-id=voz]{--cor:#1d45f5}[data-id=bateria]{--cor:#e8432e}[data-id=baixo]{--cor:#8a3ffc}[data-id=guitarra]{--cor:#e09000}[data-id=piano]{--cor:#00966d}[data-id=outros]{--cor:#5d6878}
+[data-tema=escuro]{color-scheme:dark;--fundo:#0f1320;--base:#0f1320;--tinta:#f2f4fb;--suave:#a3abc0;--painel:#1b2238;--botao:#232a3f;--risco:#252c41;--trilho:#38415c;--acao:#3f62ff;--foco:#8fd3ff;--erro:#ff9d8c;--acorde:#0f1320;--acordeFundo:#f2f4fb;--ligado:#f2f4fb;--ligadoTinta:#0f1320;--lado:#171c2d;--ladoTinta:#f2f4fb;--ladoSuave:#a9b1c5;--ladoBotao:#29314a;--ladoRisco:#29314a;--ladoAtual:#232b43;--ladoAcao:#3f62ff}
+[data-tema=escuro] #faixas li{--caixa:color-mix(in srgb,var(--cor) 20%,var(--fundo));--resto:color-mix(in srgb,var(--cor) 52%,var(--fundo))}
+[data-tema=escuro] [data-id=voz]{--cor:#7d97ff}[data-tema=escuro] [data-id=bateria]{--cor:#ff7a66}[data-tema=escuro] [data-id=baixo]{--cor:#b98aff}[data-tema=escuro] [data-id=guitarra]{--cor:#ffc53d}[data-tema=escuro] [data-id=piano]{--cor:#3ed3a4}[data-tema=escuro] [data-id=outros]{--cor:#a4afc4}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
