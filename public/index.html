@@ -46,34 +46,47 @@
     <input id="pronta" class="some" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed">
     <button id="instala" class="bt claro" hidden></button>
     <p id="comoInstala" class="nota" role="status" hidden></p>
-    <details class="nota"><summary>Como funciona</summary><p>Escolha uma ou várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. A música não sai deste aparelho.</p><p>Para achar o nome certo e a letra, o app envia aos sites LRCLIB e MusicBrainz só o nome do arquivo ou uma frase da letra, nunca o som.</p><p>Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p><p>Em Mixagem, Baixar junta as faixas em um MP3 do jeito que você ajustou, e Guardar deixa os ajustes salvos com um nome.</p><p>Música pronta é o arquivo de uma música já separada. Ela abre sem separar de novo.</p></details>
+    <details class="nota"><summary>Como funciona</summary><p>Escolha uma ou várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. A música não sai deste aparelho.</p><p>Para achar o nome certo e a letra, o app envia aos sites LRCLIB e MusicBrainz só o nome do arquivo ou uma frase da letra, nunca o som.</p><p>Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p><p>Com a música aberta, Baixar junta as trilhas em um MP3 do jeito que você ajustou, e Guardar esta deixa a mixagem salva com um nome.</p><p>Música pronta é o arquivo de uma música já separada. Ela abre sem separar de novo.</p></details>
     <div id="filaQuadro" hidden><h2>Separando</h2><ul id="fila" class="lista"></ul><p class="nota">Deixe esta aba aberta até terminar. No computador, pode usar outras abas e programas, mas não deixe ele dormir.</p></div>
     <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p><button id="todasLetras" class="bt claro" hidden></button><button id="salvaTodas" class="bt claro" hidden></button><p class="nota">Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar no Drive ou mandar para o grupo.</p></div>
   </section>
 
   <section id="ouve" aria-label="Música aberta" hidden>
-    <div class="cab"><button id="volta">‹ Suas músicas</button><div class="quem"><h2 id="nome"></h2><p id="artista"></p></div><button id="mudaNome">Editar nome</button><p id="resultado" class="nota"></p><form id="formNome" hidden><label>Música<input maxlength="80" autocomplete="off"></label><label>Artista<input maxlength="80" autocomplete="off" enterkeyhint="done"></label><button id="troca" type="button">Inverter</button><button>Salvar</button></form></div>
+    <button id="volta">‹ Suas músicas</button>
+    <div class="cab"><div class="quem"><h2 id="nome"></h2><p><span id="artista"></span><button id="mudaNome">Editar nome</button></p></div><p id="mixDiz" class="nota" aria-live="polite"></p><button id="baixaMix" class="pil" aria-label="Baixar a mixagem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg><span>Baixar</span></button><button id="mandaMix" class="pil" aria-label="Enviar a mixagem pelo WhatsApp ou outro aplicativo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg><span>Enviar</span></button><p id="resultado" class="nota" role="status"></p><form id="formNome" hidden><label>Música<input maxlength="80" autocomplete="off"></label><label>Artista<input maxlength="80" autocomplete="off" enterkeyhint="done"></label><button id="troca" type="button">Inverter</button><button>Pronto</button></form></div>
     <div id="separando" hidden><p><b>Ainda separando.</b> Já dá para ouvir o começo.</p><progress id="barraOuve" max="1" aria-label="Separação"></progress><p id="restaOuve" class="nota"></p><p class="nota">Deixe esta tela aberta até terminar.</p><button id="paraOuve" class="bt claro">Cancelar</button></div>
-    <div class="cifra"><div id="acordes" hidden></div><p id="tomOriginal" class="nota" aria-live="polite">Descobrindo os acordes</p></div>
-    <section id="letra" aria-label="Letra" hidden></section>
-    <ul id="faixas"></ul>
-    <div class="ajustes">
-      <div id="mixagem"><div class="linha"><span>Mixagem <small id="mixDiz" aria-live="polite"></small></span><button id="guardaMix" aria-label="Guardar esta mixagem">Guardar</button><button id="baixaMix" aria-label="Baixar mixado">Baixar</button></div><form id="nomeMix" hidden><input aria-label="Nome da mixagem" maxlength="40" enterkeyhint="done"><button>Guardar</button><button type="button">Fechar</button></form><div id="mixes" role="group" aria-label="Mixagens guardadas" hidden></div></div>
-      <div class="tom"><button id="original" aria-pressed="true">Tom original</button><button id="desce" aria-label="Descer meio tom">−</button><output id="semi">original</output><button id="sobe" aria-label="Subir meio tom">+</button></div>
-      <div class="tom"><button id="normal" aria-pressed="true" title="Voltar à velocidade normal">Velocidade</button><button id="lento" aria-label="Mais devagar">−</button><output id="vel">100%</output><button id="rapido" aria-label="Mais rápido">+</button></div>
-      <div class="linha"><span>Metrônomo <small id="bpm" aria-live="polite">Achando a pulsação</small></span><button id="metro" aria-pressed="false" aria-label="Metrônomo" disabled>Desligado</button></div>
-      <div class="linha"><span>Letra com cifra <small id="letraDiz" aria-live="polite"></small></span><button id="fazLetra">Gerar</button></div>
-      <div class="linha"><span>Repetir trecho <small id="lacoDiz" aria-live="polite"></small></span><button id="laco" aria-pressed="false">Marcar começo</button></div>
-      <div class="linha"><span>Limpeza <small>Ao isolar e nos arquivos baixados</small></span><button id="limpeza" aria-pressed="true" aria-label="Limpeza">Ligada</button></div>
+    <div class="cifra"><div id="acordes" title="Acordes descobertos pelo app. Confira de ouvido." hidden></div><p id="tomOriginal" class="nota" aria-live="polite">Descobrindo os acordes</p></div>
+    <div class="barra">
+      <div class="abas" role="group" aria-label="O que mostrar"><button id="abaTrilhas" aria-pressed="true">Trilhas</button><button id="abaLetra" aria-pressed="false">Letra e cifra<span id="selo"></span></button></div>
+      <button id="corrige" class="pil" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 .8-4L16.5 4.3a1.7 1.7 0 0 1 2.4 0l.8.8a1.7 1.7 0 0 1 0 2.4L9 18.2zM14.5 6.5l3 3"/></svg><span>Corrigir</span></button>
+      <div id="mixagem"><b>Mixagem</b><div id="mixes" role="group" aria-label="Mixagens guardadas"></div><button id="guardaMix" class="ficha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Guardar esta</button></div>
     </div>
-    <div class="toca"><button id="toca" class="bt">Tocar</button><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><span class="horas"><output id="hora"></output><small id="dura"></small></span></div>
-    <button id="outra" class="bt claro">Voltar às músicas</button>
+    <form id="nomeMix" hidden><input aria-label="Nome da mixagem" maxlength="40" enterkeyhint="done"><button class="pil">Guardar</button><button type="button" class="pil">Fechar</button></form>
+    <div class="area"><section id="letra" aria-label="Letra e cifra"></section><ul id="faixas"></ul></div>
+    <div class="toca">
+      <div class="pos"><output id="hora"></output><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><small id="dura"></small></div>
+      <p id="lacoDiz" aria-live="polite" hidden></p>
+      <div class="passos" id="passos">
+        <div class="passo"><button id="desce" aria-label="Descer meio tom">−</button><button id="original" aria-pressed="true" title="Voltar ao tom original"><output id="semi">Tom</output><small id="tomDiz">Original</small></button><button id="sobe" aria-label="Subir meio tom">+</button></div>
+        <div class="passo"><button id="lento" aria-label="Mais devagar">−</button><button id="normal" aria-pressed="true" title="Voltar à velocidade normal"><output id="vel">100%</output><small>Velocidade</small></button><button id="rapido" aria-label="Mais rápido">+</button></div>
+      </div>
+      <div class="meio"><button id="volta5" aria-label="Voltar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5 4.5 6.5l3 3M4.5 6.5H13a7 7 0 1 1-7 7"/><text x="13" y="16.3" text-anchor="middle">5</text></svg></button><button id="toca" aria-label="Tocar" data-estado="Tocar"></button><button id="avanca5" aria-label="Avançar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.5 3.5 3 3-3 3M19.5 6.5H11a7 7 0 1 0 7 7"/><text x="11" y="16.3" text-anchor="middle">5</text></svg></button></div>
+      <div class="extras">
+        <button class="extra so" data-passos aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><span>Tom</span></button>
+        <button class="extra so" data-passos aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0M12 14l4-5"/></svg><span>Veloc.</span></button>
+        <button class="extra" id="metro" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6L18.5 20h-13zM12 15l5.5-9M7 15h10"/></svg><span>Metrônomo</span><small id="bpm"></small></button>
+        <button class="extra" id="laco" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 3 3.5 3.5L17 10M20.5 6.5H8a4.5 4.5 0 0 0-4.5 4.5v1M7 21l-3.5-3.5L7 14M3.5 17.5H16a4.5 4.5 0 0 0 4.5-4.5v-1"/></svg><span>Repetir</span></button>
+        <button class="extra" id="limpeza" aria-pressed="true" title="Limpa o som ao isolar e nos arquivos baixados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.6 5.6 1.9-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9zM19 16.5v4M17 18.5h4"/></svg><span>Limpeza</span></button>
+      </div>
+    </div>
   </section>
 
   <section id="vazio" aria-label="Começar"><i class="simbolo" aria-hidden="true"></i><h2>Solte uma música aqui</h2><p>O app separa voz, bateria, baixo, guitar, piano e os outros sons, para você estudar no seu ritmo.</p><label class="bt" for="arquivo">Escolher no computador</label></section>
 
   <footer><p class="feito"><span>Ferramenta da</span> <i class="mascote" aria-hidden="true"></i> <b class="imc"><i>i</i>Moisés-Conecta</b></p><p><b>RBK</b>: <span lang="en">Results, Business, Knowledge</span></p><p>Resultados, negócios e conhecimento</p></footer>
 </main>
+<div id="avisa" role="status" hidden><span></span><button></button><button aria-label="Fechar o aviso">×</button></div>
+<dialog id="janela" aria-labelledby="janelaTitulo"><form id="janelaForm"><h2 id="janelaTitulo"></h2><label>Música<input maxlength="80" autocomplete="off"></label><label>Artista<input maxlength="80" autocomplete="off"></label><label>Final do nome<input maxlength="80" autocomplete="off" enterkeyhint="done"></label><p class="nota">O arquivo vai se chamar <b id="janelaVe"></b></p><div><button id="janelaSai" type="button">Cancelar</button><button class="bt">Baixar</button></div></form></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>
