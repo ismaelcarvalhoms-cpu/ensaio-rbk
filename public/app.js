@@ -1,6 +1,7 @@
 // Ensaio RBK: escolhe as músicas, separa uma após a outra neste aparelho, guarda, toca, muda o tom e baixa cada faixa.
 import { TIPOS } from './acordes.js';
 import { leFaixa, pastaDe } from './faixa.js';
+import { SAFARI } from './motor.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, nomeDoArquivo, paraArquivo } from './nome.js';
@@ -21,25 +22,26 @@ function avisa(texto, botao, faz, tempo = 0) { const [t, b, x] = $('#avisa').chi
 const alerta = t => { $('#alerta').textContent = t; $('#alerta').hidden = !t; };
 
 /* Memória. O Safari não conta quanta memória o iPhone tem, e fecha a página sem avisar quando falta.
-   Por isso a separação deixa uma marca antes de começar: se a página reabrir com a marca, foi a memória que acabou. */
+   Por isso a separação deixa uma marca antes de começar: se a página reabrir com a marca e sem ter avançado, aquele modo não serve por um dia.
+   O som da música fica guardado no aparelho, então a separação continua da parte em que estava. */
 const SEM_MEMORIA = 'Memória insuficiente neste aparelho. Separe esta música pelo computador, no Chrome ou no Edge.';
+const CONTINUA = 'A separação tinha parado. Estou continuando de onde ela estava. Deixe esta tela aberta até terminar.';
+const DIA = 864e5, pendentes = () => le('pendentes', []), poePendente = (id, x) => guarda('pendentes', [...pendentes().filter(p => p.id !== id), ...(x ? [{ ...pendentes().find(p => p.id === id), ...x, id }] : [])]);
 let modos = [];
 async function mede() {
-  let placa = false; try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {}
-  const falhou = le('falhou', []);
-  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !falhou.includes(m));
+  let placa = false; if (!SAFARI) try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {} // no Safari, o motor da placa gasta memória demais
+  const falhou = le('modosRuins', {}); guarda('falhou', null);
+  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !(Date.now() - falhou[m] < DIA));
 }
-const marca = le('andando', null);
-if (marca) {
-  guarda('andando', null);
-  if (marca.fundo) alerta('A separação parou porque o app saiu da tela. Tente de novo e deixe esta tela aberta até terminar.');
-  else guarda('falhou', [...new Set([...le('falhou', []), marca.modo])]);
-}
-await mede();
-if (marca && !marca.fundo) alerta(modos.length ? 'Faltou memória na última tentativa. Escolha a música de novo: agora o app vai usar um modo mais econômico.' : SEM_MEMORIA);
-else if (!modos.length) alerta(SEM_MEMORIA);
-else if (navigator.deviceMemory && navigator.deviceMemory < 4) alerta(`Este aparelho tem pouca memória (cerca de ${navigator.deviceMemory} GB). A separação pode não terminar. Se falhar, use o computador.`);
-if (!modos.length) modos = ['simples']; // quem quiser insistir, pode
+// Outra aba separando: a marca é dela
+const ocupado = !!(await navigator.locks?.query().catch(() => null))?.held?.some(t => t.name === 'ensaio-fila');
+const marca = ocupado ? null : le('andando', null), caiu = marca && !marca.fundo && !marca.abrindo && !((pendentes().find(p => p.id === marca.id)?.feitas || 0) > (marca.feitas || 0));
+if (marca) { guarda('andando', null); if (caiu) guarda('modosRuins', { ...le('modosRuins', {}), [marca.modo]: Date.now() }); }
+await mede(); const semModo = !modos.length;
+if (marca?.abrindo) alerta('A página fechou antes de terminar de guardar o som da música. Escolha o arquivo de novo e deixe esta tela aberta até a separação começar.');
+else if (semModo && !pendentes().length) alerta(SEM_MEMORIA);
+else if (!semModo && navigator.deviceMemory && navigator.deviceMemory < 4) alerta(`Este aparelho tem pouca memória (cerca de ${navigator.deviceMemory} GB). A separação pode não terminar. Se falhar, use o computador.`);
+if (semModo) modos = ['simples']; // quem quiser insistir, pode
 document.addEventListener('visibilitychange', () => { const m = le('andando', null); if (m) guarda('andando', { ...m, fundo: document.hidden }); });
 addEventListener('pagehide', () => guarda('andando', null)); // fechou por vontade própria
 
@@ -62,8 +64,7 @@ async function abre(arquivo) {
   }
   if (som.duration > MAXIMO) throw longa();
   if (mudo(som)) throw new Aviso(video ? 'O áudio deste vídeo está em silêncio. Alguns aplicativos não deixam gravar o som na gravação de tela.' : 'Este áudio está em silêncio.');
-  const esq = som.getChannelData(0).slice();
-  return { esq, dir: som.numberOfChannels > 1 ? som.getChannelData(1).slice() : esq.slice(), dura: som.duration };
+  return som;
 }
 
 /* As músicas guardadas. A lista fica no navegador e as faixas em pastas, uma por música */
@@ -71,13 +72,14 @@ const musicas = () => le('musicas', []), busca = id => musicas().find(m => m.id 
 const anota = m => { const l = musicas(), i = l.findIndex(x => x.id === m.id); if (i < 0) l.unshift(m); else l[i] = m; guarda('musicas', l); };
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
+  poePendente(id, null);
   if (ult?.id === id && !$('#ouve').hidden && !separando) vaiParaLista(); // no computador, a lista fica ao lado da música aberta
   guarda('musicas', musicas().filter(m => m.id !== id));
   try { if (id) await (await (await pastaDe('')).getDirectoryHandle('musicas')).removeEntry(id, { recursive: true }); else for (const f in NOMES) await (await pastaDe('')).removeEntry(f + '.wav'); } catch (e) { console.warn(e); }
 }
 // Separação interrompida deixa uma pasta que não está na lista. Só limpa se nenhuma outra aba estiver separando
 const sozinho = faz => navigator.locks ? navigator.locks.request('ensaio-fila', { ifAvailable: true }, t => t ? faz() : false) : faz();
-const varre = () => sozinho(async () => { try { const d = await (await pastaDe('')).getDirectoryHandle('musicas'), tem = new Set(musicas().map(m => m.id)); const sobra = []; for await (const n of d.keys()) if (!tem.has(n)) sobra.push(n); for (const n of sobra) await d.removeEntry(n, { recursive: true }); } catch {} });
+const varre = () => sozinho(async () => { try { const d = await (await pastaDe('')).getDirectoryHandle('musicas'), tem = new Set([...musicas(), ...pendentes()].map(m => m.id)); const sobra = []; for await (const n of d.keys()) if (!tem.has(n)) sobra.push(n); for (const n of sobra) await d.removeEntry(n, { recursive: true }); } catch {} });
 const POR_SEGUNDO = TAXA * 4 * 6, giga = b => b < 1e9 ? `${Math.max(1, Math.round(b / 1e6))} MB` : `${(b / 1e9).toFixed(1).replace('.', ',')} GB`;
 const livre = async () => { try { const { quota, usage } = await navigator.storage.estimate(); return quota - usage; } catch { return Infinity; } };
 
@@ -86,7 +88,7 @@ const livre = async () => { try { const { quota, usage } = await navigator.stora
 const doisNomes = m => [m.nome, m.artista].filter(Boolean).join(' - '), semNome = m => m.nome === 'Sem nome';
 function renomeia(id, x) {
   const i = fila.find(f => f.id === id), m = busca(id); if ((m || i)?.nomeou === 'voce' && x.nomeou !== 'voce') return; if (i) { Object.assign(i, x); if (i.ouve) Object.assign(i.ouve, x); }
-  if (m) anota({ ...m, ...x }); if (ult?.id === id) { ult = m ? busca(id) : { ...ult, ...x }; pintaNome(); contaMix(); } pintaLista();
+  if (m) anota({ ...m, ...x }); if (pendentes().some(p => p.id === id)) poePendente(id, x); if (ult?.id === id) { ult = m ? busca(id) : { ...ult, ...x }; pintaNome(); contaMix(); } pintaLista();
 }
 let vezNome = Promise.resolve();
 const procuraNome = (id, partes) => vezNome = vezNome.then(async () => { try { const r = await noCatalogo(partes); renomeia(id, r ? { ...r, nomeou: 'catalogo' } : { nomeou: 'arquivo' }); } catch (e) { console.warn(e); } await new Promise(ok => setTimeout(ok, 1100)); }); // o MusicBrainz pede no máximo uma pergunta por segundo
@@ -128,10 +130,10 @@ function mudou(item, x) {
   Object.assign(item, x); const li = $('#fila').querySelector(`[data-id="${item.id}"]`); if (li) pintaItem(li, item);
   if (ult?.id === item.id && separando) { $('#restaOuve').textContent = item.resta || ''; $('#barraOuve').value = item.feito || 0; }
 }
-function roda(modo, som, item) {
+function roda(modo, item) {
   return new Promise((ok, nao) => {
     if (modoAberto !== modo) { larga(); obreiro = new Worker('separa.js', { type: 'module' }); modoAberto = modo; }
-    let t0 = 0, vigia; solta = nao; const dura = som.esq.length / TAXA;
+    let t0 = 0, vigia, de = 0; solta = nao; const { dura } = item;
     // Em alguns aparelhos a placa de vídeo trava sem dar erro. Sem avanço por um minuto e meio, passa para o processador
     const avancou = () => { clearTimeout(vigia); if (modo === 'placa') vigia = setTimeout(() => nao(new Error('A placa de vídeo parou de responder')), 90000); };
     obreiro.onerror = e => { clearTimeout(vigia); nao(new Error(e.message || 'O motor não abriu')); };
@@ -139,9 +141,9 @@ function roda(modo, som, item) {
       if (d.tipo === 'baixa') mudou(item, { fase: 'Baixando a inteligência', feito: d.feito, resta: `${Math.round(d.feito * 100)}%. Só na primeira vez.` });
       if (d.tipo === 'prepara') mudou(item, { fase: 'Preparando', feito: null, resta: 'Pode levar um minuto.' });
       if (d.tipo === 'parte') {
-        if (!d.feito) t0 = performance.now();
-        const falta = d.feito ? (performance.now() - t0) / d.feito * (d.total - d.feito) / 1000 : 0;
-        mudou(item, { fase: 'Separando', feito: d.feito / d.total, resta: d.feito ? `Parte ${d.feito} de ${d.total}. Faltam cerca de ${falta > 90 ? Math.round(falta / 60) + ' minutos' : Math.ceil(falta) + ' segundos'}.` : `Parte 0 de ${d.total}`, ouve: d.feito ? { id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, dura, modo } : null, pronto: d.pronto });
+        if (!t0) { t0 = performance.now(); de = Math.max(0, d.feito - 1); } else poePendente(item.id, { feitas: d.feito, levou: Math.round(item.antes + (performance.now() - item.t) / 1000) }); // ao continuar, uma parte é refeita
+        const andou = performance.now() - t0 > 100 && d.feito > de, falta = andou ? (performance.now() - t0) / (d.feito - de) * (d.total - d.feito) / 1000 : 0;
+        mudou(item, { fase: 'Separando', feito: d.feito / d.total, resta: andou ? `Parte ${d.feito} de ${d.total}. Faltam cerca de ${falta > 90 ? Math.round(falta / 60) + ' minutos' : Math.ceil(falta) + ' segundos'}.` : `Parte ${d.feito} de ${d.total}`, ouve: d.feito ? { id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, dura, modo } : null, pronto: d.pronto });
         // Uma música só: o player abre assim que dá para ouvir. Numa fila, a lista continua na tela
         if (d.feito === 1 && item.abre && !$('#escolhe').hidden) abrindo = ouvir(item.ouve, d.pronto).catch(e => { separando = false; console.warn(e); });
         else if (d.feito && separando && ult.id === item.id) chegou(d.pronto);
@@ -150,8 +152,8 @@ function roda(modo, som, item) {
       if (d.tipo === 'pronto') ok();
       if (d.tipo === 'erro') nao(new Error(d.texto));
     };
-    guarda('andando', { modo, fundo: document.hidden }); avancou();
-    obreiro.postMessage({ ...som, modo, musica: item.id }, [som.esq.buffer, som.dir.buffer]);
+    const feitas = pendentes().find(p => p.id === item.id)?.feitas || 0; guarda('andando', { modo, id: item.id, feitas, fundo: document.hidden }); avancou();
+    obreiro.postMessage({ modo, musica: item.id, amostras: item.amostras, feitas });
   });
 }
 const arquivoPronto = async f => { if (new DataView(await f.slice(0, 4).arrayBuffer().then(b => b.byteLength < 4 ? new ArrayBuffer(4) : b)).getUint32(0) !== 0x504b0304) return null; const z = await abreZip(f); if (!z?.['ensaio.json']) throw new Aviso('Este arquivo não é uma música do Ensaio RBK ou veio incompleto.'); return z; };
@@ -173,24 +175,34 @@ async function importa(item, zip) {
   if (item.cancelado) throw new Cancelou();
   anota({ ...dados, nome: String(dados.nome || item.nome), dura: amostras / TAXA, id: item.id, quando: Date.now(), pronta: true }); if (!busca(item.id).nomeou) arrumaNomes(); if (item.abre && !$('#escolhe').hidden) await ouvir(busca(item.id));
 }
+// Abre o arquivo escolhido, guarda só o som neste aparelho e solta o arquivo: dali em diante, um vídeo de 1 GB não pesa mais
+async function guardaSom(item) {
+  mudou(item, { estado: 'anda', fase: 'Tirando o som do arquivo', feito: null, resta: '' });
+  let som; try { som = await abre(item.arquivo); } catch (e) { throw e instanceof Aviso ? e : new Aviso('Não consegui abrir o áudio deste arquivo. Tente MP3, M4A, WAV, MP4 ou MOV.'); }
+  if (item.cancelado) throw new Cancelou(); const n = som.length, dura = n / TAXA, precisa = dura * (POR_SEGUNDO + TAXA * 8) * 1.02, tem = await livre();
+  if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: esta música precisa de ${giga(precisa)} para separar e há ${giga(Math.max(0, tem))} para o app. Apague alguma da lista e tente de novo.`);
+  const w = new Worker('som.js', { type: 'module' }), manda = (d, passa = []) => new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage(d, passa); });
+  try {
+    await manda({ musica: item.id }); const B = TAXA * 20;
+    for (const c of [0, 1]) for (let i = 0; i < n; i += B) { if (item.cancelado) throw new Cancelou(); const x = som.getChannelData(Math.min(c, som.numberOfChannels - 1)).slice(i, i + B); await manda({ som: x, em: c * n + i }, [x.buffer]); mudou(item, { feito: (c * n + i) / n / 2 }); }
+    await manda({ fim: 2 * n });
+  } catch (e) { throw /quota/i.test(e.message) ? new Aviso('Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.') : e; } finally { w.terminate(); }
+  Object.assign(item, { amostras: n, dura, arquivo: null }); poePendente(item.id, { nome: item.nome, artista: item.artista, arquivoNome: item.arquivoNome, nomeou: item.nomeou, amostras: n, dura, feitas: 0, levou: 0 });
+}
 async function separa(item) {
-  const zip = await arquivoPronto(item.arquivo); if (zip) return importa(item, zip);
-  const abreSom = async () => { try { const s = await abre(item.arquivo); return { esq: s.esq, dir: s.dir }; } catch (e) { throw e instanceof Aviso ? e : new Aviso('Não consegui abrir o áudio deste arquivo. Tente MP3, M4A, WAV, MP4 ou MOV.'); } };
-  mudou(item, { estado: 'anda', fase: 'Abrindo o áudio', feito: null, resta: '' });
+  if (item.arquivo) { const zip = await arquivoPronto(item.arquivo); if (zip) return importa(item, zip); guarda('andando', { modo: modos[0], id: item.id, abrindo: 1, fundo: document.hidden }); try { await guardaSom(item); } finally { guarda('andando', null); } }
   let erro; for (const modo of modos) {
-    const som = await abreSom(); if (item.cancelado) throw new Cancelou(); // o som vai inteiro para o motor, então cada tentativa abre de novo
-    const dura = som.esq.length / TAXA, precisa = dura * POR_SEGUNDO * 1.02, tem = await livre();
-    if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: esta música ocupa ${giga(precisa)} e há ${giga(Math.max(0, tem))} para o app. Apague alguma da lista e tente de novo.`);
-    const t = performance.now();
+    if (item.cancelado) throw new Cancelou(); mudou(item, { estado: 'anda', fase: 'Preparando', feito: null, resta: '' }); item.t = performance.now(); item.antes = pendentes().find(p => p.id === item.id)?.levou || 0;
     try {
-      await roda(modo, som, item); guarda('andando', null);
-      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura, modo, levou: Math.round((performance.now() - t) / 1000), quando: Date.now() }); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
+      await roda(modo, item); guarda('andando', null); guarda('modosRuins', null);
+      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null);
+      pastaDe(item.id).then(p => p.removeEntry('som.pcm')).catch(e => console.warn(e)); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
     } catch (e) {
       larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
-      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|quota/i.test(e.message)) break;
+      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|load failed|quota/i.test(e.message)) break;
     }
   }
-  throw new Aviso(/memory|alloc|range/i.test(erro.message) ? SEM_MEMORIA : /quota/i.test(erro.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : /fetch|baixou|download/i.test(erro.message) ? 'O download falhou. Confira a internet e tente de novo.' : `Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
+  throw new Aviso(/memory|alloc|range/i.test(erro.message) ? SEM_MEMORIA : /quota/i.test(erro.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : /fetch|baixou|download|load failed/i.test(erro.message) ? 'O download falhou. Confira a internet e tente de novo.' : `Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
 }
 // A trava da fila também avisa ao navegador que esta aba está trabalhando, para ele não a congelar em segundo plano
 async function andaFila() {
@@ -198,17 +210,17 @@ async function andaFila() {
   const foi = await sozinho(async () => {
     while ((atual = fila.find(i => i.estado === 'espera'))) {
       const item = atual; titulo();
-      try { await separa(item); fila = fila.filter(i => i !== item); pintaLista(); await terminou(item); await descobre(item.id); }
-      catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } await apaga(item.id); }
+      try { await separa(item); fila = fila.filter(i => i !== item); if (!fila.some(i => i.estado === 'espera')) larga(); pintaLista(); await terminou(item); await descobre(item.id); }
+      catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } if (e instanceof Cancelou || !item.amostras) await apaga(item.id); }
       pintaLista();
     }
     return true;
   });
-  larga(); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo();
+  larga(); if ($('#alerta').textContent === CONTINUA) alerta(''); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo();
   if (!foi) { fila = fila.filter(i => i.estado !== 'espera'); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
 }
 function poeNaFila(arquivos) {
-  alerta(''); fila = fila.filter(i => i.estado !== 'erro'); const so = arquivos.length === 1 && !fila.length;
+  alerta(''); fila = fila.filter(i => i.estado !== 'erro' || i.amostras); const so = arquivos.length === 1 && !fila.some(i => i.estado !== 'erro');
   for (const arquivo of arquivos) {
     const cru = arquivo.name.replace(/\.[^.]+$/, ''), zip = /\.zip$/i.test(arquivo.name), { nome, artista } = zip ? { nome: cru } : primeiroNome(cru), item = { id: crypto.randomUUID(), nome, artista, arquivoNome: cru, arquivo, estado: 'espera', abre: so }; fila.push(item);
     if (!zip) etiquetas(arquivo).catch(() => ({})).then(d => { const r = primeiroNome(cru, d); renomeia(item.id, { nome: r.nome, artista: r.artista }); if (r.sem || r.certo) renomeia(item.id, { nomeou: 'arquivo' }); else procuraNome(item.id, r.partes); });
@@ -216,7 +228,7 @@ function poeNaFila(arquivos) {
   pintaLista(); andaFila();
 }
 function tira(item) {
-  if (item !== atual || item.estado !== 'anda') { fila = fila.filter(i => i !== item); return pintaLista(); }
+  if (item !== atual || item.estado !== 'anda') { fila = fila.filter(i => i !== item); if (item.amostras) apaga(item.id); return pintaLista(); }
   item.cancelado = true; solta?.(new Cancelou());
 }
 const titulo = () => { const n = fila.filter(i => i.estado !== 'erro').length; document.title = n ? `(${n}) Separando - Ensaio RBK` : 'Ensaio RBK'; };
@@ -225,9 +237,9 @@ addEventListener('beforeunload', e => { if (rodando) e.preventDefault(); }); // 
 /* A lista na tela */
 const cria = (tag, texto, classe) => { const e = document.createElement(tag); if (texto) e.textContent = texto; if (classe) e.className = classe; return e; };
 function pintaItem(li, i) {
-  if (!li.firstChild) { const d = cria('div'); d.append(cria('b'), cria('small')); const o = cria('button', 'Ouvir'), x = cria('button', 'Cancelar'); o.onclick = () => ouvir(i.ouve, i.pronto).catch(e => console.warn(e)); x.onclick = () => tira(i); li.append(d, o, x, cria('progress')); li.lastChild.max = 1; li.lastChild.setAttribute('aria-label', `Separação de ${i.nome}`); }
+  if (!li.firstChild) { const d = cria('div'); d.append(cria('b'), cria('small')); const o = cria('button', 'Ouvir'), x = cria('button', 'Cancelar'); o.onclick = () => { if (i.estado !== 'erro') return ouvir(i.ouve, i.pronto).catch(e => console.warn(e)); i.estado = 'espera'; pintaLista(); andaFila(); }; x.onclick = () => tira(i); li.append(d, o, x, cria('progress')); li.lastChild.max = 1; li.lastChild.setAttribute('aria-label', `Separação de ${i.nome}`); }
   const [d, o, x, barra] = li.children; d.firstChild.textContent = semNome(i) ? i.arquivoNome : doisNomes(i); d.lastChild.textContent = i.estado === 'erro' ? i.erro : i.estado === 'espera' ? 'Na fila' : `${i.fase}. ${i.resta || ''}`;
-  o.hidden = !i.ouve; x.textContent = i.estado === 'erro' ? 'Fechar' : i.estado === 'espera' ? 'Tirar' : 'Cancelar'; x.setAttribute('aria-label', `${x.textContent}: ${i.nome}`); o.setAttribute('aria-label', `Ouvir: ${i.nome}`);
+  const denovo = i.estado === 'erro' && i.amostras; o.hidden = !i.ouve && !denovo; o.textContent = denovo ? 'Continuar' : 'Ouvir'; x.textContent = i.estado === 'erro' ? denovo ? 'Desistir' : 'Fechar' : i.estado === 'espera' ? 'Tirar' : 'Cancelar'; x.setAttribute('aria-label', `${x.textContent}: ${i.nome}`); o.setAttribute('aria-label', `${o.textContent}: ${i.nome}`);
   barra.hidden = i.estado !== 'anda'; if (i.feito == null) barra.removeAttribute('value'); else barra.value = i.feito; li.className = i.estado;
 }
 function pintaLista() {
@@ -648,5 +660,9 @@ addEventListener('keydown', e => {
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) $('#toca').click(); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); pula(e.key === 'ArrowLeft' ? -5 : 5); }
 });
-await varre(); pintaLista(); arrumaNomes();
+await varre();
+// O que ficou pela metade continua sozinho, da parte em que parou. Se nenhum modo coube na memória, espera a pessoa pedir
+if (!ocupado) for (const { feitas, levou, ...p } of pendentes()) fila.push({ ...p, estado: semModo ? 'erro' : 'espera', erro: SEM_MEMORIA, abre: false });
+if (fila.length && !semModo) { alerta(CONTINUA); setTimeout(andaFila, 1500); }
+pintaLista(); arrumaNomes();
 document.documentElement.dataset.pronto = '1';

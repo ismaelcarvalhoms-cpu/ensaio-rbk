@@ -2,6 +2,7 @@
 import { pipeline, env } from './pecas/transformers.mjs';
 import { leFaixa } from './faixa.js';
 import { trechos } from './trechos.js';
+import { ligaMotor } from './motor.js';
 const TAXA = 44100, BAIXA = 16000, MODELOS = {
   leve: { nome: 'onnx-community/whisper-small_timestamped', revision: '65caa70f294b46e1c33ff820aae6b16d048ab818', dtype: 'q8', mb: 250 },
   cuidado: { nome: 'onnx-community/whisper-large-v3-turbo_timestamped', revision: 'b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a', dtype: 'q4', mb: 760 },
@@ -22,8 +23,7 @@ if (!self.name.startsWith('em-pthread')) onmessage = async ({ data: { musica, to
   try {
     const m = MODELOS[modelo], x = await voz(musica, total), T = trechos(x, BAIXA); if (!T.length) return postMessage({ palavras: [] });
     env.allowLocalModels = false; env.useWasmCache = false; const w = env.backends.onnx.wasm; w.proxy = false; w.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 1, 6) : 1;
-    w.wasmPaths = { mjs: new URL('./pecas/ort-wasm.mjs', import.meta.url).href };
-    const b = new Uint8Array(await (await fetch('./pecas/ort.wasm.gz')).arrayBuffer()); w.wasmBinary = b[0] === 0x1f && b[1] === 0x8b ? await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b.buffer;
+    await ligaMotor(w, false);
     const baixou = {}, ouve = await pipeline('automatic-speech-recognition', m.nome, { revision: m.revision, device: 'wasm', dtype: { encoder_model: m.dtype, decoder_model_merged: m.dtype },
       progress_callback: p => { if (p.status === 'progress' && p.total > 1e7) { baixou[p.file] = p.loaded; postMessage({ feito: Math.min(1, Object.values(baixou).reduce((a, q) => a + q, 0) / 1e6 / m.mb), fase: 'baixa' }); } } });
     w.wasmBinary = undefined; const palavras = [], tudo = T.reduce((s, [a, z]) => s + z - a, 0); let foi = 0; postMessage({ feito: 0, fase: 'ouve' });
