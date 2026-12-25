@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-adm="1">
+<head>
+<meta charset="utf-8">
+<title>ADM - Ensaio RBK</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="marca/simbolo.svg?2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="marca/180.png?2">
+<link rel="manifest" href="marca/app.webmanifest?2">
+<script src="tema.js"></script>
+<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="acesso.css">
+</head>
+<body>
+<i id="abre" hidden></i>
+<div class="adm" id="adm" hidden>
+  <div class="admTopo"><i class="simbolo" aria-hidden="true"></i><h1>ADM</h1><a href="./">Voltar ao app</a><button id="tema"><svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/></svg><svg class="lua" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.300 8.300 0 0 1 9.500 4a8.300 8.300 0 1 0 10.500 10.500Z"/></svg></button></div>
+  <div class="abas admAbas" id="admAbas" role="group" aria-label="Partes do ADM"></div>
+  <p id="admDiz" class="entraErro" role="alert"></p>
+  <div id="admTela"></div>
+</div>
+<script type="module" src="adm.js"></script>
+</body>
+</html>

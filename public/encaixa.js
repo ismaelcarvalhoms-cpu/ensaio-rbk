@@ -40,7 +40,7 @@ const listaNotas = n => { const y = new Float32Array(n.length * 12); n.forEach((
 const PESOS = { todos: 1, bateria: .5, banda: .5 };
 
 /* M: { todos, bateria, banda }, cada um do ouveSom. O: a trilha. perto: onde ela está agora, em segundos.
-   Devolve { em, certo }. Músicas repetem partes, então pode haver vários lugares quase iguais: aí vale o mais perto de onde a pessoa pôs */
+   Devolve { em, certo, grau, lugares }: grau 3 é certeza, 2 é parte que se repete, 1 é só o mais parecido. Músicas repetem partes, então pode haver vários lugares quase iguais: aí vale o mais perto de onde a pessoa pôs */
 function encaixe(M, O, perto) {
   const { fps } = O, longo = {}, curto = {}, eu = ataques(O.ataque, fps), eu2 = metade(eu); if (eu2.length < fps || !eu.some(v => v > 0)) return null;
   for (const k in PESOS) { longo[k] = ataques(M[k].ataque, fps); curto[k] = metade(longo[k]); }
@@ -49,7 +49,9 @@ function encaixe(M, O, perto) {
   let m = 0; z.forEach((v, i) => { if (v > z[m]) m = i; }); const hora = i => (i + de) * 2 / fps, picos = []; z.forEach((v, i) => { if (v >= z[m] * .92 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) picos.push(i); });
   const b = picos.reduce((a, i) => Math.abs(hora(i) - perto) < Math.abs(hora(a) - perto) ? i : a, m), l = (b + de) * 2, f = new Float32Array(9); for (const k in PESOS) compara(longo[k], eu, l - 4, l + 4).forEach((v, i) => { f[i] += v * PESOS[k]; });
   let q = 4; f.forEach((v, i) => { if (v > f[q]) q = i; }); const a = f[q - 1], s = f[q + 1], d = a == null || s == null ? 0 : (a - s) / (2 * (a - 2 * f[q] + s) || 1);
-  return { em: (l - 4 + q + Math.max(-.5, Math.min(.5, d))) / fps, certo: z[m] > 4.5 && !picos.some(i => Math.abs(i - b) * 2 / fps > .15) };
+  const forte = z[m] > 4.5, certo = forte && !picos.some(i => Math.abs(i - b) * 2 / fps > .15), lugares = [b], parecidos = []; z.forEach((v, i) => { if (v >= z[m] * .85 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) parecidos.push(i); });
+  for (const i of parecidos.sort((x, y) => z[y] - z[x])) if (lugares.length < 5 && lugares.every(k => Math.abs(k - i) * 2 / fps > 1)) lugares.push(i);
+  return { em: (l - 4 + q + Math.max(-.5, Math.min(.5, d))) / fps, certo, grau: certo ? 3 : forte ? 2 : 1, lugares: lugares.map(hora).sort((x, y) => x - y) };
 }
 
 if (typeof importScripts === 'function') {

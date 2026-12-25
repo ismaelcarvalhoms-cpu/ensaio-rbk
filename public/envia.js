@@ -1,5 +1,5 @@
 // O link de uma música: sobe as trilhas uma vez, cria o link e, em quem recebe, baixa de volta.
-const DIZ = { desligado: 'O link ainda não está ligado neste app.', cheio: 'O espaço dos links está cheio. Ele se esvazia sozinho, porque cada link vale 7 dias.', grande: 'Esta música é grande demais para o link.', venceu: 'Este link venceu ou não existe mais. Peça para a pessoa enviar de novo.' };
+const DIZ = { senha: 'Entre com a sua senha para usar o link.', desligado: 'O link ainda não está ligado neste app.', cheio: 'O espaço dos links está cheio. Ele se esvazia sozinho, porque cada link vale 7 dias.', grande: 'Esta música é grande demais para o link.', venceu: 'Este link venceu ou não existe mais. Peça para a pessoa enviar de novo.' };
 export class SemLink extends Error {}
 async function pede(x, signal) {
   let r; try { r = await fetch('/api/m', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x), signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw new SemLink('Sem internet para criar o link.'); }

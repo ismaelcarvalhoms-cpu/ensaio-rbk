@@ -1,0 +1,112 @@
+// A área de ADM: quem entrou, de onde, o que fez, e os acessos de usuário e de visitante. O servidor confere o ADM em cada pedido; esta tela só mostra.
+import { cria, pede, explica, campo, formulario, duasSenhas, faltam } from './acesso.js';
+const $ = s => document.querySelector(s), SITE = location.origin;
+let dados = null, linhas = [], dias = 7, aba = 'painel', busca = '', filtro = 'todos', quemFez = '', oQue = '';
+const ABAS = { painel: 'Painel', pessoas: 'Pessoas', registro: 'Registro', ajustes: 'Ajustes' };
+const TIPO = { adm: 'ADM', usuario: 'Usuário', visitante: 'Visitante' };
+const FEZ = { entrou: 'Entrou', saiu: 'Saiu', recusado: 'Entrada recusada', abriu: 'Abriu o app', separou: 'Separou', ouviu: 'Ouviu', baixou: 'Baixou', letra: 'Gerou a letra', autoral: 'Pôs trilha autoral em', enviou: 'Enviou por link', link: 'Link aberto', senha: 'Mudou a senha', adm: 'Mexeu no ADM', instalou: 'Instalou no celular' };
+const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), dia = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+const hoje = t => new Date(t).toDateString() === new Date().toDateString(), quando = t => !t ? 'nunca entrou' : hoje(t) ? `hoje, ${hora(t)}` : `${dia(t)}, ${hora(t)}`;
+const venceu = p => p.ate && p.ate < dados.agora, naHora = p => p.ultimo > dados.agora - 24e4 && !p.bloqueada && !venceu(p);
+const fora = p => dados.config.restrito && p.tipo !== 'adm' && !p.cliente;
+const estado = p => p.bloqueada ? ['Banido', 'nao'] : fora(p) ? ['Fora do modo clientes', 'nao'] : venceu(p) ? ['Venceu', 'nao'] : naHora(p) ? ['No app agora', 'ja'] : !p.ultimo ? ['Não entrou ainda', ''] : p.ate ? [faltam(p.ate), ''] : ['', ''];
+const linha = (b, s, marca = ['', ''], faz) => { const li = cria('li'), l = cria(faz ? 'button' : 'div', '', 'item'), t = cria('span'); t.append(cria('b', b), cria('small', s)); l.append(t); if (marca[0]) l.append(cria('span', marca[0], `marca ${marca[1]}`)); if (faz) l.onclick = faz; li.append(l); return li; };
+const lista = (itens, vazia) => { if (!itens.length) return cria('p', vazia, 'vazia'); const u = cria('ul', '', 'linhas'); u.append(...itens); return u; };
+const quadro = (titulo, corpo) => { const s = cria('section'); s.append(cria('h2', titulo), corpo); return s; };
+const fato = l => { const li = cria('li', '', l.a === 'recusado' ? 'alarme' : ''), d = cria('div', '', 'item'), t = cria('span'); t.append(cria('b', `${l.n || 'Sem senha'}: ${(FEZ[l.a] || l.a).replace(/^./, c => c.toLowerCase())}`), cria('small', [l.x, l.c, l.ip && `IP ${l.ip}`, l.ap].filter(Boolean).join(' · '))); d.append(cria('span', quando(l.t), 'hora'), t); li.append(d); return li; };
+const falhou = e => { if (['entrar', 'bloqueada', 'desligado', 'venceu', 'soadm', 'trocar'].includes(e.codigo)) return porta(e.codigo); if (!e.codigo) console.warn(e); $('#admDiz').textContent = explica(e); };
+
+async function atualiza() { try { const n = dias, [d, r] = await Promise.all([pede('painel'), pede('registro', { dias: n })]); dados = d; linhas = r.linhas; $('#admDiz').textContent = ''; pinta(); } catch (e) { falhou(e); } }
+function pinta() {
+  $('#admAbas').replaceChildren(...Object.entries(ABAS).map(([k, n]) => { const b = cria('button', n); b.setAttribute('aria-pressed', aba === k); b.onclick = () => { aba = k; pinta(); scrollTo(0, 0); }; return b; }));
+  const foco = document.activeElement?.id, onde = foco && document.activeElement.selectionStart; $('#admTela').replaceChildren(...{ painel, pessoas, registro, ajustes }[aba]()); if (foco) { const f = document.getElementById(foco); f?.focus(); if (onde != null) try { f.setSelectionRange(onde, onde); } catch {} }
+}
+function painel() {
+  const ps = dados.pessoas, agora = ps.filter(naHora), n = cria('div', '', 'numeros'), q = cria('div', '', 'quadros'), num = (v, t) => { const d = cria('div'); d.append(cria('b', String(v)), cria('span', t)); return d; };
+  n.append(num(agora.length, 'no app agora'), num(ps.filter(p => hoje(p.ultimo)).length, 'usaram hoje'), num(ps.reduce((s, p) => s + p.separou, 0), 'músicas separadas'), num(ps.filter(p => p.tipo === 'visitante' && p.inicio && !venceu(p) && !p.bloqueada).length, 'visitantes no prazo'));
+  const olho = ps.filter(p => p.suspeita && !p.bloqueada), novo = cria('button', 'Criar acesso', 'bt'); novo.onclick = novaPessoa; novo.style.marginBottom = '26px';
+  q.append(quadro('Precisa da sua atenção', lista(olho.map(p => linha(p.nome, p.suspeita, ['Conferir', 'nao'], () => abre(p.id))), 'Nada fora do comum.')), quadro('No app agora', lista(agora.map(p => linha(p.nome, [p.faz || 'Com o app aberto', p.cidade].filter(Boolean).join(' · '), ['', ''], () => abre(p.id))), 'Ninguém neste momento.')), Object.assign(quadro('Últimas atividades', lista(linhas.slice(0, 12).map(fato), 'Ainda não há atividade.')), { className: 'inteiro' }));
+  return [n, ...ps.length < 2 ? [novo] : [], q];
+}
+function pessoas() {
+  const b = cria('div', '', 'admBusca'), i = cria('input', '', '', { id: 'admAcha', type: 'search', placeholder: 'Procurar pelo nome', value: busca }), s = cria('select', '', '', { id: 'admFiltro' }), n = cria('button', 'Criar acesso', 'bt'); i.setAttribute('aria-label', 'Procurar pelo nome'); s.setAttribute('aria-label', 'Mostrar');
+  for (const [v, t] of [['todos', 'Todos'], ['usuario', 'Usuários'], ['visitante', 'Visitantes'], ['adm', 'ADM'], ['cliente', 'Clientes'], ['parado', 'Banidos e vencidos']]) s.append(new Option(t, v, false, v === filtro)); i.oninput = () => { busca = i.value; pinta(); }; s.onchange = () => { filtro = s.value; pinta(); }; n.onclick = novaPessoa; b.append(i, s, n);
+  const l = dados.pessoas.filter(p => (filtro === 'todos' || p.tipo === filtro || (filtro === 'cliente' && p.cliente) || (filtro === 'parado' && (p.bloqueada || venceu(p)))) && `${p.nome} ${p.login || ''} ${p.obs || ''}`.toLowerCase().includes(busca.toLowerCase())).sort((a, b) => b.ultimo - a.ultimo || b.criado - a.criado);
+  return [b, lista(l.map(p => linha(p.nome, [p.cliente ? 'Cliente' : TIPO[p.tipo], quando(p.ultimo), p.cidade, p.separou && `${p.separou} ${p.separou === 1 ? 'música separada' : 'músicas separadas'}`].filter(Boolean).join(' · '), estado(p), () => abre(p.id))), 'Ninguém aqui.')];
+}
+function registro() {
+  const b = cria('div', '', 'admBusca'), s = cria('select', '', '', { id: 'admQuem' }), w = cria('select', '', '', { id: 'admOque' }), d = cria('select', '', '', { id: 'admDias' }), c = cria('button', 'Baixar planilha', 'bt claro'); s.setAttribute('aria-label', 'Pessoa'); w.setAttribute('aria-label', 'O que fez'); d.setAttribute('aria-label', 'Período');
+  s.append(new Option('Todas as pessoas', ''), ...dados.pessoas.map(p => new Option(p.nome, p.id, false, p.id === quemFez)), new Option('Quem abriu um link sem senha', 'link', false, quemFez === 'link')); w.append(new Option('Tudo o que fizeram', ''), ...Object.entries(FEZ).map(([k, t]) => new Option(t, k, false, k === oQue))); for (const [v, t] of [[1, 'Hoje'], [7, '7 dias'], [30, '30 dias'], [90, '90 dias']]) d.append(new Option(t, v, false, v === dias));
+  s.onchange = () => { quemFez = s.value; pinta(); }; w.onchange = () => { oQue = w.value; pinta(); }; d.onchange = () => { dias = +d.value; atualiza(); };
+  const l = linhas.filter(x => (!quemFez || (quemFez === 'link' ? !x.p : x.p === quemFez)) && (!oQue || x.a === oQue)); c.disabled = !l.length; c.onclick = () => planilha(l); b.append(s, w, d, c);
+  const u = cria('div'); let ate = 100; const mostra = () => { const mais = cria('button', 'Mostrar mais', 'bt claro'); mais.onclick = () => { ate += 200; mostra(); }; u.replaceChildren(lista(l.slice(0, ate).map(fato), 'Nenhum registro neste período.'), ...l.length > ate ? [mais] : []); }; mostra(); return [b, u];
+}
+function planilha(l) {
+  const q = v => { v = String(v ?? ''); return `"${(/^[=+\-@\t]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`; }, t = [['Dia', 'Hora', 'Nome', 'O que fez', 'Detalhe', 'Cidade', 'IP', 'Aparelho'], ...l.map(x => [new Date(x.t).toLocaleDateString('pt-BR'), hora(x.t), x.n || 'Sem senha', FEZ[x.a] || x.a, x.x, x.c, x.ip, x.ap])].map(r => r.map(q).join(';')).join('\r\n');
+  const a = cria('a', '', '', { href: URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv' })), download: `Registro do Ensaio RBK ${dia(Date.now()).replace('/', '-')}.csv` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function ajustes() {
+  const s = cria('section'), chaveia = (k, t, x) => { const l = cria('label', '', 'chaveia'), d = cria('span', t), i = cria('input', '', '', { type: 'checkbox', checked: k === 'link' ? dados.config.link !== false : !!dados.config[k] }); d.append(cria('small', x)); l.append(d, i); i.onchange = async () => { i.disabled = true; try { dados.config = (await pede('ajusta', { [k]: i.checked })).config; pinta(); } catch (e) { i.checked = !i.checked; falhou(e); } i.disabled = false; }; return l; };
+  s.append(chaveia('exige', 'Pedir senha para entrar', 'Desligado, qualquer pessoa com o endereço usa o app, e ele só registra quem tiver entrado.'), chaveia('restrito', 'Só clientes', 'Ligado, entram apenas o ADM e os usuários marcados como cliente. Visitantes e os outros usuários ficam de fora até você desligar.'), chaveia('link', 'Link de música abre sem senha', 'Quem recebe abre só aquela música, e a abertura aparece no Registro. Vale também com o Só clientes ligado.'));
+  if (dados.banidos.length) { const q = quadro('Aparelhos banidos', lista(dados.banidos.map(b => { const li = linha(b.nome, `${b.aparelho}, banido em ${dia(b.t)}`), x = cria('button', 'Liberar', 'pil'); x.onclick = async () => { x.disabled = true; try { await pede('perdoa', { aparelho: b.id }); await atualiza(); } catch (e) { falhou(e); } }; li.firstChild.append(x); return li; }), '')); q.style.marginTop = '28px'; s.append(q); }
+  const d = cria('div', '', 'quadros'), t = (...ps) => { const x = cria('div'); x.append(...ps.map(p => cria('p', p, 'nota'))); return x; };
+  d.append(quadro('O que o controle barra', t('Entrar no app sem senha, com senha errada, vencida ou de alguém banido.', 'Quem você baniu ou deixou fora do Só clientes: com o app aberto, sai em até 3 minutos. Sem internet, sai quando voltar a se conectar.', 'Usar a mesma senha em mais aparelhos do que você permitiu.', 'Criar links de música sem estar com um acesso válido.')), quadro('O que ele só mostra', t('A separação acontece no aparelho de cada pessoa. O registro conta o que o app informa, e as músicas que já estão no aparelho não são apagadas quando você bane.', 'Banir atinge também os aparelhos que a pessoa usou. Em outro aparelho, ou limpando o navegador, ela só volta se receber uma senha nova.', 'A cidade vem do endereço de internet e pode errar, principalmente no 4G e no 5G.', 'Senha repassada é uma suspeita, por nome, cidade ou aparelho diferente. Não é uma prova.', 'O código do app é público. Uma pessoa com conhecimento técnico consegue montar uma cópia fora deste endereço.'))); d.style.marginTop = '28px'; s.append(d); return [s];
+}
+
+/* As janelas */
+function folha(...partes) { document.querySelector('.folha')?.remove(); const j = cria('dialog', '', 'folha'); j.append(...partes); j.onclose = () => j.remove(); document.body.append(j); j.showModal(); return j; }
+const fechar = (t = 'Fechar') => { const b = cria('button', t, 'bt claro', { type: 'button' }); b.onclick = () => b.closest('dialog').close(); return b; };
+const convite = (p, senha) => p.tipo === 'visitante'
+  ? `Oi, ${p.nome}! Este é o seu acesso de visitante ao Ensaio RBK, para ouvir cada instrumento separado e estudar.\n\nAbra: ${SITE}/#visita=${senha}\nSenha: ${senha}\n\nVale por ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}, contados da primeira entrada. A senha é só sua.`
+  : `Oi, ${p.nome}! Este é o seu acesso ao Ensaio RBK, para ouvir cada instrumento separado e estudar.\n\nAbra: ${SITE}/#login=${encodeURIComponent(p.login)}\nLogin: ${p.login}\nSenha provisória: ${senha}\n\nNa primeira entrada, você cria a sua própria senha.`;
+function mostraSenha(p, senha) {
+  const t = convite(p, senha), c = cria('div', '', 'senhaNova'), z = cria('a', 'Enviar pelo WhatsApp', 'bt', { href: `https://wa.me/?text=${encodeURIComponent(t)}`, target: '_blank', rel: 'noopener' }), k = cria('button', 'Copiar a mensagem', 'bt claro'); c.append(cria('small', p.login ? `Login ${p.login}, senha provisória` : 'Senha de visitante'), cria('b', senha));
+  k.onclick = async () => { try { await navigator.clipboard.writeText(t); k.textContent = 'Copiada'; } catch { k.textContent = 'Não consegui copiar. Use o WhatsApp'; } }; folha(cria('h2', `Acesso de ${p.nome}`), c, cria('p', 'Esta senha só aparece agora. Se perder, gere outra.', 'nota'), z, k, fechar('Pronto'));
+}
+function novaPessoa() {
+  let tipo = 'visitante'; const ab = cria('div', '', 'abas entraAbas'), corpo = cria('div'); ab.style.marginTop = '14px';
+  const pintaForm = () => {
+    ab.replaceChildren(...['visitante', 'usuario', 'adm'].map(t => { const b = cria('button', TIPO[t], '', { type: 'button' }); b.style.padding = '0 8px'; b.setAttribute('aria-pressed', t === tipo); b.onclick = () => { tipo = t; pintaForm(); }; return b; }));
+    const antes = corpo.querySelector('input')?.value || '', [l1, nome] = campo('Nome da pessoa', { maxLength: 40, value: antes, autocomplete: 'off' }), [l2, login] = campo('Login (se deixar vazio, o app usa o nome)', { maxLength: 40, required: false, autocapitalize: 'none', autocomplete: 'off' }), [l3, prazo] = campo('Dias de acesso', { type: 'number', min: 1, max: 365, value: 3 }), [l4, max] = campo('Em quantos aparelhos', { type: 'number', min: 1, max: 99, value: tipo === 'visitante' ? 2 : 3 }), cl = cria('label', '', 'chaveia'), clI = cria('input', '', '', { type: 'checkbox' }), [l5, obs] = campo('Anotação só sua', { maxLength: 200, required: false, autocomplete: 'off' });
+    cl.append(cria('span', 'É cliente: entra mesmo com o Só clientes ligado'), clI); const v = tipo === 'visitante', diz = cria('p', v ? 'Os dias contam da primeira entrada. No iPhone, o Safari e o ícone da tela contam como dois aparelhos.' : tipo === 'adm' ? 'Quem é ADM vê e muda tudo nesta área.' : 'A pessoa entra com a senha provisória e cria a própria.', 'nota');
+    corpo.replaceChildren(formulario('Criar e ver a senha', [l1, ...v ? [l3] : [l2], l4, l5, ...tipo === 'usuario' ? [cl] : [], diz], async () => { const r = await pede('cria', { tipo, nome: nome.value, login: login.value, dias: prazo.value, max: max.value, obs: obs.value, cliente: clI.checked }); mostraSenha(r.pessoa, r.senha); atualiza(); }));
+  }; pintaForm(); folha(cria('h2', 'Criar acesso'), ab, corpo, fechar('Cancelar'));
+}
+async function abre(id) {
+  const p = dados.pessoas.find(p => p.id === id); if (!p) return; const diz = cria('p', '', 'entraErro'), onde = cria('div'), acoes = cria('div', '', 'dupla'); diz.setAttribute('role', 'alert'); onde.append(cria('p', 'Buscando os aparelhos', 'vazia'));
+  const faz = (acao, x, depois) => async e => { const b = e.currentTarget; b.disabled = true; diz.textContent = ''; try { const r = await pede(acao, { id, ...x }); await atualiza(); depois ? depois(r) : abre(id); } catch (x) { diz.textContent = explica(x); b.disabled = false; } };
+  const botao = (t, f, classe = '') => { const b = cria('button', t, `bt claro ${classe}`); b.onclick = f; return b; }, certeza = (t, f, classe) => { let certo = 0; return botao(t, e => { const b = e.currentTarget; if (!certo) { b.textContent = 'Toque de novo para confirmar'; certo = setTimeout(() => { certo = 0; b.textContent = t; }, 4000); return; } clearTimeout(certo); certo = 0; f(e); }, classe); };
+  acoes.append(certeza('Gerar senha nova', faz('redefine', {}, r => mostraSenha(r.pessoa, r.senha))), p.bloqueada ? botao('Tirar o banimento', faz('muda', { bloqueada: false })) : certeza('Banir', faz('muda', { bloqueada: true }), 'perigo'));
+  if (p.tipo === 'usuario') acoes.append(botao(p.cliente ? 'Deixar de ser cliente' : 'Marcar como cliente', faz('muda', { cliente: !p.cliente })));
+  if (p.tipo === 'visitante' || p.ate) acoes.append(botao('Dar mais 3 dias', faz('muda', { mais: 3 })), botao('Dar mais 30 dias', faz('muda', { mais: 30 }))); else if (p.tipo === 'usuario') acoes.append(botao('Dar prazo de 30 dias', faz('muda', { mais: 30 })));
+  if (p.ate && p.tipo === 'usuario') acoes.append(botao('Tirar o prazo', faz('muda', { semPrazo: true }))); acoes.append(botao('Permitir mais 1 aparelho', faz('muda', { max: p.max + 1 })), certeza('Desconectar todos', faz('desliga')), botao('Ver o que fez', () => { document.querySelector('.folha').close(); quemFez = id; oQue = ''; aba = 'registro'; pinta(); scrollTo(0, 0); }), certeza('Apagar este acesso', faz('apaga', {}, () => document.querySelector('.folha')?.close()), 'perigo'));
+  const [l, i] = campo('Nome', { maxLength: 40, value: p.nome }), [l2, o] = campo('Anotação só sua', { maxLength: 200, required: false, value: p.obs || '' }), edita = cria('details'); edita.append(cria('summary', 'Mudar o nome ou a anotação'), formulario('Guardar', [l, l2], async () => { await pede('muda', { id, nome: i.value, obs: o.value }); await atualiza(); abre(id); }));
+  const aviso = p.suspeita ? cria('div', p.suspeita, 'alerta') : ''; if (aviso) { const b = cria('button', 'Já conferi', 'pil'); b.style.cssText = 'display:block;margin-top:10px'; b.onclick = faz('muda', { vista: true }); aviso.append(b); }
+  const j = folha(cria('h2', p.nome), cria('p', [p.cliente ? 'Cliente' : TIPO[p.tipo], p.login && `login ${p.login}`, estado(p)[0], p.ate && `até ${dia(p.ate)}, ${hora(p.ate)}`, !p.inicio && p.tipo === 'visitante' && `${p.dias} dias a partir da primeira entrada`, p.trocar && 'ainda com a senha provisória'].filter(Boolean).join(' · '), 'nota'), cria('p', `Último uso: ${quando(p.ultimo)}. Entrou ${p.acessos} ${p.acessos === 1 ? 'vez' : 'vezes'} e separou ${p.separou} ${p.separou === 1 ? 'música' : 'músicas'}.`, 'nota'), ...p.obs ? [cria('p', p.obs, 'nota')] : [], ...aviso ? [aviso] : [], onde, diz, acoes, edita, fechar());
+  try {
+    const { aparelhos } = await pede('pessoa', { id }); if (!j.isConnected) return; const h = cria('h3', `Aparelhos: ${aparelhos.length}${p.max ? ` de ${p.max}` : ''}`);
+    onde.replaceChildren(h, lista(aparelhos.map(a => { const li = linha([a.aparelho, a.casa && 'pelo ícone'].filter(Boolean).join(', '), [a.nome && a.nome !== p.nome && `entrou como ${a.nome}`, a.cidade, `IP ${a.ip}`, quando(a.ultimo)].filter(Boolean).join(' · ')), x = cria('button', 'Desconectar', 'pil'); x.onclick = faz('desliga', { aparelho: a.id }); li.firstChild.append(x); return li; }), 'Nenhum aparelho conectado.'));
+  } catch (e) { onde.replaceChildren(cria('p', explica(e), 'vazia')); }
+}
+
+/* A entrada do ADM. Na primeira vez, e para quem esqueceu a senha, vale a chave guardada na Vercel */
+const caixa = (...partes) => { $('#adm').hidden = true; $('#entrada')?.remove(); const s = cria('section', '', '', { id: 'entrada' }), c = cria('div', '', 'entraCaixa'), t = cria('div', '', 'entraTopo'); t.append(cria('i', '', 'simbolo'), cria('b', 'Ensaio RBK')); c.append(t, ...partes, cria('a', 'Voltar ao app', 'entraAdm', { href: './' })); s.append(c); document.body.prepend(s); };
+const lembra = p => { try { localStorage.setItem('ensaio-acesso', JSON.stringify({ ...p, conferido: Date.now() })); } catch {} };
+const chegou = ({ pessoa: p }) => { lembra(p); if (p.trocar) return caixa(cria('h2', 'Crie a sua senha'), duasSenhas(async nova => chegou(await pede('senha', { nova })))); if (p.tipo !== 'adm') return porta('soadm'); entra(); };
+function comChave(primeira) {
+  const [l1, chave] = campo('Chave do ADM', { type: 'password', autocomplete: 'off' }), [l2, nome] = campo('Seu nome', { maxLength: 40, autocomplete: 'name' }), [l3, login] = campo('Login que você vai usar', { maxLength: 40, autocapitalize: 'none', autocomplete: 'username' });
+  const volta = cria('button', 'Já tenho a senha', 'bt claro'); volta.onclick = () => porta(); caixa(cria('h2', primeira ? 'Primeiro acesso do ADM' : 'Nova senha do ADM'), cria('p', 'A chave é a que você escreveu na Vercel, em ADM_CHAVE.', 'entraFrase'), duasSenhas(async senha => chegou(await pede('chave', { chave: chave.value, nome: nome.value, login: login.value, senha })), 'Guardar e entrar', [l1, l2, l3]), ...primeira ? [] : [volta]);
+}
+function porta(motivo = '') {
+  document.querySelector('.folha')?.remove(); const [l1, login] = campo('Login', { autocomplete: 'username', autocapitalize: 'none' }), [l2, senha] = campo('Senha', { type: 'password', autocomplete: 'current-password' }), f = formulario('Entrar', [l1, l2], async () => chegou(await pede('entra', { login: login.value, senha: senha.value }))), e = cria('button', 'Esqueci a senha', 'bt claro'); e.onclick = () => comChave(false);
+  if (motivo && motivo !== 'entrar') f.querySelector('.entraErro').textContent = explica({ codigo: motivo }); caixa(cria('h2', 'Área de ADM'), f, e);
+}
+let relogio = 0, mexeu = Date.now(); for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, () => { mexeu = Date.now(); }, { passive: true, capture: true });
+function entra() { $('#entrada')?.remove(); $('#adm').hidden = false; clearInterval(relogio); relogio = setInterval(() => { if (!document.hidden && Date.now() - mexeu < 6e5 && !document.querySelector('.folha') && !$('#entrada') && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) atualiza(); }, 6e4); return atualiza(); }
+try {
+  const e = await pede('estado');
+  if (!e.ligado) caixa(cria('h2', 'Falta ligar o banco'), cria('p', 'A área de ADM guarda as senhas e os registros em um banco grátis da Vercel. Depois de criar e publicar de novo, volte aqui. Enquanto isso, o app funciona aberto.', 'entraFrase'));
+  else if (!e.adm) e.chave ? comChave(true) : caixa(cria('h2', 'Falta a chave do ADM'), cria('p', explica({ codigo: 'semchave' }), 'entraFrase'));
+  else if (e.pessoa?.trocar) chegou(e); else if (e.pessoa?.tipo === 'adm') { lembra(e.pessoa); await entra(); } else porta(e.pessoa ? 'soadm' : e.motivo);
+} catch (e) { caixa(cria('h2', 'Sem conexão'), cria('p', explica({ codigo: 'rede' }), 'entraFrase')); }
+document.documentElement.dataset.pronto = '1';
