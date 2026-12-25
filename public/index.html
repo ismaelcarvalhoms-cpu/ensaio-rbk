@@ -37,9 +37,9 @@
     <input id="arquivo" class="some" type="file" multiple accept="audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov">
     <label class="bt claro" for="pronta">Abrir música pronta</label>
     <input id="pronta" class="some" type="file" multiple accept=".zip,application/zip,application/x-zip-compressed">
-    <details class="nota"><summary>Como funciona</summary><p>Escolha uma ou várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. Nada sai deste aparelho.</p><p>Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p><p>Música pronta é o arquivo de uma música já separada. Ela abre sem separar de novo.</p></details>
+    <details class="nota"><summary>Como funciona</summary><p>Escolha uma ou várias: o app separa uma após a outra. De um vídeo, ele usa só o áudio. A música não sai deste aparelho.</p><p>Para conferir a letra, o app envia ao site LRCLIB só o nome da música ou uma frase dela, nunca o som.</p><p>Na primeira vez, o app baixa a inteligência que separa (62 MB). Use o Wi-Fi.</p><p>Música pronta é o arquivo de uma música já separada. Ela abre sem separar de novo.</p></details>
     <div id="filaQuadro" hidden><h2>Separando</h2><ul id="fila" class="lista"></ul><p class="nota">Deixe esta aba aberta até terminar. No computador, pode usar outras abas e programas, mas não deixe ele dormir.</p></div>
-    <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p><button id="salvaTodas" class="bt claro" hidden></button><p class="nota">Salvar junta as faixas, a cifra e o metrônomo em um arquivo, para guardar no Drive ou mandar para o grupo.</p></div>
+    <div id="guardadas" hidden><h2>Suas músicas</h2><ul id="musicas" class="lista"></ul><p id="espaco" class="nota"></p><button id="todasLetras" class="bt claro" hidden></button><button id="salvaTodas" class="bt claro" hidden></button><p class="nota">Salvar junta as faixas, a cifra e o metrônomo em um arquivo, para guardar no Drive ou mandar para o grupo.</p></div>
   </section>
 
   <section id="ouve" aria-label="Música aberta" hidden>
@@ -50,7 +50,10 @@
     <ul id="faixas"></ul>
     <div class="ajustes">
       <div class="tom"><button id="original" aria-pressed="true">Tom original</button><button id="desce" aria-label="Descer meio tom">−</button><output id="semi">original</output><button id="sobe" aria-label="Subir meio tom">+</button></div>
+      <div class="tom"><button id="normal" aria-pressed="true" title="Voltar à velocidade normal">Velocidade</button><button id="lento" aria-label="Mais devagar">−</button><output id="vel">100%</output><button id="rapido" aria-label="Mais rápido">+</button></div>
       <div class="linha"><span>Metrônomo <small id="bpm" aria-live="polite">Achando a pulsação</small></span><button id="metro" aria-pressed="false" aria-label="Metrônomo" disabled>Desligado</button></div>
+      <div class="linha"><span>Letra com cifra <small id="letraDiz" aria-live="polite"></small></span><button id="fazLetra">Gerar</button></div>
+      <div class="linha"><span>Repetir trecho <small id="lacoDiz" aria-live="polite"></small></span><button id="laco" aria-pressed="false">Marcar começo</button></div>
       <div class="linha"><span>Limpeza ao vivo <small>Age no instrumento isolado</small></span><button id="limpeza" aria-pressed="true" aria-label="Limpeza ao vivo">Ligada</button></div>
     </div>
     <div class="toca"><button id="toca" class="bt">Tocar</button><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição na música"><span class="horas"><output id="hora"></output><small id="dura"></small></span></div>

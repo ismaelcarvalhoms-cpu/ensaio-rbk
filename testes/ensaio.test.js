@@ -24,3 +24,24 @@ test('a música pronta vira um zip e abre de volta, inteira', async () => {
   const l = await abreZip(z); assert.deepEqual(Object.keys(l), ['ensaio.json', 'Guitarra e violão.mp3']); assert.equal(new TextDecoder().decode(await l['ensaio.json']()), '{"a":"ção"}'); assert.deepEqual(new Uint8Array(await l['Guitarra e violão.mp3']()), x);
   assert.equal(await abreZip(z.slice(0, 30000)), null);
 });
+
+/* Letra: textos inventados para o teste */
+const VERSOS = 'Caminho cedo pela estrada fria\nLevo no bolso uma canção antiga\nVejo a janela que ninguém abria\nGuardo o silêncio dessa casa amiga', OUTRA = 'Barco pequeno na maré vazia\nVolta trazendo sal e ventania\nRede rasgada esconde tanto peixe\nPede que a lua nunca mais me deixe';
+const canta = (texto, ini = 5, erra = () => false) => texto.split(/\s+/).map((p, i) => [ini + i * .5, ini + i * .5 + .4, erra(i) ? 'xiz' : p]);
+const versao = (texto, artista, dura = 200) => ({ texto, titulo: 'Teste', artista, dura });
+
+test('a letra: fica a versão mais parecida com o que foi ouvido, e duas iguais confirmam', async () => {
+  const { escolhe, naInternet } = await import('../public/letra.js'), ouvidas = canta(`${VERSOS}\n${VERSOS}`, 5, i => i % 5 === 3);
+  const r = escolhe(ouvidas, [versao(OUTRA, 'A'), versao(VERSOS, 'B'), versao(VERSOS, 'C', 230)]); assert.equal(r.votos, 2); assert.equal(r.linhas.length, 8); assert.equal(r.linhas[4].map(p => p[1]).join(' '), VERSOS.split('\n')[0]); assert.ok(Math.abs(r.linhas[4][0][0] - ouvidas[ouvidas.length / 2][0]) < .3);
+  assert.equal(escolhe(ouvidas, [versao(VERSOS, 'B')]).votos, 1); assert.equal(escolhe(ouvidas, [versao(OUTRA, 'A')]), null);
+  const trocada = VERSOS.replace('antiga', 'bonita'), m = escolhe(canta(VERSOS, 5, i => VERSOS.split(/\s+/)[i] === 'antiga'), [versao(trocada, 'A'), versao(VERSOS, 'B'), versao(VERSOS, 'C'), versao(VERSOS, 'D')]); assert.match(m.linhas[1].map(p => p[1]).join(' '), /antiga/); // a maioria vence
+  const pedidos = [], achou = await naInternet('01 - Teste (Ao Vivo).mp3', ouvidas, async u => { pedidos.push(u); return { ok: true, json: async () => ['B', 'C'].map((a, id) => ({ id, plainLyrics: VERSOS, trackName: 'Teste', artistName: a, duration: 200 + id * 20 })) }; }); assert.equal(achou.votos, 2); assert.equal(pedidos.length, 1);
+  await assert.rejects(naInternet('Teste', ouvidas, async () => { throw new Error('sem rede'); }));
+});
+
+test('a letra: corrigir guarda as horas, e cada acorde cai na sua palavra', async () => {
+  const { corrige, comCifra, leAcorde, soOuvida } = await import('../public/letra.js'), l = soOuvida(canta('Caminho cedo pela estrada fria', 10)); assert.equal(l.length, 1);
+  const n = corrige('Caminho tarde pela estrada\nfria e longa', l); assert.deepEqual(n[0].map(p => p[0]), [10, 10.5, 11, 11.5]); assert.equal(n[1][0][0], 12); assert.ok(n[1][2][0] > n[1][1][0]);
+  const c = comCifra(l, [[2, 0, 0, -1], [10.05, 9, 1, -1], [11.4, 5, 0, -1], [30, 7, 0, -1]]); assert.deepEqual(c.map(v => v.palavras ? v.palavras.map(p => p.ac) : v.ac), [[0], [[1], [], [], [2], []], [3]]);
+  assert.deepEqual(leAcorde('F#m7/C#'), [6, 'm7', 1]); assert.deepEqual(leAcorde('Bb'), [10, '', -1]); assert.equal(leAcorde('H'), null);
+});
