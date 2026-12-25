@@ -400,11 +400,11 @@ function poeCorte(k, tudo) {
 
 /* Trilha autoral: a gravação da própria pessoa, que entra como mais um instrumento */
 let trazendo = null, ajustando = null, falhouMinha = ''; // trazendo: { id, diz }. ajustando: { id, perto, diz, larga }
-const RISCOS = Array.from({ length: 34 }, (_, i) => { const h = 3 + 9 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * .45)); return `M${i * 6 + 3} ${(12 - h).toFixed(1)}v${(2 * h).toFixed(1)}`; }).join('');
+// Uma trilha vazia no fim da lista, à espera da gravação da pessoa. Continua ali depois de cada uma que entra
 function linhaAdiciona() {
-  const li = cria('li', '', 'adiciona'), r = cria('label', '', 'nova'), arq = cria('input', '', 'some'), txt = cria('span'), p = cria('small', trazendo?.diz || falhouMinha || 'Escolha a sua gravação. O app acha o lugar dela na música.', 'nota');
-  r.innerHTML = `<i>${icone(trazendo ? 'M12 4v11M7 10l5 5 5-5M5 20h14' : 'M12 5v14M5 12h14')}</i>`; txt.append(cria('strong', trazendo ? 'Trazendo a sua trilha' : 'Adicionar trilha autoral'), p); r.append(txt); r.insertAdjacentHTML('beforeend', `<svg class="riscos" viewBox="0 0 204 24" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="${RISCOS}"/></svg>`); r.htmlFor = arq.id = 'minhaTrilha';
-  arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); r.style.setProperty('--v', `${(trazendo?.feito || 0) * 100}%`); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); li.append(r, arq); if (Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
+  const li = cria('li', '', 'adiciona'), r = cria('label', '', 'nova'), arq = cria('input', '', 'some'), diz = trazendo?.diz || falhouMinha, p = cria('span', diz), nome = cria('b', 'Trilha autoral');
+  r.innerHTML = trazendo ? '' : icone('M12 5v14M5 12h14'); r.append(p); r.htmlFor = arq.id = 'minhaTrilha'; r.title = 'Adicionar trilha autoral'; nome.onclick = () => arq.click(); arq.setAttribute('aria-label', 'Adicionar trilha autoral');
+  arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); r.style.setProperty('--v', `${(trazendo?.feito || 0) * 100}%`); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); li.append(nome, r, arq); if (Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
 }
 // O nome sai do arquivo, menos quando é um daqueles que o celular inventa: "Gravação 12", "PTT-2026", "IMG_0031"
 function nomeDoSom(arquivo) {
@@ -959,7 +959,7 @@ addEventListener('resize', () => { naHora = -1; if (ult) segueCifra(agora()); })
 const temArquivo = e => [...e.dataTransfer?.types || []].includes('Files');
 addEventListener('dragover', e => { if (temArquivo(e)) { e.preventDefault(); document.body.classList.add('solta'); $('#faixas .nova')?.classList.toggle('mira', !!e.target.closest?.('.adiciona')); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('solta'); });
-addEventListener('drop', e => { if (!temArquivo(e)) return; e.preventDefault(); document.body.classList.remove('solta'); const f = [...e.dataTransfer.files], minha = e.target.closest?.('.adiciona'); if (minha) { minha.firstChild.classList.remove('mira'); if (f.length) trazMinha(f[0]); } else if (f.length) poeNaFila(f); }); // em cima do botão, vira trilha autoral
+addEventListener('drop', e => { if (!temArquivo(e)) return; e.preventDefault(); document.body.classList.remove('solta'); const f = [...e.dataTransfer.files], minha = e.target.closest?.('.adiciona'); if (minha) { minha.querySelector('.nova').classList.remove('mira'); if (f.length) trazMinha(f[0]); } else if (f.length) poeNaFila(f); }); // em cima da trilha vazia, vira trilha autoral
 addEventListener('keydown', e => {
   if ($('#ouve').hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,summary,textarea')) return;
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) $('#toca').click(); }
