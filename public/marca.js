@@ -1,0 +1,33 @@
+// Ouve a música inteira, fora da tela, e marca cada batida e cada tempo 1. Também mede o desenho do som que a revisão do metrônomo mostra.
+// A inteligência é o Beat This! pequeno (10 MB): vem do Hugging Face uma vez, em versão fixa, e fica guardada neste aparelho.
+import { guardado, ligaMotor } from './motor.js';
+import { ouvido, escuta, pulsa } from './compasso.js';
+const TAXA = 44100, P = TAXA * 4, MODELO = { arquivo: 'batidas.onnx', nome: 'A inteligência das batidas', url: 'https://huggingface.co/openmirlab/beat-this-onnx/resolve/1677583e5382330c61ea206c5b84a1460f5cbe0a/beat_this_small0.onnx', tamanho: 10557237, sha: '74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d' };
+
+// O som mono de um grupo de trilhas, em pedaços de 4 segundos
+async function* pedacos(arqs, ids, de, ate) {
+  for (let i = de; i < ate; i += P) {
+    const z = Math.min(ate, i + P), y = new Float32Array(z - i);
+    for (const x of await Promise.all(ids.map(async id => new Int16Array(await arqs[id].slice(44 + i * 4, 44 + z * 4).arrayBuffer())))) for (let k = 0; k < x.length >> 1; k++) y[k] += (x[2 * k] + x[2 * k + 1]) / 65536;
+    yield y;
+  }
+}
+async function motor(anda) {
+  const ort = await import('./pecas/ort.mjs'), w = ort.env.wasm; w.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 1, 4) : 1;
+  const modelo = await navigator.locks.request('ensaio-batidas', () => guardado(MODELO, f => anda(f * .3))); // dois pedidos juntos não brigam pelo mesmo arquivo
+  await ligaMotor(w, false); const s = await ort.InferenceSession.create(new Uint8Array(modelo), { executionProviders: ['wasm'] });
+  return async (e, t) => { const r = await s.run({ spect: new ort.Tensor('float32', e, [1, t, 128]) }), d = { b: r.beat.data.slice(), u: r.downbeat.data.slice() }; for (const k in r) r[k].dispose(); return d; };
+}
+/* trecho: [começo, fim] em segundos, para ouvir de novo só um pedaço, com 12 segundos de cada lado para pegar o embalo */
+async function marca({ arqs, trecho }) {
+  const n = (arqs.voz.size - 44) / 4 | 0, ids = Object.keys(arqs), de = trecho ? Math.max(0, Math.round((trecho[0] - 12) * TAXA)) : 0, ate = trecho ? Math.min(n, Math.round((trecho[1] + 12) * TAXA)) : n, o = ouvido(), anda = feito => postMessage({ feito });
+  const forca = []; for await (const y of pedacos(arqs, ids, de, ate)) { o.poe(y); for (let i = 0; i < y.length; i += 2205) { let s = 0; for (let k = i; k < Math.min(y.length, i + 2205); k++) s = Math.max(s, Math.abs(y[k])); forca.push(s); } }
+  const alto = forca.reduce((m, v) => Math.max(m, v), 0); let fim = forca.length; while (fim && forca[fim - 1] < .03 * alto) fim--; // a música acabou antes do arquivo: não sobra batida no silêncio
+  const p = pulsa(await escuta(o.fim(), await motor(anda), f => anda(.3 + f * .7)), fim * .05 + .1); if (!p) return null; const h = t => +(t + de / TAXA).toFixed(3); return { ...p, lista: p.lista.map(([t, um]) => [h(t), um]), duvida: p.duvida.map(d => d.map(h)), v: 2 };
+}
+// O contorno do som: o mais alto de cada centésimo de segundo, da bateria e da música toda
+async function desenha({ arqs }) {
+  const n = (arqs.voz.size - 44) / 4 | 0, C = TAXA / 100, mede = async ids => { const f = new Float32Array(Math.ceil(n / C)); let i = 0; for await (const y of pedacos(arqs, ids, 0, n)) for (const v of y) { const k = i++ / C | 0, a = Math.abs(v); if (a > f[k]) f[k] = a; } return f; };
+  return { bateria: await mede(['bateria']), tudo: await mede(Object.keys(arqs)) };
+}
+if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };

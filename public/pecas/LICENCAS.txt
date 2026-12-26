@@ -4,5 +4,6 @@ Modelo (baixado do Hugging Face, não fica aqui): HTDemucs 6s, licença MIT, (c)
 mp3.mjs, mp3.wasm: wasm-media-encoders 0.7.0, licença MIT, (c) Arseney Romanenko (https://github.com/arseneyr/wasm-media-encoders), com o codificador LAME, licença LGPL, (c) The LAME Project (https://lame.sourceforge.io). O mp3.mjs saiu sem as cópias embutidas do wasm.
 transformers.mjs: Transformers.js 4.3.2, licença Apache 2.0, (c) Hugging Face. https://github.com/huggingface/transformers.js. Mudança: só a parte do Whisper, ligada ao ort.mjs desta pasta (ver ferramentas/transformers.mjs no repositório).
 Modelos de letra (baixados do Hugging Face, não ficam aqui): Whisper small e large-v3-turbo, licença MIT, (c) OpenAI, em ONNX por onnx-community.
+Modelo das batidas (baixado do Hugging Face, não fica aqui): Beat This! small0, licença MIT, (c) 2024 Institute of Computational Perception, JKU Linz, em ONNX por openmirlab. https://github.com/CPJKU/beat_this
 Letras da internet: LRCLIB, https://lrclib.net
 pdf.min.mjs (baixado do jsDelivr, não fica aqui): PDF.js 6.5.438, licença Apache 2.0, (c) Mozilla. Tesseract.js 7.0.0 e o modelo de português (baixados do jsDelivr): licença Apache 2.0.

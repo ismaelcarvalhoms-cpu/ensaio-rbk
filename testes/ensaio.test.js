@@ -112,3 +112,29 @@ test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => 
   assert.equal(L.findIndex(v => v), Math.round(-1.04 * TX) + vao); assert.equal(maior(R.slice(0, vao)), 0); // a contagem, só no L
   assert.ok(maior(L.slice(vao + TX, vao + TX + 2205)) > .4); assert.equal(maior(L.slice(vao + TX + 2205)), 0); assert.ok(maior(R.slice(vao)) > .3); // o clique no L, a música toda no R
 });
+
+test('a grade do metrônomo completa o silêncio e aceita um compasso quebrado', async () => {
+  const { pulsa, FPS } = await import('../public/compasso.js'), n = 40 * FPS, b = new Float32Array(n).fill(-9), u = new Float32Array(n).fill(-9), horas = []; let t = 1, k = 0;
+  for (let c = 0; c < 18; c++) for (let q = 0; q < (c === 7 ? 2 : 4); q++, t += .5) { horas.push([t, +!q]); const i = Math.round(t * FPS); if (c === 12) continue; b[i] = 5; b[i - 1] = b[i + 1] = 0; u[i] = q ? -5 : 4; k++; } // o compasso 7 tem 2 tempos; o 12 está em silêncio
+  const p = pulsa({ b, u }); assert.equal(p.bpm, 120); assert.equal(p.tempos, 4); assert.equal(p.lista.length, horas.length);
+  horas.forEach(([h, um], i) => { assert.ok(Math.abs(p.lista[i][0] - h) < .02, `${p.lista[i]} em vez de ${h}`); assert.equal(p.lista[i][1], um, `tempo 1 em ${h}`); });
+  assert.equal(p.duvida.length, 1); assert.ok(p.duvida[0][0] < 24 && p.duvida[0][1] > 25); assert.equal(pulsa({ b: new Float32Array(500).fill(-9), u: new Float32Array(500).fill(-9) }), null);
+});
+
+test('o ouvido do metrônomo dá o mesmo resultado em pedaços e por inteiro', async () => {
+  const { ouvido } = await import('../public/compasso.js'), x = Float32Array.from({ length: TX * 3 }, (_, i) => Math.sin(i * .1) * .3), a = ouvido(), c = ouvido(); a.poe(x); for (let i = 0; i < x.length; i += 7001) c.poe(x.subarray(i, i + 7001));
+  const p = a.fim(), q = c.fim(); assert.equal(p.n, q.n); assert.ok(Math.abs(p.n - 151) <= 1); assert.ok(p.x.every((v, i) => Math.abs(v - q.x[i]) < 1e-4)); const m = p.x.subarray(75 * 128, 76 * 128); assert.ok(m.indexOf(Math.max(...m)) > 20 && m.indexOf(Math.max(...m)) < 45); // 702 Hz
+});
+
+test('a revisão do metrônomo mexe só no trecho', async () => {
+  const R = await import('../public/revisa.js'), l = Array.from({ length: 40 }, (_, i) => [+(i * .5).toFixed(3), +(i % 4 === 0)]), uns = x => x.filter(p => p[1]).map(p => p[0]), fora = (x, a, z) => x.filter(p => p[0] < a || p[0] > z);
+  assert.equal(R.andamento(l), 120); assert.equal(R.tempos(l), 4); assert.deepEqual(R.numeros(l.slice(2)).slice(0, 4), [3, 4, 1, 2]);
+  const falho = l.filter((_, i) => ![17, 18, 21].includes(i)); assert.deepEqual(R.igual(falho, [7.9, 11.1]), l); // completa os buracos e volta a contar certo
+  const d = R.dobra(l, [4, 8]); assert.equal(d.length, 49); assert.deepEqual(uns(d).slice(2, 6), [4, 5, 6, 7]); assert.deepEqual(fora(d, 4, 8.5), fora(l, 4, 8.5)); assert.deepEqual(uns(R.metade(d, [4, 8.4])), uns(l));
+  assert.deepEqual(uns(R.compasso(l, [4, 9.9], 3)), [0, 2, 4, 5.5, 7, 8.5, 10, 12, 14, 16, 18]);
+  assert.deepEqual(uns(R.oUm(l, 10, [4, 9.9])).slice(0, 7), [0, 2, 4, 5, 7, 9, 10]); assert.deepEqual(uns(R.oUm(l, 9, [4, 9.9])).slice(0, 5), [0, 2, 4.5, 6.5, 8.5]); // de 5 em diante conta de novo; o que vem antes e depois fica
+  assert.deepEqual(uns(R.oUm(l, 9, null)).slice(0, 3), [.5, 2.5, 4.5]);
+  const b = R.batidas(l, [4.02, 4.61, 5.2, 5.8, 6.4]); assert.deepEqual(b.filter(p => p[0] > 3.6 && p[0] < 6.6).map(p => p[0]), [4.02, 4.61, 5.2, 5.8, 6.4]); assert.deepEqual(uns(b).slice(0, 4), [0, 2, 4.02, 6.4]);
+  assert.equal(R.apaga(l, 4)[4][1], 1); assert.equal(R.poe(l, 4)[5][0], 2.25); assert.equal(R.move(l, 4, 9)[4][0], 2.4); assert.deepEqual(R.emenda(l, [[4.2, 1], [30, 1]], [4, 5]).filter(p => p[0] >= 4 && p[0] <= 5), [[4.2, 1]]);
+  const som = new Float32Array(500).fill(.02); som[200] = .5; assert.ok(Math.abs(R.encosta(1.96, som) - 2) < .011); assert.equal(R.encosta(3, som), 3); assert.equal(R.mudancas(l, l), 0); assert.equal(R.mudancas(l, R.move(l, 4, 2.2)), 1);
+});
