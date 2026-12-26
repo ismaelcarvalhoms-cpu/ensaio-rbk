@@ -138,3 +138,18 @@ test('a revisão do metrônomo mexe só no trecho', async () => {
   assert.equal(R.apaga(l, 4)[4][1], 1); assert.equal(R.poe(l, 4)[5][0], 2.25); assert.equal(R.move(l, 4, 9)[4][0], 2.4); assert.deepEqual(R.emenda(l, [[4.2, 1], [30, 1]], [4, 5]).filter(p => p[0] >= 4 && p[0] <= 5), [[4.2, 1]]);
   const som = new Float32Array(500).fill(.02); som[200] = .5; assert.ok(Math.abs(R.encosta(1.96, som) - 2) < .011); assert.equal(R.encosta(3, som), 3); assert.equal(R.mudancas(l, l), 0); assert.equal(R.mudancas(l, R.move(l, 4, 2.2)), 1);
 });
+
+test('as partes seguem as notas de cada compasso, e compassos iguais ganham o mesmo nome', async () => {
+  const { divide } = await import('../public/partes.js'), n = 32, nomes = [0, 1, 3, 1, 3, 6], tam = [4, 8, 4, 4, 8, 4], S = { som: Array.from({ length: n }, () => new Float32Array(n)) };
+  const qual = tam.flatMap((d, i) => Array(d).fill(nomes[i])), notas = qual.map((k, i) => [...Array.from({ length: 7 }, (_, x) => x === k ? 4 : 0), i && qual[i - 1] !== k ? 2 : -3]);
+  assert.deepEqual(divide(notas, S).map(p => p.slice(0, 2)), [[0, 'intro'], [4, 'verso'], [12, 'refrao'], [16, 'verso'], [20, 'refrao'], [28, 'final']]);
+  for (let i = 12; i < 16; i++) { notas[i][1] = notas[i][3] = 2; for (let j = 20; j < 28; j++) S.som[i][j] = S.som[j][i] = .95; } // o primeiro refrão ficou em dúvida, mas é igual ao segundo
+  assert.equal(divide(notas, S).find(p => p[0] === 12)[1], 'refrao');
+});
+
+test('a voz guia vai junto quando o metrônomo é corrigido, também com um compasso de outro tamanho', async () => {
+  const { roteiro, noCompasso } = await import('../public/guia.js'), partes = [[8, 'refrao']];
+  const lista = [0, 4, 8, 13, 17, 21].flatMap((a, c, l) => Array.from({ length: (l[c + 1] ?? 25) - a }, (_, k) => [(a + k) * .52, +(k === 0)])); // o terceiro compasso tem 5 tempos
+  const alvo = noCompasso(lista, 8), { falas } = roteiro(lista, partes), batidas = new Set(lista.map(b => b[0])); assert.equal(alvo, 17 * .52);
+  assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[13 * .52, 'refrao'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
+});
