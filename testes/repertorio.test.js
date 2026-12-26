@@ -56,3 +56,10 @@ test('a busca no portal vai assinada, e o segredo não sai do servidor', async (
   try { process.env.PORTAL_CHAVE = chave; globalThis.fetch = async (u, o) => { h = o.headers; return Response.json({ erro: 'x' }, { status: 423 }); }; await assert.rejects(lePortal('https://p.dev'), e => e.fechado === true); assert.equal(h['X-Agape-App'], '0123456789ab'); assert.ok(!JSON.stringify(h).includes(seg)); }
   finally { globalThis.fetch = f; if (v === undefined) delete process.env.PORTAL_CHAVE; else process.env.PORTAL_CHAVE = v; }
 });
+test('sincar: das batidas saem o BPM e o tempo 1, mesmo com a mão um pouco fora', async () => {
+  const { mede } = await import('../public/ritmo.js'), erro = [.02, -.015, .01, -.02, .015, 0, -.01, .02], bate = (bpm, n, de = 5) => Array.from({ length: n }, (_, i) => de + i * 60 / bpm + erro[i % 8]);
+  const a = mede(bate(86.4, 8), 0, 86); assert.equal(a.bpm, 86); assert.ok(Math.abs(a.um - 5) < .03); assert.equal(mede(bate(43, 6), 0, 86).bpm, 43); assert.equal(mede(bate(172, 9), 0, 86).bpm, 172); // perto do que a música já tem, da metade ou do dobro, vale ele
+  assert.equal(mede(bate(120.4, 9), 0, 86).bpm, 120); assert.equal(mede(bate(120, 3), 0, 0), null); assert.equal(mede([0, .5, 1.3, 1.6, 2.5], 0, 0), null); // poucas, ou soltas
+  const falta = bate(100, 9); falta.splice(4, 1); assert.equal(mede(falta, 0, 0).bpm, 100); // pulou uma
+  const o = Array.from({ length: 30 }, (_, i) => 60 + i * 60 / 85.6), m = mede(o, 12, 86, .0025); assert.equal(m.bpm, 85.6); assert.ok(Math.abs(m.um - o[12]) < .02); assert.equal(mede(o.map((x, i) => 60 + i * 60 / 86.05), 0, 0, .0025).bpm, 86); // ouvindo, a medida é mais fina
+});
