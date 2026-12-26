@@ -11,8 +11,8 @@ export function junta(rep, novo) {
   const musicas = novo.musicas.flatMap((n, i) => {
     if (fora.has(kN[i])) return []; const m = acha(n, kN[i]); if (!m) { avisos.push(`entrou ${n.titulo}`); return [{ ...n, p: base(n, ITENS) }]; } sobra.delete(m);
     const era = { ...m }; for (const k of ITENS) if (m.p ? (n[k] || '') !== (m.p[k] || '') : n[k]) m[k] = n[k]; m.p = base(n, ITENS); m.id = n.id; m.cifra = n.cifra; m.letra = n.letra; if (n.bloco) m.bloco = n.bloco; else delete m.bloco;
-    const l = []; if (m.tom !== era.tom) { delete m.sobe; l.push(m.tom ? `tom ${m.tom}` : 'sem tom'); } if (m.bpm !== era.bpm) l.push(m.bpm ? `${m.bpm} BPM` : 'sem BPM'); if (m.video !== era.video) { tira(m, ['laco', 'uns']); l.push('vídeo novo'); }
-    if ((m.cifra || '') !== (era.cifra || '')) l.push('cifra'); if ((m.letra || '') !== (era.letra || '')) l.push('letra'); if (l.length) avisos.push(`${m.titulo}: ${l.join(', ')}`); return [m];
+    const l = []; if (m.tom !== era.tom) { delete m.sobe; l.push(m.tom ? `tom ${m.tom}` : 'sem tom'); } if (m.bpm !== era.bpm) l.push(m.bpm ? `${m.bpm} BPM` : 'sem BPM'); if (m.video !== era.video) { tira(m, ['laco', 'uns', 'marcas', 'tempos']); l.push('vídeo novo'); }
+    if ((m.cifra || '') !== (era.cifra || '')) { l.push('cifra'); tira(m, ['marcas', 'tempos']); } if ((m.letra || '') !== (era.letra || '')) { l.push('letra'); tira(m, ['marcas', 'tempos']); } if (l.length) avisos.push(`${m.titulo}: ${l.join(', ')}`); return [m];
   });
   for (const m of sobra) if (m.id) avisos.push(`saiu ${m.titulo}`); else if (!primeira) musicas.push(m); // a música que a pessoa acrescentou aqui fica no fim
   rep.musicas = musicas; return primeira ? [] : avisos;
