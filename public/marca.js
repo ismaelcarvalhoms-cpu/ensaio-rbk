@@ -26,6 +26,8 @@ async function marca({ arqs, trecho, jeito, simples }) {
   const alto = forca.reduce((m, v) => Math.max(m, v), 0); let fim = forca.length; while (fim && forca[fim - 1] < .03 * alto) fim--; // a música acabou antes do arquivo: não sobra batida no silêncio
   const p = pulsa(await escuta(o.fim(), await motor(anda, simples), f => anda(.3 + f * .7)), fim * .05 + .1, jeito); if (!p) return null; const h = t => +(t + de / TAXA).toFixed(3); return { ...p, lista: p.lista.map(([t, um]) => [h(t), um]), duvida: p.duvida.map(d => d.map(h)), v: VERSAO };
 }
+// Alguns segundos ouvidos pelo microfone, já em mono e em 44,1 kHz
+async function ouveSolto({ som, jeito }) { const o = ouvido(); o.poe(som); return pulsa(await escuta(o.fim(), await motor(f => postMessage({ feito: f }), true), f => postMessage({ feito: .3 + f * .7 })), som.length / TAXA, jeito); }
 // O contorno do som: o mais alto de cada centésimo de segundo, da bateria e da música toda
 async function desenha({ arqs }) {
   const n = (arqs.voz.size - 44) / 4 | 0, C = TAXA / 100, mede = async ids => { const f = new Float32Array(Math.ceil(n / C)); let i = 0; for await (const y of pedacos(arqs, ids, 0, n)) for (const v of y) { const k = i++ / C | 0, a = Math.abs(v); if (a > f[k]) f[k] = a; } return f; };
@@ -36,4 +38,4 @@ async function emMp3({ arqs }) {
   const { createEncoder } = await import('./pecas/mp3.mjs'), n = (arqs.voz.size - 44) / 4 | 0, s = n / TAXA, mp3 = await createEncoder('audio/mpeg', await WebAssembly.compile(await (await fetch('./pecas/mp3.wasm')).arrayBuffer())), l = [];
   mp3.configure({ channels: 1, sampleRate: TAXA, outputSampleRate: 22050, bitrate: s < 520 ? 64 : s < 700 ? 48 : 24 }); for await (const y of pedacos(arqs, Object.keys(arqs), 0, n)) { for (let i = 0; i < y.length; i++) y[i] = Math.max(-.99, Math.min(.99, y[i])); l.push(mp3.encode([y]).slice()); } l.push(mp3.finalize().slice()); return new Blob(l, { type: 'audio/mpeg' });
 }
-if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.mp3 ? { mp3: await emMp3(data) } : data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
+if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.som ? { pulso: await ouveSolto(data) } : data.mp3 ? { mp3: await emMp3(data) } : data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };

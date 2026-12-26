@@ -35,6 +35,7 @@
           <div id="rolagem"><button id="rola"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="r-ir" d="M12 5v14M7 14l5 5 5-5"/><path class="r-para" d="M8.500 6v12M15.500 6v12"/></svg><b id="rolaNome">Rolar</b><output id="rolaVel"></output></button><input id="rolaForca" type="range" min="0.5" max="1.5" step="0.05" aria-label="Velocidade da rolagem"></div>
         </div>
         <div id="folha" tabindex="0" role="region" aria-label="Texto da música"></div>
+        <button id="pad" hidden><b id="padDiz"></b><small>Comece no tempo 1. Pare de bater quando estiver certo.</small></button>
         <div id="alinha" role="group" aria-label="Alinhar a marcação com a música" hidden><button id="atrasa" title="A marcação está na frente da música">‹ Atrasar</button><p id="alinhaDiz" role="status"></p><button id="desfaz" aria-label="Desfazer o acerto" title="Desfazer o acerto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></svg></button><button id="adianta" title="A marcação está atrás da música">Adiantar ›</button></div>
       </section>
     </div>
@@ -44,9 +45,9 @@
       <div class="r-linha">
         <p id="lacoDiz" aria-live="polite" hidden></p>
         <div id="ritmo" role="group" aria-label="Ajustes do metrônomo" hidden>
-          <button id="acerta"></button>
+          <button id="bate" title="Bata o dedo no tempo da música">Bater na tela</button><button id="ouve1" title="Acha o tempo pelo microfone, com a música tocando">Ouvir a música</button><button id="acerta"></button><button id="metade"></button>
           <div class="passo r-vizinhos"><button id="bpmMenos"></button><button id="bpmMeio" title="Voltar ao BPM do repertório" aria-pressed="true"><small id="bpmDiz">BPM</small><output id="bpmVal"></output></button><button id="bpmMais"></button></div>
-          <button id="compasso" title="Tempos em cada compasso"></button>
+          <button id="dobro"></button><div id="compasso" role="group" aria-label="Tempos em cada compasso"></div>
           <div class="r-fino"><button id="antes" aria-label="Adiantar o metrônomo um pouco">‹</button><span>Ajuste fino</span><button id="depois" aria-label="Atrasar o metrônomo um pouco">›</button></div>
           <label class="r-forca"><span>Volume</span><input id="forca" class="r-cheia" type="range" min="0" max="100" aria-label="Volume do metrônomo"></label>
           <p id="ritmoDiz" class="nota" role="status"></p>
