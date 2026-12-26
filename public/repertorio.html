@@ -30,9 +30,9 @@
       <section id="letra" aria-label="Cifra e letra">
         <div id="ferramentas">
           <div class="abas" id="qual" role="group" aria-label="O que mostrar"><button id="verCifra">Cifra</button><button id="verLetra">Letra</button></div>
-          <div class="passo" id="tons"><button id="desce" aria-label="Descer meio tom">−</button><button id="original" aria-pressed="true" title="Voltar ao tom do repertório"><output id="tom" aria-live="polite"></output><small id="tomDiz">Tom</small></button><button id="sobe" aria-label="Subir meio tom">+</button></div>
-          <div class="passo" id="rolagem"><button id="rolaMenos" aria-label="Rolar mais devagar">−</button><button id="rola"><output id="rolaNome">Rolar</output><small id="rolaVel"></small></button><button id="rolaMais" aria-label="Rolar mais rápido">+</button></div>
-          <button id="tamanho" class="pil" aria-label="Tamanho da letra" title="Tamanho da letra">Aa</button>
+          <button id="tamanho" aria-label="Tamanho da letra" title="Tamanho da letra">A<small>A</small></button>
+          <div class="passo r-vizinhos" id="tons"><button id="desce"></button><button id="original" aria-pressed="true" title="Voltar ao tom do repertório"><small id="tomDiz">Tom</small><output id="tom" aria-live="polite"></output></button><button id="sobe"></button></div>
+          <div id="rolagem"><button id="rola"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="r-ir" d="M12 5v14M7 14l5 5 5-5"/><path class="r-para" d="M8.500 6v12M15.500 6v12"/></svg><b id="rolaNome">Rolar</b><output id="rolaVel"></output></button><input id="rolaForca" type="range" min="0.5" max="1.5" step="0.05" aria-label="Velocidade da rolagem"></div>
         </div>
         <div id="folha" tabindex="0" role="region" aria-label="Texto da música"></div>
       </section>
@@ -43,21 +43,21 @@
       <div class="r-linha">
         <p id="lacoDiz" aria-live="polite" hidden></p>
         <div id="ritmo" role="group" aria-label="Ajustes do metrônomo" hidden>
-          <button id="acerta" class="pil"></button>
-          <div class="passo"><button id="bpmMenos" aria-label="Um BPM a menos">−</button><button id="bpmMeio" title="Voltar ao BPM do repertório" aria-pressed="true"><output id="bpmVal"></output><small id="bpmDiz">BPM</small></button><button id="bpmMais" aria-label="Um BPM a mais">+</button></div>
-          <button id="compasso" class="ficha" title="Tempos em cada compasso"></button>
+          <button id="acerta"></button>
+          <div class="passo r-vizinhos"><button id="bpmMenos"></button><button id="bpmMeio" title="Voltar ao BPM do repertório" aria-pressed="true"><small id="bpmDiz">BPM</small><output id="bpmVal"></output></button><button id="bpmMais"></button></div>
+          <button id="compasso" title="Tempos em cada compasso"></button>
           <div class="r-fino"><button id="antes" aria-label="Adiantar o metrônomo um pouco">‹</button><span>Ajuste fino</span><button id="depois" aria-label="Atrasar o metrônomo um pouco">›</button></div>
-          <label class="r-forca"><span>Volume</span><input id="forca" type="range" min="0" max="100" aria-label="Volume do metrônomo"></label>
+          <label class="r-forca"><span>Volume</span><input id="forca" class="r-cheia" type="range" min="0" max="100" aria-label="Volume do metrônomo"></label>
           <p id="ritmoDiz" class="nota" role="status"></p>
         </div>
       </div>
-      <div class="passos" id="passos"><div class="passo"><button id="lento" aria-label="Mais devagar">−</button><button id="normal" aria-pressed="true" title="Voltar à velocidade normal"><output id="vel">100%</output><small>Velocidade</small></button><button id="rapido" aria-label="Mais rápido">+</button></div></div>
+      <div class="passos" id="passos"><div class="passo r-vizinhos"><button id="lento"></button><button id="normal" aria-pressed="true" title="Voltar à velocidade normal"><small>Velocidade</small><output id="vel">100%</output></button><button id="rapido"></button></div></div>
       <div class="meio"><button id="volta5" aria-label="Voltar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5 4.5 6.5l3 3M4.5 6.5H13a7 7 0 1 1-7 7"/><text x="13" y="16.3" text-anchor="middle">5</text></svg></button><button id="toca" aria-label="Tocar" data-estado="Tocar"></button><button id="avanca5" aria-label="Avançar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.5 3.5 3 3-3 3M19.5 6.5H11a7 7 0 1 0 7 7"/><text x="11" y="16.3" text-anchor="middle">5</text></svg></button></div>
       <div class="extras">
         <button class="extra so" data-passos aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0M12 14l4-5"/></svg><span>Veloc.</span></button>
-        <button class="extra" id="metro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6L18.5 20h-13zM12 15l5.5-9M7 15h10"/></svg><span>Metrônomo</span><small id="bpm"></small></button>
+        <button class="extra" id="metro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6L18.5 20h-13zM12 15l5.5-9M7 15h10"/></svg><span>Metrônomo</span><small id="bpm"></small><i id="batidas" aria-hidden="true"></i></button>
         <button class="extra" id="acertos" aria-expanded="false" aria-controls="ritmo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3M3 13h4M10 9h4M17 15h4"/></svg><span>Ajustar</span></button>
-        <button class="extra" id="laco" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 3 3.5 3.5L17 10M20.5 6.5H8a4.5 4.5 0 0 0-4.5 4.5v1M7 21l-3.5-3.5L7 14M3.5 17.5H16a4.5 4.5 0 0 0 4.5-4.5v-1"/></svg><span>Repetir</span></button>
+        <button class="extra" id="laco" aria-label="Repetir um trecho" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 3 3.5 3.5L17 10M20.5 6.5H8a4.5 4.5 0 0 0-4.5 4.5v1M7 21l-3.5-3.5L7 14M3.5 17.5H16a4.5 4.5 0 0 0 4.5-4.5v-1"/></svg><span>Repetir</span></button>
       </div>
     </div>
   </section>
