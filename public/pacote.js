@@ -25,26 +25,27 @@ async function monta({ musica, dados, nomes, minhas }) {
    Cada pedaço leva uma sobra antes e outra depois, porque o MP3 estraga as pontas, e uma marca do som original para acertar o atraso do navegador */
 const PEDACO = TAXA * 10, ANTES = 4608, DEPOIS = 2304, MARCA = 1024;
 const MUDO = 33; // abaixo de -60 dB ninguém ouve: a faixa vai vazia e volta como silêncio
+// cofre: é a cópia que fica no lugar das faixas inteiras, no celular e no Drive, e por isso vai na qualidade em que não se ouve diferença
 // Vários ajudantes preparam o pacote ao mesmo tempo. Cada um faz o pedaço k que o remessa.js pedir, entrega e espera o próximo.
 // ini e dura: só o pedaço da música que ficou depois do corte
 let prensa = null;
-async function pedaco({ k, musica, ini, dura, ids, minhas }) {
+async function pedaco({ k, musica, ini, dura, ids, minhas, cofre }) {
   const mp3 = await (prensa ??= fetch('./pecas/mp3.wasm').then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).then(w => createEncoder('audio/mpeg', w))), total = Math.round(dura * TAXA);
   const de = k * PEDACO - ANTES, n = Math.min(PEDACO, total - k * PEDACO) + ANTES + DEPOIS, a = Math.max(0, de), z = Math.min(total, de + n), mp3s = []; let alto = { v: 0 };
   for (const id of ids) {
     const p = await leNoTempo(musica, id, minhas, ini + a, ini + z), e = new Float32Array(n), d = new Float32Array(n); let forte = { v: 0 }, pico = 0;
     for (let i = 0, o = a - de; i < z - a; i++) { e[o + i] = p[2 * i] / 32768; d[o + i] = p[2 * i + 1] / 32768; pico = Math.max(pico, Math.abs(p[2 * i]), Math.abs(p[2 * i + 1])); const v = Math.abs(p[2 * i] + p[2 * i + 1]); if (v > forte.v && o + i >= ANTES && o + i < n - DEPOIS) forte = { v, i }; }
-    if (pico < MUDO) { mp3s.push([`${k}-${id}`, new Uint8Array(0)]); continue; }
+    if (pico < (cofre ? MUDO / 4 : MUDO)) { mp3s.push([`${k}-${id}`, new Uint8Array(0)]); continue; }
     if (forte.v > alto.v) { const m = Math.max(0, Math.min(z - a - MARCA, forte.i - MARCA / 2)); alto = { v: forte.v, id, em: m + a - de, som: Int16Array.from({ length: MARCA }, (_, x) => (p[2 * (m + x)] || 0) + (p[2 * (m + x) + 1] || 0) >> 1) }; }
-    mp3.configure({ channels: 2, sampleRate: TAXA, vbrQuality: id === 'baixo' ? 6 : 5 }); const partes = [mp3.encode([e, d]).slice(), mp3.finalize().slice()]; mp3s.push([`${k}-${id}`, new Uint8Array(await new Blob(partes).arrayBuffer())]);
+    mp3.configure({ channels: 2, sampleRate: TAXA, vbrQuality: cofre ? 2 : id === 'baixo' ? 6 : 5 }); const partes = [mp3.encode([e, d]).slice(), mp3.finalize().slice()]; mp3s.push([`${k}-${id}`, new Uint8Array(await new Blob(partes).arrayBuffer())]);
   }
   postMessage({ k, arquivos: [[`${k}-marca`, new TextEncoder().encode(JSON.stringify(alto.id ? { id: alto.id, em: alto.em, som: [...alto.som] } : null))], ...mp3s] });
 }
 
-// Guarda o pacote pronto junto da música. Sem espaço, fica sem: ele só serve para ganhar tempo
-async function guardaPacote({ musica, guarda }) {
-  const pasta = await pastaDe(musica), s = await (await pasta.getFileHandle('link.zip', { create: true })).createSyncAccessHandle(); let certo = false;
-  try { s.truncate(0); const b = new Uint8Array(await guarda.arrayBuffer()); certo = s.write(b, { at: 0 }) === b.length; s.flush(); } finally { s.close(); if (!certo) await pasta.removeEntry('link.zip'); } if (!certo) throw new Error('quota');
+// Guarda um pacote pronto junto da música. Sem espaço, fica sem
+async function guardaPacote({ musica, guarda, nome }) {
+  const pasta = await pastaDe(musica, true), s = await (await pasta.getFileHandle(nome, { create: true })).createSyncAccessHandle(); let certo = false;
+  try { s.truncate(0); const b = new Uint8Array(await guarda.arrayBuffer()); certo = s.write(b, { at: 0 }) === b.length; s.flush(); } finally { s.close(); if (!certo) await pasta.removeEntry(nome); } if (!certo) throw new Error('quota');
 }
 
 // Grava um pedaço de cada faixa a partir da amostra "em". O primeiro pedaço cria o arquivo

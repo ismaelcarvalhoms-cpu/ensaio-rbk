@@ -40,16 +40,18 @@ const listaNotas = n => { const y = new Float32Array(n.length * 12); n.forEach((
 const PESOS = { todos: 1, bateria: .5, banda: .5 };
 
 /* M: { todos, bateria, banda }, cada um do ouveSom. O: a trilha. perto: onde ela está agora, em segundos.
-   Devolve { em, certo, grau, lugares }: grau 3 é certeza, 2 é parte que se repete, 1 é só o mais parecido. Músicas repetem partes, então pode haver vários lugares quase iguais: aí vale o mais perto de onde a pessoa pôs */
-function encaixe(M, O, perto) {
+   Devolve { em, certo, grau, lugares }: grau 3 é certeza, 2 é parte que se repete, 1 é só o mais parecido. Músicas repetem partes, então pode haver vários lugares quase iguais: aí vale o mais perto de onde a pessoa pôs.
+   folga: procura só até esta distância, em segundos. É o caso da gravação feita no app, que já nasce quase no lugar */
+function encaixe(M, O, perto, folga) {
   const { fps } = O, longo = {}, curto = {}, eu = ataques(O.ataque, fps), eu2 = metade(eu); if (eu2.length < fps || !eu.some(v => v > 0)) return null;
   for (const k in PESOS) { longo[k] = ataques(M[k].ataque, fps); curto[k] = metade(longo[k]); }
   const cabe = Math.round(Math.min(eu2.length, curto.todos.length) * .5), de = cabe - eu2.length, ate = curto.todos.length - cabe, z = new Float32Array(ate - de + 1); for (const k in PESOS) padrao(compara(curto[k], eu2, de, ate)).forEach((v, i) => { z[i] += v * PESOS[k]; });
   const p = LENTO / 2, n0 = Math.floor(de / p), c = compara(listaNotas(M.todos.notas), listaNotas(O.notas), n0, Math.ceil(ate / p) + 1, 12); padrao(z.map((_, i) => { const x = (i + de) / p - n0, q = Math.floor(x); return c[q] * (1 - x + q) + c[q + 1] * (x - q); })).forEach((v, i) => { z[i] += v; });
-  let m = 0; z.forEach((v, i) => { if (v > z[m]) m = i; }); const hora = i => (i + de) * 2 / fps, picos = []; z.forEach((v, i) => { if (v >= z[m] * .92 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) picos.push(i); });
+  const hora = i => (i + de) * 2 / fps; if (folga) z.forEach((v, i) => { if (Math.abs(hora(i) - perto) > folga) z[i] = -9; });
+  let m = 0; z.forEach((v, i) => { if (v > z[m]) m = i; }); if (z[m] === -9) return null; const picos = []; z.forEach((v, i) => { if (v >= z[m] * .92 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) picos.push(i); });
   const b = picos.reduce((a, i) => Math.abs(hora(i) - perto) < Math.abs(hora(a) - perto) ? i : a, m), l = (b + de) * 2, f = new Float32Array(9); for (const k in PESOS) compara(longo[k], eu, l - 4, l + 4).forEach((v, i) => { f[i] += v * PESOS[k]; });
   let q = 4; f.forEach((v, i) => { if (v > f[q]) q = i; }); const a = f[q - 1], s = f[q + 1], d = a == null || s == null ? 0 : (a - s) / (2 * (a - 2 * f[q] + s) || 1);
-  const forte = z[m] > 4.5, certo = forte && !picos.some(i => Math.abs(i - b) * 2 / fps > .15), lugares = [b], parecidos = []; z.forEach((v, i) => { if (v >= z[m] * .85 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) parecidos.push(i); });
+  const forte = z[m] > (folga ? 5 : 4.5), certo = forte && !picos.some(i => Math.abs(i - b) * 2 / fps > .15), lugares = [b], parecidos = []; z.forEach((v, i) => { if (v >= z[m] * .85 && v >= (z[i - 1] ?? -9) && v >= (z[i + 1] ?? -9)) parecidos.push(i); });
   for (const i of parecidos.sort((x, y) => z[y] - z[x])) if (lugares.length < 5 && lugares.every(k => Math.abs(k - i) * 2 / fps > 1)) lugares.push(i);
   return { em: (l - 4 + q + Math.max(-.5, Math.min(.5, d))) / fps, certo, grau: certo ? 3 : forte ? 2 : 1, lugares: lugares.map(hora).sort((x, y) => x - y) };
 }
@@ -67,7 +69,7 @@ if (typeof importScripts === 'function') {
         M = { todos: o.todos.fim(), bateria: o.bateria, banda: o.banda };
       }
       if (!minhas[d.id]) { const o = ouveSom(fft), n = Math.floor((d.arquivo.size - 44) / 16) * 4; for (let i = 0; i < n; i += B) o.poe(await mono(d.arquivo, i, Math.min(B, n - i))); minhas[d.id] = o.fim(); }
-      postMessage({ vez: d.vez, musica: d.desenho && M.todos.desenho, minha: d.desenho && minhas[d.id].desenho, achou: d.procura ? encaixe(M, minhas[d.id], d.perto) : null });
+      postMessage({ vez: d.vez, musica: d.desenho && M.todos.desenho, minha: d.desenho && minhas[d.id].desenho, achou: d.procura ? encaixe(M, minhas[d.id], d.perto, d.folga) : null });
     } catch (e) { postMessage({ vez: d.vez, erro: String(e?.message || e) }); }
   }); };
 }

@@ -23,10 +23,11 @@ export async function leLink(codigo) {
   let r; try { r = await fetch(`/api/m?dados=1&c=${encodeURIComponent(codigo)}`); } catch { throw new SemLink('Sem internet para abrir o link. Toque nele de novo.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[j.erro] || 'Não consegui abrir o link agora. Toque nele de novo.'); return j;
 }
-/* Baixa o pacote e entrega cada arquivo de dentro dele assim que chega: [nome, bytes, quanto já veio]. É o zip sem compressão do zip.js */
-export async function* noCaminho(url, parou) {
-  const r = await fetch(url); if (r.status === 404 || r.status === 403) throw new SemLink(DIZ.venceu); if (!r.ok) throw new Error(`download ${r.status}`);
-  const total = +r.headers.get('content-length') || 0, l = r.body.getReader(); let resto = [], tem = 0, veio = 0;
+/* Baixa o pacote e entrega cada arquivo de dentro dele assim que chega: [nome, bytes, quanto já veio]. É o zip sem compressão do zip.js.
+   fonte: o endereço, ou { corrente, tamanho } quando o pacote vem do aparelho ou do Drive */
+export async function* noCaminho(fonte, parou) {
+  const r = fonte.corrente ? new Response(fonte.corrente) : await fetch(fonte); if (r.status === 404 || r.status === 403) throw new SemLink(DIZ.venceu); if (!r.ok) throw new Error(`download ${r.status}`);
+  const total = fonte.tamanho || +r.headers.get('content-length') || 0, l = r.body.getReader(); let resto = [], tem = 0, veio = 0;
   const junta = n => { const x = new Uint8Array(n); let k = 0; while (k < n) { const p = resto[0], q = Math.min(p.length, n - k); x.set(p.subarray(0, q), k); k += q; if (q === p.length) resto.shift(); else resto[0] = p.subarray(q); } tem -= n; return x; };
   const espera = async n => { while (tem < n) { if (parou()) return false; const { done, value } = await l.read(); if (done) throw new Error('download incompleto'); resto.push(value); tem += value.length; veio += value.length; } return !parou(); };
   try {

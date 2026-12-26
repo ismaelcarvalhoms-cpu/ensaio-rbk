@@ -11,7 +11,7 @@ export const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA; // n
 const mega = b => (b / 1e6).toFixed(1).replace('.', ',');
 
 // O que vai junto com a música. Fica de fora o que só vale neste aparelho
-export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
+export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, jeito, outra, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
 // A trilha autoral sai já no lugar dela, do começo ao fim da música
 const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
 /* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */
@@ -33,25 +33,33 @@ async function guardado(m) {
     const de = 30 + v.getUint16(26, true), { marca } = JSON.parse(new TextDecoder().decode(new Uint8Array(b, de, v.getUint32(18, true)))); return marca === marcaDe(m) ? new Blob([b], { type: 'application/zip' }) : null;
   } catch { return null; }
 }
-const guardaPacote = (musica, guarda) => new Promise(ok => { const w = new Worker('pacote.js', { type: 'module' }), fim = certo => { w.terminate(); ok(certo); }; w.onerror = () => fim(false); w.onmessage = ({ data: d }) => { if (d.erro) console.warn(d.erro); fim(!d.erro); }; w.postMessage({ musica, guarda }); });
+export const guardaPacote = (musica, guarda, nome) => new Promise(ok => { const w = new Worker('pacote.js', { type: 'module' }), fim = certo => { w.terminate(); ok(certo); }; w.onerror = () => fim(false); w.onmessage = ({ data: d }) => { if (d.erro) console.warn(d.erro); fim(!d.erro); }; w.postMessage({ musica, guarda, nome }); });
 // Quantos ajudantes trabalham quando a pessoa está esperando. Um núcleo fica livre, para a música que está tocando não falhar
 export const TODOS = Math.max(1, Math.min(globalThis.matchMedia?.('(pointer:coarse)').matches ? 3 : 6, (navigator.hardwareConcurrency || 2) - 1));
-/* Comprime as trilhas em vários ajudantes ao mesmo tempo. Nada sai do aparelho aqui. Devolve { feito, pronto: promessa do arquivo,
-   guardou: promessa que diz se ficou guardado, serve(m), usa(quantos ajudantes), larga } */
-export function prepara(m, quantos = TODOS) {
-  const { minhas } = m, marca = marcaDe(m), ini = Math.round((m.corte?.[0] || 0) * TAXA), total = Math.round(durou(m) * TAXA), vezes = Math.ceil(total / PEDACO), partes = [], ws = new Set(); let n = 0, vez = 0, abriu = false, parou = false, ok, nao;
-  const feitas = new Promise((a, b) => { ok = a; nao = b; }), larga = () => { ws.forEach(w => w.terminate()); ws.clear(); abriu = false; parou = true; }, falha = e => { larga(); nao(e); };
-  const anda = w => { if (vez >= vezes || ws.size > quantos) { w.terminate(); ws.delete(w); } else w.postMessage({ k: vez++, musica: m.id, ini, dura: total / TAXA, ids: [...FIXAS, ...Object.keys(minhas || {})], minhas }); };
+/* Vários ajudantes comprimindo pedaços de 10 segundos ao mesmo tempo. cada: o que vai para o pacote.js, com total em amostras.
+   Devolve { feito, pronto: promessa dos arquivos na ordem, usa(quantos ajudantes), larga(motivo) } */
+export function esteira({ total, ...cada }) {
+  const vezes = Math.ceil(total / PEDACO), partes = [], ws = new Set(); let quantos = 0, n = 0, vez = 0, parou = false, ok, nao;
+  const falha = e => { parou = true; ws.forEach(w => w.terminate()); ws.clear(); nao(e); };
+  const anda = w => { if (vez >= vezes || ws.size > quantos) { w.terminate(); ws.delete(w); } else w.postMessage({ k: vez++, dura: total / TAXA, ...cada }); };
   const abre = () => {
     const w = new Worker('pacote.js', { type: 'module' }); ws.add(w); w.onerror = e => falha(new Error(e.message || 'O ajudante não abriu'));
-    w.onmessage = ({ data: d }) => { if (d.erro) return falha(new Error(d.erro)); partes[d.k] = d.arquivos; eu.feito = ++n / vezes; eu.anda?.(); anda(w); if (n === vezes) ok(); }; anda(w);
+    w.onmessage = ({ data: d }) => { if (d.erro) return falha(new Error(d.erro)); partes[d.k] = d.arquivos; eu.feito = ++n / vezes; eu.anda?.(); anda(w); if (n === vezes) ok(partes.flat()); }; anda(w);
   };
-  const usa = q => { quantos = q; if (abriu) while (ws.size < quantos && vez < vezes) abre(); };
-  const eu = { feito: 0, usa, serve: x => x.id === m.id && marcaDe(x) === marca, larga: () => falha(new DOMException('', 'AbortError')) };
+  const eu = { feito: 0, larga: (e = new DOMException('', 'AbortError')) => falha(e), usa: q => { quantos = q; if (!parou) while (ws.size < quantos && vez < vezes) abre(); }, pronto: new Promise((a, b) => { ok = a; nao = b; }) };
+  eu.pronto.catch(() => {}); return eu;
+}
+/* Comprime as trilhas para um link. Nada sai do aparelho aqui. Devolve { feito, pronto: promessa do arquivo,
+   guardou: promessa que diz se ficou guardado, serve(m), usa(quantos ajudantes), larga }.
+   antes: o que esperar se for preciso comprimir, porque no celular as faixas inteiras podem não estar abertas */
+export function prepara(m, quantos = TODOS, antes) {
+  const { minhas } = m, marca = marcaDe(m), total = Math.round(durou(m) * TAXA), e = esteira({ musica: m.id, ini: Math.round((m.corte?.[0] || 0) * TAXA), total, ids: [...FIXAS, ...Object.keys(minhas || {})], minhas }); let abriu = false;
+  e.anda = () => { eu.feito = e.feito; eu.anda?.(); };
+  const eu = { feito: 0, usa: q => { quantos = q; if (abriu) e.usa(q); }, serve: x => x.id === m.id && marcaDe(x) === marca, larga: () => e.larga() };
   eu.pronto = guardado(m).then(async b => {
-    if (b) { eu.feito = 1; eu.guardou = Promise.resolve(true); return b; } if (!parou) { abriu = true; usa(quantos); } await feitas;
-    const arquivo = fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total, marca }))], ...partes.flat()]); eu.guardou = guardaPacote(m.id, arquivo); return arquivo;
-  }); feitas.catch(() => {}); eu.pronto.catch(() => {}); return eu;
+    if (b) { eu.feito = 1; eu.guardou = Promise.resolve(true); return b; } await antes?.(); abriu = true; e.usa(quantos); const partes = await e.pronto;
+    const arquivo = fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total, marca }))], ...partes]); eu.guardou = guardaPacote(m.id, arquivo, 'link.zip'); return arquivo;
+  }); eu.pronto.catch(() => {}); return eu;
 }
 /* Sobe o que falta e cria o link. musica: função que devolve a música como está guardada agora; trilhas: função que devolve o preparo;
    antes: o que esperar para criar o link; subiu: guarda onde as trilhas ficaram; passo(texto, feito de 0 a 1 ou null) */

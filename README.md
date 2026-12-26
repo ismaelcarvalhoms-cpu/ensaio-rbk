@@ -1,6 +1,6 @@
 # Ensaio RBK
 
-App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo que já tem, e o app separa os instrumentos no próprio aparelho. O som não sai do aparelho, a não ser que a pessoa toque em Enviar.
+App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo que já tem, e o app separa os instrumentos no próprio aparelho. O som não sai do aparelho, a não ser que a pessoa toque em Enviar ou ligue o próprio Google Drive.
 
 - `public/`: o site inteiro, sem montagem
 - `public/marca/`: símbolo, ícones, capa dos links e letra do visual Pistas; `tema.js` troca entre claro e escuro; as cores ficam em variáveis no fim de `estilo.css`
@@ -12,6 +12,9 @@ App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo 
 - `api/m.js`: os links do Enviar. As trilhas e o nome ficam 7 dias no Vercel Blob (armazenamento público, variável `BLOB_READ_WRITE_TOKEN`)
 - `api/acesso.js` e `api/_acesso.js`: a entrada com senha e a área de ADM (`public/adm.html`). Precisam de um banco Neon ligado ao projeto na Vercel (`DATABASE_URL`; as tabelas `ensaio_dados` e `ensaio_registro` se criam sozinhas) e da variável `ADM_CHAVE`, que cria o primeiro ADM e serve para quem esqueceu a senha. Sem eles, o app abre sem pedir senha. IP, cidade e registros se apagam em 90 dias
 - `public/acesso.js`: a porta. O `app.js` só começa depois que ela libera
+- `public/cofre.js`: a música em pacotes pequenos (MP3 em pedaços de 10 segundos, `som.zip` e um por trilha autoral). No celular, as faixas inteiras só existem enquanto a música está em uso
+- `public/nuvem.js`, `public/junta.js` e `api/drive.js`: a cópia no Google Drive de cada pessoa, com a permissão `drive.file`. Precisam das variáveis `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` e do endereço de volta `https://ensaio-rbk.vercel.app/api/drive` no Google; sem elas, o quadro do Drive não aparece
+- `public/sw.js`: abre o app sem internet. Com internet, tudo vem do site
 - `vercel.json`: os cabeçalhos COOP e COEP são obrigatórios; sem eles a separação usa um núcleo só
 
 O modelo (55 MB) vem do Hugging Face na primeira vez, em versão fixa e conferida por sha256.

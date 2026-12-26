@@ -20,27 +20,53 @@
 <main>
   <header><a id="casa" href="./" aria-label="Voltar ao Ensaio"><i class="simbolo" aria-hidden="true"></i></a><h1>Repertórios</h1><button id="tema"><svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/></svg><svg class="lua" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.300 8.300 0 0 1 9.500 4a8.300 8.300 0 1 0 10.500 10.500Z"/></svg></button></header>
   <section id="escolhe" aria-label="Repertórios"></section>
-  <section id="estuda" aria-label="Música" hidden>
-    <button id="voltar">‹ Repertório</button>
-    <h2 id="titulo" tabindex="-1"></h2><p id="ficha" class="nota"></p>
-    <div class="r-palco">
-      <div class="r-video">
-        <div id="quadro"></div><p id="diz" class="nota" role="status"></p>
-        <div id="controles" hidden>
-          <div class="linhaC"><button id="menos5" class="pil" aria-label="Voltar 5 segundos">−5 s</button><button id="play" class="pil forte">Tocar</button><button id="mais5" class="pil" aria-label="Avançar 5 segundos">+5 s</button><output id="hora"></output></div>
-          <div class="linhaC"><b>Velocidade</b><button id="lento" class="pil" aria-label="Mais devagar">−</button><output id="vel" aria-live="polite">100%</output><button id="rapido" class="pil" aria-label="Mais rápido">+</button></div>
-          <div class="linhaC"><b>Repetir trecho</b><button id="deA" class="pil">Começa aqui</button><button id="ateB" class="pil">Termina aqui</button><button id="semLaco" class="pil" hidden>Tirar</button><p id="laco" class="nota" role="status"></p></div>
-        </div>
-        <div id="trilhas"></div>
-        <p class="nota">O vídeo toca no player do YouTube e segue os <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Termos do YouTube</a> e a <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Política de Privacidade do Google</a>.</p>
+  <section id="ouve" class="vendo" aria-label="Música" hidden>
+    <button id="volta" aria-label="Voltar ao repertório">‹<span> Repertório</span></button>
+    <div class="cab"><div class="quem"><h2 id="nome" tabindex="-1"></h2><p id="ficha"></p></div></div>
+    <div class="area">
+      <div id="video"><div id="quadro"></div><div id="diz" class="nota" role="status"></div>
+        <div id="fim"><div id="trilhas"></div><p class="nota">O vídeo toca no player do YouTube e segue os <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Termos do YouTube</a> e a <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Política de Privacidade do Google</a>.</p></div>
       </div>
-      <div class="r-lado"><div class="abas" id="qual" role="group" aria-label="O que mostrar"><button id="verCifra">Cifra</button><button id="verLetra">Letra</button></div>
-        <div class="linhaC" id="tons"><b>Tom da cifra</b><button id="desce" class="pil" aria-label="Descer meio tom">−</button><output id="tom" aria-live="polite"></output><button id="sobe" class="pil" aria-label="Subir meio tom">+</button></div>
-        <div id="folha"></div></div>
+      <section id="letra" aria-label="Cifra e letra">
+        <div id="ferramentas">
+          <div class="abas" id="qual" role="group" aria-label="O que mostrar"><button id="verCifra">Cifra</button><button id="verLetra">Letra</button></div>
+          <div class="passo" id="tons"><button id="desce" aria-label="Descer meio tom">−</button><button id="original" aria-pressed="true" title="Voltar ao tom do repertório"><output id="tom" aria-live="polite"></output><small id="tomDiz">Tom</small></button><button id="sobe" aria-label="Subir meio tom">+</button></div>
+          <div class="passo" id="rolagem"><button id="rolaMenos" aria-label="Rolar mais devagar">−</button><button id="rola"><output id="rolaNome">Rolar</output><small id="rolaVel"></small></button><button id="rolaMais" aria-label="Rolar mais rápido">+</button></div>
+          <button id="tamanho" class="pil" aria-label="Tamanho da letra" title="Tamanho da letra">Aa</button>
+        </div>
+        <div id="folha" tabindex="0" role="region" aria-label="Texto da música"></div>
+      </section>
+    </div>
+    <div class="toca" id="controles">
+      <div class="pos"><output id="hora"></output><input id="tempo" type="range" min="0" step="0.1" value="0" aria-label="Posição no vídeo"><small id="dura"></small></div>
+      <button id="recolhe" aria-label="Recolher os controles" title="Recolher os controles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button><button id="reabre" aria-label="Mostrar os controles" title="Mostrar os controles"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14.5 6-6 6 6"/></svg></i></button>
+      <div class="r-linha">
+        <p id="lacoDiz" aria-live="polite" hidden></p>
+        <div id="ritmo" role="group" aria-label="Ajustes do metrônomo" hidden>
+          <button id="acerta" class="pil"></button>
+          <div class="passo"><button id="bpmMenos" aria-label="Um BPM a menos">−</button><button id="bpmMeio" title="Voltar ao BPM do repertório" aria-pressed="true"><output id="bpmVal"></output><small id="bpmDiz">BPM</small></button><button id="bpmMais" aria-label="Um BPM a mais">+</button></div>
+          <button id="compasso" class="ficha" title="Tempos em cada compasso"></button>
+          <div class="r-fino"><button id="antes" aria-label="Adiantar o metrônomo um pouco">‹</button><span>Ajuste fino</span><button id="depois" aria-label="Atrasar o metrônomo um pouco">›</button></div>
+          <label class="r-forca"><span>Volume</span><input id="forca" type="range" min="0" max="100" aria-label="Volume do metrônomo"></label>
+          <p id="ritmoDiz" class="nota" role="status"></p>
+        </div>
+      </div>
+      <div class="passos" id="passos"><div class="passo"><button id="lento" aria-label="Mais devagar">−</button><button id="normal" aria-pressed="true" title="Voltar à velocidade normal"><output id="vel">100%</output><small>Velocidade</small></button><button id="rapido" aria-label="Mais rápido">+</button></div></div>
+      <div class="meio"><button id="volta5" aria-label="Voltar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5 4.5 6.5l3 3M4.5 6.5H13a7 7 0 1 1-7 7"/><text x="13" y="16.3" text-anchor="middle">5</text></svg></button><button id="toca" aria-label="Tocar" data-estado="Tocar"></button><button id="avanca5" aria-label="Avançar 5 segundos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.5 3.5 3 3-3 3M19.5 6.5H11a7 7 0 1 0 7 7"/><text x="11" y="16.3" text-anchor="middle">5</text></svg></button></div>
+      <div class="extras">
+        <button class="extra so" data-passos aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0M12 14l4-5"/></svg><span>Veloc.</span></button>
+        <button class="extra" id="metro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6L18.5 20h-13zM12 15l5.5-9M7 15h10"/></svg><span>Metrônomo</span><small id="bpm"></small></button>
+        <button class="extra" id="acertos" aria-expanded="false" aria-controls="ritmo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3M3 13h4M10 9h4M17 15h4"/></svg><span>Ajustar</span></button>
+        <button class="extra" id="laco" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 3 3.5 3.5L17 10M20.5 6.5H8a4.5 4.5 0 0 0-4.5 4.5v1M7 21l-3.5-3.5L7 14M3.5 17.5H16a4.5 4.5 0 0 0 4.5-4.5v-1"/></svg><span>Repetir</span></button>
+      </div>
     </div>
   </section>
+
+  <section id="vazio" aria-label="Começar"><i class="simbolo" aria-hidden="true"></i><h2>Escolha uma música</h2><p>O vídeo, a cifra e o metrônomo aparecem aqui.</p></section>
+
   <footer><p class="feito"><span>Ferramenta da</span> <i class="mascote" aria-hidden="true"></i> <b class="imc"><i>i</i>Moisés-Conecta</b></p><p><b>RBK</b>: <span lang="en">Results, Business, Knowledge</span></p><p>Resultados, negócios e conhecimento</p></footer>
 </main>
+<div id="avisa" role="status" hidden><span></span><button aria-label="Fechar o aviso">×</button></div>
 <script type="module" src="repertorio.js"></script>
 </body>
 </html>
