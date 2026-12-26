@@ -307,7 +307,7 @@ async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda e
   pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = atual?.id === musica.id && atual.pronto; // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
-  pos = comeca(); isoladas = []; cortando = null; saindo = null; marcando = false; fechaAjuste(); enderecos = {}; falhouMinha = ''; if (semitons) tom(-semitons); mostraTom(); velocidade(1);
+  pos = comeca(); isoladas = []; cortando = null; saindo = false; marcando = false; fechaAjuste(); enderecos = {}; falhouMinha = ''; if (semitons) tom(-semitons); mostraTom(); velocidade(1);
   niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
   for (const id in ganhos) if (!NOMES[id]) { ganhos[id].disconnect(); delete ganhos[id]; } ligadas = { metro: true, guia: true }; for (const id of trilhas()) ligadas[id] = true; fazLinhas();
   $('#formNome').hidden = true; salvouAgora = null; pintaPrazo(); pintaNome(); medidasDoTempo(); poeAgulha(pos); comecaOndas();
@@ -353,7 +353,7 @@ const MARCAS = { metro: { nome: 'Metrônomo', padrao: 80, liga: () => clique }, 
 const forcaMetro = () => forcaMarca('metro', 1.6), forcaGuia = () => forcaMarca('guia', 1.1), roteiroAgora = () => roteiro(ult.pulso.lista, ult.partes, comeca(), acaba());
 function linhasMarca() {
   for (const id in MARCAS) {
-    if (!MARCAS[id].liga() || !comCompasso() || separando) { marcas[id]?.remove(); delete marcas[id]; if (saindo === id) { saindo = null; pintaSaida(); } continue; } if (marcas[id]) continue;
+    if (!MARCAS[id].liga() || !comCompasso() || separando) { marcas[id]?.remove(); delete marcas[id]; continue; } if (marcas[id]) continue;
     const { nome, padrao } = MARCAS[id], onda = cria('div', '', 'onda'), liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), li = marcas[id] = cria('li', '', 'metro'); li.dataset.id = id; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', `Som: ${nome}`);
     const pinta = () => { liga.setAttribute('aria-pressed', ligadas[id]); li.classList.toggle('muda', !ligadas[id]); vol.style.setProperty('--pos', `${vol.value}%`); if (ctx) volumes(); contaMix(); };
     Object.assign(vol, { type: 'range', max: 100, value: niveis[id] ?? padrao, title: 'Volume' }); vol.setAttribute('aria-label', `Volume: ${nome}`); vol.oninput = () => { niveis[id] = +vol.value; pinta(); }; vol.onchange = anotaVolumes; liga.onclick = () => { ligadas[id] = !ligadas[id]; pinta(); };
@@ -386,27 +386,36 @@ async function falasProntas() { try { falas ??= await abreFalas(decodifica); if 
 
 /* A saída de cada trilha: só no L, só no R ou nos dois. É a ligação dos cabos desta pessoa: vale para todas as músicas neste aparelho e não vai nos links.
    lados: { código: de -100 (L) a 100 (R), resto: o das trilhas sem escolha própria } */
-let lados = le('lados', {}), saindo = null; // saindo: a trilha com o painel de saída aberto
+let lados = le('lados', {}), saindo = false; // saindo: a janela Saída, da linha Música, está aberta
 const lado = id => Math.max(-1, Math.min(1, (lados[id] ?? (MARCAS[id] ? 0 : lados.resto) ?? 0) / 100)) || 0, dizLado = p => !p ? 'L e R' : Math.abs(p) === 1 ? `Só ${p < 0 ? 'L' : 'R'}` : `${Math.round(Math.abs(p) * 100)}% ${p < 0 ? 'L' : 'R'}`;
-function botaoLado(id) { const b = botao('', 'lado', () => { saindo = saindo === id ? null : id; pintaSaida(); if (saindo) $('#faixas .saida').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); b.dataset.lado = id; b.append(cria('i', 'L'), cria('i', 'R')); pintaLado(b); return b; }
-function pintaLado(b) {
-  const id = b.dataset.lado, p = id === 'geral' ? 0 : lado(id), mexido = [...trilhas(), 'metro', 'guia'].some(lado); b.children[0].style.opacity = p > 0 ? Math.max(.22, 1 - p) : 1; b.children[1].style.opacity = p < 0 ? Math.max(.22, 1 + p) : 1;
-  b.classList.toggle('mexido', id === 'geral' ? mexido : !!p); b.setAttribute('aria-expanded', saindo === id); b.title = id === 'geral' ? 'Saída de som: L e R' : `Saída: ${dizLado(p)}`; b.setAttribute('aria-label', id === 'geral' ? 'Saída de som, L e R' : `Saída: ${MARCAS[id]?.nome || nomeDe(id)}, ${dizLado(p)}`);
+// O controle da trilha: um toque no L ou no R manda tudo para aquele lado, e outro toque no mesmo lado, ou no meio, volta para os dois. Arrastando, fica num ponto entre eles
+function botaoLado(id) {
+  const c = cria('div', '', 'lado'), nome = MARCAS[id]?.nome || nomeDe(id), muda = x => poeLados({ ...lados, [id]: x }), mostra = () => { c.classList.add('diz'); clearTimeout(c.some); c.some = setTimeout(() => c.classList.remove('diz'), 1100); }; let x0 = null, andou = false;
+  c.dataset.lado = id; c.tabIndex = 0; c.setAttribute('role', 'slider'); c.setAttribute('aria-label', `Saída: ${nome}`); c.setAttribute('aria-valuemin', -100); c.setAttribute('aria-valuemax', 100); c.append(cria('i', 'L'), cria('span'), cria('i', 'R'));
+  const onde = e => { const q = c.children[1].getBoundingClientRect(), v = Math.round(Math.max(-1, Math.min(1, ((e.clientX - q.left) / q.width - .5) * 2)) * 20) * 5; return Math.abs(v) < 15 ? 0 : Math.abs(v) > 90 ? Math.sign(v) * 100 : v; };
+  c.onpointerdown = e => { if (e.button) return; x0 = e.clientX; andou = false; c.setPointerCapture(e.pointerId); }; c.onpointercancel = () => { x0 = null; };
+  c.onpointermove = e => { if (x0 === null || !andou && Math.abs(e.clientX - x0) < 6) return; andou = true; muda(onde(e)); mostra(); };
+  c.onpointerup = e => { if (x0 === null) return; x0 = null; if (!andou) { const q = c.getBoundingClientRect(), f = (e.clientX - q.left) / q.width, x = f < .38 ? -100 : f > .62 ? 100 : 0; muda(x === Math.round(lado(id) * 100) ? 0 : x); } mostra(); };
+  c.onkeydown = e => { const p = Math.round(lado(id) * 100), v = { ArrowLeft: p - 10, ArrowDown: p - 10, ArrowRight: p + 10, ArrowUp: p + 10, Home: -100, End: 100 }[e.key]; if (v === undefined) return; e.preventDefault(); e.stopPropagation(); muda(Math.max(-100, Math.min(100, v))); mostra(); };
+  pintaLado(c); return c;
 }
+function pintaLado(c) {
+  const id = c.dataset.lado; if (id === 'geral') { c.classList.toggle('mexido', [...trilhas(), 'metro', 'guia'].some(lado)); c.setAttribute('aria-expanded', saindo); return; }
+  const p = lado(id); c.style.setProperty('--l', `${(p + 1) * 50}%`); c.children[0].style.opacity = p > 0 ? Math.max(.3, 1 - p) : 1; c.children[2].style.opacity = p < 0 ? Math.max(.3, 1 + p) : 1; c.classList.toggle('mexido', !!p); c.dataset.diz = dizLado(p); c.title = `Saída: ${dizLado(p)}`; c.setAttribute('aria-valuenow', Math.round(p * 100)); c.setAttribute('aria-valuetext', dizLado(p));
+}
+// Na linha Música, a janela com os jeitos prontos e o teste dos cabos. Abre por cima da lista, sem empurrar as trilhas
+function botaoSaida() { const b = botao('Saída', 'lado', () => { saindo = !saindo; pintaSaida(); }); b.dataset.lado = 'geral'; b.title = 'Saída de som, L e R'; b.setAttribute('aria-haspopup', 'dialog'); pintaLado(b); return b; }
+addEventListener('pointerdown', e => { if (saindo && !e.target.closest('.saida,[data-lado=geral]')) { saindo = false; pintaSaida(); } });
+addEventListener('keydown', e => { if (saindo && e.key === 'Escape') { saindo = false; pintaSaida(); $('#faixas [data-lado=geral]')?.focus(); } });
 function poeLados(x) { lados = x; guarda('lados', lados); for (const id in ganhos) ganhos[id].lado.quatro.forEach((g, i) => g.gain.setTargetAtTime(matriz(lado(id))[i], ctx.currentTime, .015)); for (const b of document.querySelectorAll('#faixas .lado')) pintaLado(b); }
 // Uma voz diz o lado, para a pessoa descobrir qual cabo é qual
 async function testaLado(p) { ligaSom(); ctx.resume(); await falasProntas(); if (!falas) return; const s = ctx.createBufferSource(), x = falas[p < 0 ? 'esq' : 'dir'], b = ctx.createBuffer(1, x.length, TAXA), no = fazLado(p, ctx.destination); b.copyToChannel(x, 0); s.buffer = b; s.connect(no); s.start(); s.onended = () => no.disconnect(); }
 function pintaSaida() {
-  $('#faixas .saida')?.remove(); for (const b of document.querySelectorAll('#faixas .lado')) pintaLado(b); const dono = saindo && $(`#faixas>[data-id="${saindo}"]:not(.ajuste,.quadro)`); if (!dono) return;
-  const id = saindo, li = cria('li', '', 'quadro painel saida'), topo = cria('div', '', 'linha topo'), linha = cria('div', '', 'linha'); li.dataset.id = id; topo.append(cria('strong', id === 'geral' ? 'Saída de som' : `Saída: ${MARCAS[id]?.nome || nomeDe(id)}`), botao('Fechar', 'texto', () => { saindo = null; pintaSaida(); })); li.append(topo, linha); dono.after(li);
-  if (id === 'geral') {
-    const jeitos = [['Tudo nos dois lados', {}], ['Guias no L, música no R', { metro: -100, guia: -100, resto: 100 }], ['Guias no R, música no L', { metro: 100, guia: 100, resto: -100 }]], igualA = x => [...trilhas(), 'metro', 'guia'].every(t => lado(t) === (x[t] ?? (MARCAS[t] ? 0 : x.resto) ?? 0) / 100);
-    linha.append(...jeitos.map(([nome, x]) => { const b = botao(nome, 'ficha', () => { poeLados(x); pintaSaida(); }); b.setAttribute('aria-pressed', igualA(x)); return b; })); const testa = cria('div', '', 'linha'); testa.append(botao('Testar L', 'pil', () => testaLado(-1)), botao('Testar R', 'pil', () => testaLado(1)));
-    li.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. O botão L R de cada trilha muda só ela. Vale para todas as músicas neste aparelho e também para o que você baixar.', 'nota'), cria('p', 'Use fio ou interface estéreo: muita caixa Bluetooth junta os dois lados. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade, Áudio e Visual.', 'nota')); return;
-  }
-  const corre = cria('div', '', 'linha pan'), v = cria('input'), diz = cria('output'), fichas = [['Só L', -100], ['Nos dois', 0], ['Só R', 100]].map(([nome, x]) => { const b = botao(nome, 'ficha', () => muda(x)); b.x = x; return b; });
-  const pinta = () => { const p = Math.round(lado(id) * 100); v.value = p; v.style.setProperty('--pos', `${(p + 100) / 2}%`); diz.textContent = dizLado(lado(id)); v.setAttribute('aria-valuetext', dizLado(lado(id))); for (const b of fichas) b.setAttribute('aria-pressed', b.x === p); }, muda = x => { poeLados({ ...lados, [id]: Math.abs(x) < 8 ? 0 : x }); pinta(); };
-  Object.assign(v, { type: 'range', min: -100, max: 100 }); v.setAttribute('aria-label', 'PAN: de L para R'); v.oninput = () => muda(+v.value); linha.append(...fichas); corre.append(cria('b', 'PAN'), cria('span', 'L'), v, cria('span', 'R'), diz); li.append(corre); pinta();
+  $('#faixas .saida')?.remove(); for (const b of document.querySelectorAll('#faixas .lado')) pintaLado(b); if (!saindo || !geral) return;
+  const q = cria('div', '', 'saida'), testa = cria('div', '', 'linha'), jeitos = [['Tudo nos dois lados', {}], ['Guias no L, música no R', { metro: -100, guia: -100, resto: 100 }], ['Guias no R, música no L', { metro: 100, guia: 100, resto: -100 }]], igualA = x => [...trilhas(), 'metro', 'guia'].every(t => lado(t) === (x[t] ?? (MARCAS[t] ? 0 : x.resto) ?? 0) / 100);
+  q.setAttribute('role', 'dialog'); q.setAttribute('aria-label', 'Saída de som'); q.append(...jeitos.map(([nome, x]) => { const b = botao(nome, 'jeito', () => { poeLados(x); pintaSaida(); }); b.setAttribute('aria-pressed', igualA(x)); return b; }));
+  testa.append(cria('span', 'Testar os cabos'), botao('L', 'pil', () => testaLado(-1), 'Testar o lado L'), botao('R', 'pil', () => testaLado(1), 'Testar o lado R'));
+  q.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. Vale para todas as músicas neste aparelho e para o que você baixar.', 'nota'), cria('p', 'Só com fio ou interface estéreo. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade.', 'nota')); geral.append(q);
 }
 
 /* Cortar a música: as duas pontas correm sobre o som inteiro. Nada é apagado, então dá para puxar de volta quando quiser */
@@ -428,7 +437,7 @@ function volumeGeral() {
 function linhaGeral() {
   geral = cria('li', '', 'geral'); const onda = cria('div', '', 'onda'), abre = botao('Cortar', 'isola corta', () => abreCorte(!cortando)); geral.dataset.id = 'geral'; abre.setAttribute('aria-expanded', !!cortando); if (cortando) abre.textContent = 'Pronto';
   onda.onclick = e => { if (e.target.closest('.alca')) return; const q = onda.getBoundingClientRect(), f = (e.clientX - q.left) / q.width; vaiPara(f * (mostraAte() - mostraDe()) + mostraDe()); };
-  geral.append(cria('b', 'Música'), onda); volumeGeral(); geral.append(botaoLado('geral'), abre); if (!cortando) return geral; geral.classList.add('aberta');
+  geral.append(cria('b', 'Música'), onda); volumeGeral(); geral.append(botaoSaida(), abre); if (!cortando) return geral; geral.classList.add('aberta');
   const quadro = cria('div', '', 'pontas'); [['Começo', 0], ['Fim', 1]].forEach(([nome, k]) => {
     const alca = cria('div', '', 'alca'); alca.tabIndex = 0; alca.dataset.k = k; alca.setAttribute('role', 'slider'); alca.setAttribute('aria-label', nome); alca.setAttribute('aria-valuemin', 0); alca.setAttribute('aria-valuemax', Math.round(ult.dura));
     alca.onpointerdown = e => { e.preventDefault(); alca.setPointerCapture(e.pointerId); alca.onpointermove = m => { const q = onda.getBoundingClientRect(); ponta(k, (m.clientX - q.left) / q.width * ult.dura, false); }; alca.onpointerup = alca.onpointercancel = () => { alca.onpointermove = alca.onpointerup = alca.onpointercancel = null; poeCorte(k); }; };
@@ -481,7 +490,7 @@ async function trazMinha(arquivo) {
 }
 const poeArquivo = id => { const u = URL.createObjectURL(new Blob([arqs[id]], { type: 'audio/wav' })); urls.push(u); botoes[id].baixa.href = enderecos[id] = u; };
 async function tiraMinha(id) {
-  const musica = ult.id, ia = tocando; if (ia) pausa(); const { [id]: _, ...minhas } = ult.minhas; mexe(musica, { minhas: Object.keys(minhas).length ? minhas : undefined }); isoladas = isoladas.filter(x => x !== id); if (saindo === id) saindo = null; if (destaque?.id === id) destaca(null); if (ajustando?.id === id) fechaAjuste();
+  const musica = ult.id, ia = tocando; if (ia) pausa(); const { [id]: _, ...minhas } = ult.minhas; mexe(musica, { minhas: Object.keys(minhas).length ? minhas : undefined }); isoladas = isoladas.filter(x => x !== id); if (destaque?.id === id) destaca(null); if (ajustando?.id === id) fechaAjuste();
   ganhos[id]?.disconnect(); if (id in lados) { delete lados[id]; guarda('lados', lados); } for (const x of [ganhos, forcas, arqs, niveis, ligadas]) delete x[id]; anotaVolumes(); refazLinhas(); pintaLista(); if (ia) toca(); try { await (await pastaDe(musica)).removeEntry(`${id}.wav`); } catch (e) { console.warn(e); }
 }
 
