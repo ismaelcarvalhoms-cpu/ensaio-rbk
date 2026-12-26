@@ -11,7 +11,7 @@ export const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA; // n
 const mega = b => (b / 1e6).toFixed(1).replace('.', ',');
 
 // O que vai junto com a música. Fica de fora o que só vale neste aparelho
-export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, jeito, outra, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
+export const paraFora = m => { const { id, quando, pronta, salva, volumes, extras, destaque, nuvem, veio, ate, ficou, demo, jeito, outra, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
 // A trilha autoral sai já no lugar dela, do começo ao fim da música
 const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
 /* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */

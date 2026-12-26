@@ -1,6 +1,6 @@
 // Abre o app sem internet. Com internet, tudo vem sempre do site, na versão publicada; a cópia daqui só serve quando a internet não responde.
 // Sem internet, a página inteira sai da cópia, para nunca misturar arquivos de duas versões. A cópia guarda os cabeçalhos de cada página (COOP e COEP).
-const COPIA = 'ensaio-app-1', NUNCA = /^\/api\/|\/pecas\/ort|\/adm\./, ESPERA = 6000; // o motor da separação é grande e só serve para músicas novas
+const COPIA = 'ensaio-app-1', NUNCA = /^\/api\/|\/pecas\/ort|\/adm\./, ESPERA = 3000; // o motor da separação é grande e só serve para músicas novas
 const semRede = new Set(); // as páginas abertas da cópia
 const chaveDe = u => u.pathname === '/index.html' ? '/' : u.pathname + (/^\/marca\//.test(u.pathname) ? u.search : '');
 self.addEventListener('install', () => self.skipWaiting());

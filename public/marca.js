@@ -31,4 +31,9 @@ async function desenha({ arqs }) {
   const n = (arqs.voz.size - 44) / 4 | 0, C = TAXA / 100, mede = async ids => { const f = new Float32Array(Math.ceil(n / C)); let i = 0; for await (const y of pedacos(arqs, ids, 0, n)) for (const v of y) { const k = i++ / C | 0, a = Math.abs(v); if (a > f[k]) f[k] = a; } return f; };
   return { bateria: await mede(['bateria']), voz: await mede(['voz']), tudo: await mede(Object.keys(arqs)) };
 }
-if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
+// A música toda em um MP3 leve, de um canal, para o "Melhorar com IA". O servidor aceita até 4,4 MB
+async function emMp3({ arqs }) {
+  const { createEncoder } = await import('./pecas/mp3.mjs'), n = (arqs.voz.size - 44) / 4 | 0, s = n / TAXA, mp3 = await createEncoder('audio/mpeg', await WebAssembly.compile(await (await fetch('./pecas/mp3.wasm')).arrayBuffer())), l = [];
+  mp3.configure({ channels: 1, sampleRate: TAXA, outputSampleRate: 22050, bitrate: s < 520 ? 64 : s < 700 ? 48 : 24 }); for await (const y of pedacos(arqs, Object.keys(arqs), 0, n)) { for (let i = 0; i < y.length; i++) y[i] = Math.max(-.99, Math.min(.99, y[i])); l.push(mp3.encode([y]).slice()); } l.push(mp3.finalize().slice()); return new Blob(l, { type: 'audio/mpeg' });
+}
+if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.mp3 ? { mp3: await emMp3(data) } : data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };

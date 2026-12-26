@@ -54,20 +54,49 @@ export async function desembrulha({ musica, fonte, ids, parou, comeca, pedaco })
     if (!parou() && (!total || k * PEDACO < total)) throw new Error('download incompleto'); return total;
   } finally { w.terminate(); }
 }
-/* Abre as faixas que faltam, do cofre ou de fora. doDrive(nome): devolve { corrente, tamanho }, ou nada; guarda: deixa também o pacote que veio de fora.
+/* A descida de um pacote do Drive. Grava no aparelho à medida que chega, sem depender de a música estar aberta. Se o app fechar no meio, a próxima
+   continua do ponto em que parou: a marca diz de qual arquivo do Drive é o pedaço que ficou. Uma descida por pacote; quem pedir de novo entra na mesma */
+const descidas = new Map(), LOTE = 512 * 1024, MARCAS = 'ensaio-descidas', marcas = () => { try { return JSON.parse(localStorage.getItem(MARCAS)) || {}; } catch { return {}; } };
+const marca1 = (k, arq) => { const { [k]: _, ...l } = marcas(); try { localStorage.setItem(MARCAS, JSON.stringify(arq ? { ...l, [k]: arq } : l)); } catch {} };
+export const metades = () => [...new Set(Object.keys(marcas()).map(k => k.split('/')[0]))]; // as músicas que ficaram com um pedaço
+export const esqueceMetades = id => { for (const k in marcas()) if (k.startsWith(`${id}/`)) marca1(k, null); };
+// Para as descidas, de uma música ou de todas menos uma. O que já desceu fica
+export const paraDescidas = (qual, menos) => Promise.all([...descidas.values()].filter(d => menos ? d.id !== qual : d.id === qual).map(d => { d.corta.abort(); return d.pronto.catch(() => {}); }));
+function desce(m, nome, doDrive, anda) {
+  const k = `${m.id}/${nome}`; let d = descidas.get(k); if (d) { if (anda) d.andam.add(anda); return d; }
+  d = { id: m.id, tem: 0, tamanho: 0, fim: false, corta: new AbortController(), esperam: new Set(), andam: new Set(anda ? [anda] : []) }; descidas.set(k, d); let comecou, naoComecou; d.comecou = new Promise((a, b) => { comecou = a; naoComecou = b; }); d.comecou.catch(() => {});
+  const avisa = () => { for (const f of d.esperam) f(); d.esperam.clear(); for (const f of d.andam) f(d.tem / d.tamanho); };
+  d.pronto = (async () => {
+    const w = new Worker('pacote.js', { type: 'module' }), grava = (descida, em) => new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage({ musica: m.id, nome: `${nome}.zip`, descida, em }, [descida.buffer]); });
+    try {
+      const pasta = await pastaDe(m.id, true), f = await doDrive(nome, d.corta.signal, { arq: marcas()[k], tem: await tamanho(pasta, `${nome}.zip`) }); if (!f) throw Object.assign(new Error('O som não está no Drive'), { codigo: 'semsom' });
+      d.corta.signal.throwIfAborted(); d.tamanho = f.tamanho; d.tem = f.de; marca1(k, f.arq); comecou(); avisa(); const l = f.corrente.getReader(); let lote = [], n = 0;
+      for (;;) {
+        const { done, value } = await l.read(); if (value) { lote.push(value); n += value.length; }
+        if (n >= LOTE || (done && n)) { const x = new Uint8Array(n); let em = 0; for (const p of lote) { x.set(p, em); em += p.length; } await grava(x, d.tem); d.tem += n; lote = []; n = 0; avisa(); } if (done) break;
+      }
+      if (d.tem !== d.tamanho) throw new Error('download incompleto'); marca1(k, null); if (!await pacote(m, nome)) { await tiraPacote(m.id, nome); throw new Error('download estragado'); }
+    } catch (e) { d.erro = e; naoComecou(e); throw e; } finally { w.terminate(); d.fim = true; descidas.delete(k); avisa(); }
+  })(); d.pronto.catch(() => {}); return d;
+}
+// Lê o pacote do aparelho enquanto ele ainda desce
+function leDescida(m, nome, d) {
+  let em = 0; return new ReadableStream({ async pull(c) {
+    while (em >= d.tem && !d.fim) await new Promise(ok => d.esperam.add(ok)); if (em >= d.tem) return d.erro ? c.error(d.erro) : c.close();
+    for (let vez = 0; ; vez++) try { const b = new Uint8Array(await (await (await (await pastaDe(m.id)).getFileHandle(`${nome}.zip`)).getFile()).slice(em, Math.min(d.tem, em + LOTE)).arrayBuffer()); if (!b.length) throw new Error('A leitura falhou'); em += b.length; return c.enqueue(b); } catch (e) { if (vez > 8) return c.error(e); await new Promise(ok => setTimeout(ok, 25 * (vez + 1))); } // o arquivo mudou no meio da leitura
+  } }, { highWaterMark: 0 });
+}
+/* Abre as faixas que faltam, do cofre ou de fora. doDrive(nome, sinal, antes): devolve { corrente, tamanho, de, arq }, ou nada; guarda: o pacote que vem de fora também fica no aparelho.
    As trilhas autorais vão na frente: quando o primeiro pedaço das outras chega, já dá para tocar tudo junto */
-export async function abreFaixas(m, { parou = () => false, doDrive, guarda = false, pedaco } = {}) {
+export async function abreFaixas(m, { parou = () => false, sinal, doDrive, guarda = false, pedaco } = {}) {
   const pasta = await pastaDe(m.id, true), [som, ...minhas] = pacotesDe(m); for (const p of [...minhas, som]) {
     const [nome, ids, amostras] = p; if (parou()) return false; if (await inteiro(pasta, p)) { if (p === som) await pedaco?.(amostras, 1); continue; }
-    const f = await pacote(m, nome), fora = f ? null : await doDrive?.(nome); if (!f && !fora) throw Object.assign(new Error('O som não está neste aparelho'), { codigo: 'semsom' });
-    let corrente = f ? f.stream() : fora.corrente, copia; if (fora && guarda) { let outra; [corrente, outra] = corrente.tee(); copia = new Response(outra).blob().catch(() => null); }
-    const veio = await desembrulha({ musica: m.id, fonte: { corrente, tamanho: f?.size || fora.tamanho }, ids, parou, pedaco: p === som ? pedaco : undefined, comeca: n => { if (n !== amostras) throw new Error('download estragado'); } });
-    if (parou()) return false; const b = await copia; if (b && b.size === fora.tamanho && veio) await guardaPacote(m.id, b, `${nome}.zip`);
+    const f = await pacote(m, nome); let corrente = f?.stream(), total = f?.size;
+    if (!f && doDrive && guarda) { const d = desce(m, nome, doDrive); await d.comecou; corrente = leDescida(m, nome, d); total = d.tamanho; } else if (!f) { const fora = await doDrive?.(nome, sinal); corrente = fora?.corrente; total = fora?.tamanho; }
+    if (!corrente) throw Object.assign(new Error('O som não está neste aparelho'), { codigo: 'semsom' });
+    await desembrulha({ musica: m.id, fonte: { corrente, tamanho: total }, ids, parou, pedaco: p === som ? pedaco : undefined, comeca: n => { if (n !== amostras) throw new Error('download estragado'); } }); if (parou()) return false;
   }
   return true;
 }
 // Só guarda os pacotes que faltam, sem abrir: a música fica pronta para tocar sem internet
-export async function traz(m, doDrive, anda) {
-  for (const [nome] of pacotesDe(m)) { if (await pacote(m, nome)) continue; const f = await doDrive(nome); if (!f) throw Object.assign(new Error('O som não está no Drive'), { codigo: 'semsom' });
-    let veio = 0; const b = await new Response(f.corrente.pipeThrough(new TransformStream({ transform(x, c) { veio += x.length; anda?.(veio / f.tamanho); c.enqueue(x); } }))).blob(); if (b.size !== f.tamanho) throw new Error('download incompleto'); if (!await guardaPacote(m.id, b, `${nome}.zip`)) throw new Error('quota'); }
-}
+export async function traz(m, doDrive, anda) { for (const [nome] of pacotesDe(m)) if (!await pacote(m, nome)) await desce(m, nome, doDrive, anda).pronto; }

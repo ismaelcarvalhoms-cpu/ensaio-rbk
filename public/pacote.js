@@ -48,6 +48,12 @@ async function guardaPacote({ musica, guarda, nome }) {
   try { s.truncate(0); const b = new Uint8Array(await guarda.arrayBuffer()); certo = s.write(b, { at: 0 }) === b.length; s.flush(); } finally { s.close(); if (!certo) await pasta.removeEntry(nome); } if (!certo) throw new Error('quota');
 }
 
+// Um pedaço de pacote que está chegando do Drive: fica logo no aparelho, para a descida continuar daqui se o app fechar
+async function recebe({ musica, nome, descida, em }) {
+  const s = await (await (await pastaDe(musica, true)).getFileHandle(nome, { create: true })).createSyncAccessHandle();
+  try { if (!em) s.truncate(0); if (s.write(descida, { at: em }) !== descida.length) throw new Error('quota'); s.flush(); } finally { s.close(); }
+}
+
 // Grava um pedaço de cada faixa a partir da amostra "em". O primeiro pedaço cria o arquivo
 async function grava({ musica, faixas, desvio, total, em = 0, n: quantas = total }) {
   const pasta = await pastaDe(musica, true), q = v => Math.round(Math.max(-1, Math.min(1, v || 0)) * 32767);
@@ -61,4 +67,4 @@ async function grava({ musica, faixas, desvio, total, em = 0, n: quantas = total
   }
 }
 
-onmessage = async ({ data: d }) => { try { if (d.faixas) { await grava(d); postMessage({ gravou: 1 }); } else if ('k' in d) await pedaco(d); else if (d.guarda) { await guardaPacote(d); postMessage({ gravou: 1 }); } else postMessage({ arquivo: await monta(d) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
+onmessage = async ({ data: d }) => { try { if (d.faixas) { await grava(d); postMessage({ gravou: 1 }); } else if (d.descida) { await recebe(d); postMessage({ gravou: 1 }); } else if ('k' in d) await pedaco(d); else if (d.guarda) { await guardaPacote(d); postMessage({ gravou: 1 }); } else postMessage({ arquivo: await monta(d) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
