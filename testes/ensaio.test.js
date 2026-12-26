@@ -116,9 +116,22 @@ test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => 
 test('a grade do metrônomo completa o silêncio e aceita um compasso quebrado', async () => {
   const { pulsa, FPS } = await import('../public/compasso.js'), n = 40 * FPS, b = new Float32Array(n).fill(-9), u = new Float32Array(n).fill(-9), horas = []; let t = 1, k = 0;
   for (let c = 0; c < 18; c++) for (let q = 0; q < (c === 7 ? 2 : 4); q++, t += .5) { horas.push([t, +!q]); const i = Math.round(t * FPS); if (c === 12) continue; b[i] = 5; b[i - 1] = b[i + 1] = 0; u[i] = q ? -5 : 4; k++; } // o compasso 7 tem 2 tempos; o 12 está em silêncio
-  const p = pulsa({ b, u }); assert.equal(p.bpm, 120); assert.equal(p.tempos, 4); assert.equal(p.lista.length, horas.length);
-  horas.forEach(([h, um], i) => { assert.ok(Math.abs(p.lista[i][0] - h) < .02, `${p.lista[i]} em vez de ${h}`); assert.equal(p.lista[i][1], um, `tempo 1 em ${h}`); });
+  const p = pulsa({ b, u }); assert.equal(p.bpm, 120); assert.equal(p.tempos, 4); const a = p.lista.findIndex(x => Math.abs(x[0] - 1) < .02), passos = p.lista.slice(1).map((x, i) => x[0] - p.lista[i][0]); assert.ok(passos.every(d => Math.abs(d - .5) < .03)); assert.ok(p.lista[0][0] < .5 && p.lista.at(-1)[0] > 39.4); // vai de ponta a ponta no mesmo passo
+  horas.forEach(([h, um], i) => { assert.ok(Math.abs(p.lista[a + i][0] - h) < .02, `${p.lista[a + i]} em vez de ${h}`); assert.equal(p.lista[a + i][1], um, `tempo 1 em ${h}`); });
   assert.equal(p.duvida.length, 1); assert.ok(p.duvida[0][0] < 24 && p.duvida[0][1] > 25); assert.equal(pulsa({ b: new Float32Array(500).fill(-9), u: new Float32Array(500).fill(-9) }), null);
+});
+
+test('o metrônomo mantém a mesma pulsação do começo ao fim', async () => {
+  const { pulsa, firma, FPS } = await import('../public/compasso.js'), n = 60 * FPS, som = fala => { const b = new Float32Array(n).fill(-9), u = new Float32Array(n).fill(-9); for (let k = 0; k < 118; k++) { const t = .5 + k * .5, i = Math.round(t * FPS); if (!fala(t, k)) continue; b[i] = 5; u[i] = k % 4 ? -5 : 4; } return { b, u }; };
+  const firme = l => l.slice(1).every((x, i) => Math.abs(x[0] - l[i][0] - .5) < .03), certo = l => l.filter(x => x[1]).every(x => Math.abs((x[0] - .5) / 2 - Math.round((x[0] - .5) / 2)) < .02);
+  for (const fala of [() => true, (t, k) => t < 20 || t > 40 || k % 2 === 0, (t, k) => t < 30 || k % 2 === 0, t => t < 15 || t > 35]) { const p = pulsa(som(fala)); assert.ok(firme(p.lista) && certo(p.lista)); assert.equal(p.tempos, 4); assert.ok(p.lista.at(-1)[0] > 59); } // meio, final pela metade, e silêncio no meio
+  const velha = Array.from({ length: 118 }, (_, k) => k).filter(k => k < 40 || k > 80 || k % 2 === 0).map((k, i) => [.5 + k * .5, k < 40 || k > 80 ? +(k % 4 === 0) : +(k % 8 === 0)]), p = firma({ lista: velha, bpm: 120, tempos: 4, v: 2 }, 60); assert.ok(firme(p.lista)); assert.equal(p.tempos, 4); assert.equal(p.v, 2);
+  assert.equal(firma({ lista: velha }, 60, 61).bpm, 60); assert.equal(firma({ lista: velha }, 60, 90).bpm, 120); // o BPM do repertório só escolhe entre a pulsação, o dobro e a metade
+});
+
+test('entre dois aparelhos, vale o metrônomo da inteligência mais nova, menos o que a pessoa corrigiu', async () => {
+  const { junta } = await import('../public/junta.js'), novo = { bpm: 90, v: 3 }, velho = { bpm: 45, v: 2 }, revisto = { ...velho, mao: true }, mexido = { ...revisto, auto: [] }, fica = (a, b) => junta({ pulso: { bpm: 1 } }, { pulso: a }, { pulso: b }, false).fica.pulso;
+  assert.equal(fica(novo, velho), novo); assert.equal(fica(velho, novo), novo); assert.equal(fica(novo, revisto), novo); assert.equal(fica(novo, mexido), mexido); assert.equal(fica(mexido, novo), mexido);
 });
 
 test('o ouvido do metrônomo dá o mesmo resultado em pedaços e por inteiro', async () => {

@@ -1,5 +1,6 @@
 // A mesma música mexida em dois aparelhos. Junta as duas versões a partir da última que os dois conheciam:
 // o que só um mudou, vale; o que os dois mudaram, vale o mais novo, e o outro não se perde: fica em "outra", para a pessoa trocar.
+import { daPessoa } from './revisa.js';
 const FICA = new Set(['id', 'pronta', 'salva', 'nuvem', 'veio', 'ate', 'ficou', 'demo']); // só valem neste aparelho
 const SOZINHO = new Set(['acordes', 'tom', 'semPulso', 'semVoz', 'semPartes', 'levou', 'modo', 'quando', 'nomeou', 'arquivo', 'dura', 'outra']); // o app acha sozinho: a pessoa não perde nada se vier do outro
 const arruma = x => Array.isArray(x) ? x.map(v => v === undefined ? null : arruma(v)) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => [k, arruma(x[k])])) : x;
@@ -25,7 +26,7 @@ export function junta(base, meu, deles, meuVale) {
     if (igual(m, d)) v = d; else if (k === 'minhas') v = juntaMapa(b.minhas, m, d, meuVale); else if (k === 'mixes') v = juntaLista(b.mixes, m, d, meuVale, 'nome');
     else if (base && igual(m, b[k])) v = d; else if (base && igual(d, b[k])) v = m;
     else if (SOZINHO.has(k)) v = d === undefined ? m : d;
-    else if (k === 'pulso' && !(m?.mao && d?.mao)) v = m?.mao ? m : d?.mao ? d : d || m; // só um corrigiu o metrônomo à mão: é esse
+    else if (k === 'pulso' && !(daPessoa(m) && daPessoa(d))) v = daPessoa(m) ? m : daPessoa(d) ? d : m && (m.v || 0) > (d?.v || 0) ? m : d || m; // só um corrigiu o metrônomo à mão: é esse. Nenhum corrigiu: o da inteligência mais nova
     else if ((k === 'partes' || k === 'minhasPartes') && !meu.minhasPartes !== !deles.minhasPartes) v = meu.minhasPartes ? m : d; // só um arrumou as partes à mão
     else if (!base && (semNada(m) || semNada(d))) v = semNada(m) ? d : m; else { v = meuVale ? m : d; perdeu[k] = (meuVale ? d : m) ?? null; }
     if (v !== undefined && !(['minhas', 'mixes'].includes(k) && semNada(v))) fica[k] = v;
