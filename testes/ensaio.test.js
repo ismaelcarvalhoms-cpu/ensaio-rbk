@@ -99,15 +99,27 @@ test('a trilha autoral entra no lugar certo da música', async () => {
 
 test('a voz guia conta a entrada e avisa a parte um compasso antes', async () => {
   const { roteiro, noCompasso } = await import('../public/guia.js'), lista = Array.from({ length: 33 }, (_, i) => [i * .5, +(i % 4 === 0)]), r = roteiro(lista, [[8, 'refrao'], [0, 'intro']]);
-  assert.deepEqual(r.falas, [[-2, 'um'], [-1.5, 'dois'], [-1, 'tres'], [-.5, 'quatro'], [6, 'refrao'], [7, 'tres'], [7.5, 'quatro']]); assert.ok(r.antes >= 2 && r.antes < 2.1); assert.equal(noCompasso(lista, 8.7), 8);
-  const c = roteiro(lista, [[3, 'verso'], [12, 'final']], 7.9, 14); assert.equal(c.falas[0][0], 6); assert.deepEqual(c.falas.slice(4), [[10, 'final'], [11, 'tres'], [11.5, 'quatro']]);
+  assert.deepEqual(r.falas, [[-2, 'um'], [-1.5, 'dois'], [-1, 'tres'], [-.5, 'quatro'], [6.5, 'refrao'], [7, 'tres'], [7.5, 'quatro']]); assert.equal(r.antes, 2.35); assert.equal(noCompasso(lista, 8.7), 8);
+  const c = roteiro(lista, [[3, 'verso'], [12, 'final']], 7.9, 14); assert.equal(c.falas[0][0], 6); assert.deepEqual(c.falas.slice(4), [[10.5, 'final'], [11, 'tres'], [11.5, 'quatro']]);
   const valsa = roteiro(Array.from({ length: 20 }, (_, i) => [4 + i, +(i % 3 === 1)]), []); assert.deepEqual(valsa.falas, [[2, 'um'], [3, 'dois'], [4, 'tres']]); assert.equal(valsa.antes, 0);
   assert.deepEqual(roteiro([]), { antes: 0, falas: [] });
 });
 
+test('a voz guia conta para trás a partir da parte, e a pessoa põe a parte onde quiser', async () => {
+  const { roteiro, noTempo, poeParte, PARTES } = await import('../public/guia.js'), { FALAS, FORTE } = await import('../public/falas.js'), lista = Array.from({ length: 65 }, (_, i) => [i * .5, +(i % 4 === 0)]), depois = (l, p) => roteiro(l, p).falas.slice(4);
+  for (const k in FALAS) assert.ok(FORTE[k] >= 0 && FORTE[k] < .35, k); for (const k in PARTES) assert.ok(FALAS[k], k);
+  assert.deepEqual(depois(lista, [[9, 'refrao']]), [[7.5, 'refrao'], [8, 'tres'], [8.5, 'quatro']]); // no meio do compasso, o aviso vai junto
+  assert.deepEqual(depois(lista, [[8, 'intro']]), [[6, 'intro'], [7, 'tres'], [7.5, 'quatro']]); // nome comprido sai um tempo antes
+  assert.deepEqual(depois(lista.map(([t, u]) => [t * .6, u]), [[9.6, 'solo']]), [[7.8, 'solo'], [8.4, 'tres'], [9, 'quatro']]); // música rápida: de dois em dois tempos
+  assert.deepEqual(depois(lista, [[8, 'verso'], [9, 'solo']]), [[6.5, 'verso'], [7, 'tres'], [7.5, 'quatro'], [8, 'solo'], [8.5, 'quatro']]); // parte curta: nunca uma fala em cima da outra
+  assert.equal(noTempo(lista, 8.3), 8); assert.equal(noTempo(lista, 9.1), 9); assert.equal(noTempo(lista, 9.7), 10);
+  const p = [[0, 'intro'], [8, 'verso'], [20, 'refrao']]; assert.deepEqual(poeParte(p, 10, 'verso', lista), [[[0, 'intro'], [10, 'verso'], [20, 'refrao']], 1]); // o mesmo nome ali perto vem junto
+  assert.deepEqual(poeParte(p, 8, 'ponte', lista), [[[0, 'intro'], [8, 'ponte'], [20, 'refrao']], 1]); assert.deepEqual(poeParte(p, 28, 'verso', lista)[0].length, 4);
+});
+
 test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => {
   const { mistura } = await import('../public/mix.js'), total = TX * 3, ids = ['voz', 'baixo'], sai = [[], []], ouve = async (id, de, n) => { const x = new Float32Array(2 * n); for (let i = 0; i < n; i++) { const t = (de + i) / TX; if (t >= 0 && t < 3) x[2 * i + (id === 'voz')] = .4 * Math.sin(2 * Math.PI * (id === 'voz' ? 440 : 110) * t); } return x; };
-  const fala = new Float32Array(4410).fill(.5); await mistura({ total, faixas: { voz: 1, baixo: 1 }, so: ['voz', 'baixo'], limpeza: false, semitons: 0, vel: 1, cliques: [[1, 1]], lados: { voz: 1, baixo: 1, metro: -1, guia: -1 }, guia: { sons: { um: fala }, falas: [[-1, 'um']], ganho: 1, antes: 1.05 } }, ouve, ids, s => s.forEach((c, i) => sai[i].push(c)));
+  const fala = new Float32Array(4410).fill(.5); await mistura({ total, faixas: { voz: 1, baixo: 1 }, so: ['voz', 'baixo'], limpeza: false, semitons: 0, vel: 1, cliques: [[1, 1]], lados: { voz: 1, baixo: 1, metro: -1, guia: -1 }, guia: { sons: { um: fala }, forte: { um: .04 }, falas: [[-1, 'um']], ganho: 1, antes: 1.05 } }, ouve, ids, s => s.forEach((c, i) => sai[i].push(c)));
   const [L, R] = sai.map(l => l.flatMap(c => [...c])), vao = Math.round(1.05 * TX), maior = l => l.reduce((m, v) => Math.max(m, Math.abs(v)), 0); assert.equal(L.length, total + vao);
   assert.equal(L.findIndex(v => v), Math.round(-1.04 * TX) + vao); assert.equal(maior(R.slice(0, vao)), 0); // a contagem, só no L
   assert.ok(maior(L.slice(vao + TX, vao + TX + 2205)) > .4); assert.equal(maior(L.slice(vao + TX + 2205)), 0); assert.ok(maior(R.slice(vao)) > .3); // o clique no L, a música toda no R
@@ -161,8 +173,8 @@ test('as partes seguem as notas de cada compasso, e compassos iguais ganham o me
 });
 
 test('a voz guia vai junto quando o metrônomo é corrigido, também com um compasso de outro tamanho', async () => {
-  const { roteiro, noCompasso } = await import('../public/guia.js'), partes = [[8, 'refrao']];
+  const { roteiro, noCompasso } = await import('../public/guia.js');
   const lista = [0, 4, 8, 13, 17, 21].flatMap((a, c, l) => Array.from({ length: (l[c + 1] ?? 25) - a }, (_, k) => [(a + k) * .52, +(k === 0)])); // o terceiro compasso tem 5 tempos
-  const alvo = noCompasso(lista, 8), { falas } = roteiro(lista, partes), batidas = new Set(lista.map(b => b[0])); assert.equal(alvo, 17 * .52);
-  assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[13 * .52, 'refrao'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
+  const alvo = noCompasso(lista, 8), { falas } = roteiro(lista, [[alvo, 'refrao']]), batidas = new Set(lista.map(b => b[0])); assert.equal(alvo, 17 * .52);
+  assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[14 * .52, 'refrao'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
 });

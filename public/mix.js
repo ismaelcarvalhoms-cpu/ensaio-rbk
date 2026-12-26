@@ -5,7 +5,6 @@ import { leNoTempo, cabecalhoWav } from './faixa.js';
 import { modula } from './tom.js';
 import { limpa, reforco, sobeJunto } from './limpa.js';
 import { matriz } from './lado.js';
-import { ADIANTA } from './guia.js';
 const TAXA = 44100, B = TAXA * 4;
 
 /* Devolve uma função que recebe [esq, dir] e dá o som no tom e na velocidade pedidos, já sem o atraso da peça */
@@ -35,7 +34,7 @@ export async function mistura({ total, faixas, so, cru, limpeza, semitons, vel, 
   const grupos = mexe ? [[tocam.filter(x => x !== 'bateria'), semitons], [tocam.filter(x => x === 'bateria'), 0]].filter(g => g[0].length) : [[tocam, 0]], filas = []; for (const [quais, st] of grupos) filas.push({ quais, muda: mexe ? await muda(st, vel) : x => x, resto: [new Float32Array(0), new Float32Array(0)] });
   // O metrônomo e a voz guia entram por cima, no lugar certo do arquivo. de: a amostra em que o pedaço s começa
   const clicar = [1100, 1650].map((f, um) => Float32Array.from({ length: 2205 }, (_, j) => Math.sin(2 * Math.PI * f * j / TAXA) * Math.exp(-j / 350) * Math.min(1, j / 20) * (um ? .75 : .5)));
-  const marcas = [...cliques.map(([h, um]) => [Math.round(h / vel * TAXA) + vao, clicar[+!!um], clica, 'metro']), ...(guia?.falas || []).map(([h, k]) => [Math.round((h / vel - ADIANTA) * TAXA) + vao, guia.sons[k], guia.ganho, 'guia'])];
+  const marcas = [...cliques.map(([h, um]) => [Math.round(h / vel * TAXA) + vao, clicar[+!!um], clica, 'metro']), ...(guia?.falas || []).map(([h, k]) => [Math.round((h / vel - (guia.forte?.[k] || 0)) * TAXA) + vao, guia.sons[k], guia.ganho, 'guia'])];
   const marca = (s, de) => { const n = s[0].length; for (const [h, x, g, id] of marcas) { const a = Math.max(0, de - h), z = Math.min(x.length, de + n - h); if (z > a) { const y = x.subarray(a, z); const so = [new Float32Array(z - a), new Float32Array(z - a)]; soma1(so, [y, y], g, id); so.forEach((q, c) => q.forEach((v, k) => { s[c][h + a + k - de] += v; })); } } };
   const solta = s => { for (const c of s) for (let k = 0; k < c.length; k++) c[k] = Math.max(-.99, Math.min(.99, c[k])); poe(s); };
   for (let i = 0; i < vao; i += B) { const n = Math.min(B, vao - i), s = [new Float32Array(n), new Float32Array(n)]; marca(s, i); solta(s); }
