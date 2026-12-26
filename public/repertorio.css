@@ -1,0 +1,21 @@
+/* Repertórios: a lista à esquerda e a música em estudo à direita no computador; uma tela por vez no celular */
+#casa{display:block;border-radius:var(--canto)}
+.rep #escolhe h2{margin-top:26px}.rep .voltaRep,.rep #voltar{min-height:44px;font-weight:600;color:var(--suave)}
+.rep .lista .bloco{border:0;padding:16px 0 0;font-size:14px;font-weight:650;color:var(--suave)}.rep .lista [aria-current]{color:var(--forte)}
+.rep #estuda{padding-bottom:30px}.rep #titulo{font-size:26px;letter-spacing:-.03em;overflow-wrap:anywhere;outline:0}.rep #ficha{margin:4px 0 14px}
+#quadro{position:relative;width:100%;aspect-ratio:16/9;min-height:200px;border-radius:0;background:#000}#quadro:empty{display:none}#quadro iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.linhaC{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.linhaC b{flex:0 0 112px;font-size:15px;font-weight:640}.linhaC output{min-width:58px;text-align:center;font-weight:650;font-variant-numeric:tabular-nums}.linhaC #hora{margin-left:auto;min-width:96px;text-align:right}.linhaC .nota{flex:1 0 100%;margin:0}.linhaC .nota:empty{display:none}
+.pil.forte{background:var(--acao);color:var(--sobre);min-width:104px}.pil.ligada{background:var(--brilho);color:var(--forte)}
+.r-video .nota a{color:inherit}#trilhas{margin-top:18px;padding:14px 16px;border-radius:var(--canto);background:var(--painel)}#trilhas .bt{margin-top:10px;min-height:48px;font-size:16px}#trilhas .nota{margin-top:4px}
+.rep .r-lado{margin-top:22px}#folha{margin-top:14px;font-size:17px;line-height:1.5;overflow-wrap:anywhere}#folha .r-parte{margin:18px 0 4px;font-weight:700;color:var(--suave);font-size:14px}#folha .r-ac{color:var(--forte);font-weight:680}#folha .r-soAc,#folha .r-tab{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:15px}#folha .r-vazio{height:12px}
+#folha .r-par{display:flex;flex-wrap:wrap;align-items:flex-end;line-height:1.25;margin:2px 0 6px}#folha .r-par span{white-space:pre}#folha .r-par i{display:block;font-style:normal;min-height:1.25em;padding-right:.35em;font-size:.94em}#folha .r-par>span{display:inline-flex}#folha .r-par>span>span{display:block}
+.trazer{display:grid;gap:10px;margin-top:16px}.folha .trazer .bt{display:flex;margin:0}.folha .trazer label.bt{color:var(--sobre);font-size:17px}.trazer .doPortal{min-height:44px;color:var(--suave);font-weight:600;font-size:15px}
+.folha textarea{display:block;width:100%;min-height:170px;margin-top:4px;padding:12px 14px;border:1px solid var(--risco);border-radius:12px;background:var(--painel);color:var(--tinta);font:inherit;font-size:16px;resize:vertical}
+.confere{list-style:none;padding:0;margin-top:8px}.confere li{padding:12px 0;border-top:1px solid var(--risco)}.confere input,.folha .cabRep input{display:block;width:100%;min-height:46px;margin-top:6px;padding:0 12px;border:1px solid var(--risco);border-radius:10px;background:var(--painel);color:var(--tinta);font-size:16px}.confere .tira{min-height:40px;margin-top:4px;color:var(--suave);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}.confere .falta{color:var(--erro)}
+.confere .doisC{display:grid;grid-template-columns:1fr 84px;gap:8px}
+@media(max-width:959px){.rep main:has(#estuda:not([hidden])) #escolhe{display:none}.rep #quadro{position:sticky;top:0;z-index:2;margin:0 calc(var(--g)*-1);width:calc(100% + var(--g)*2)}}
+@media(min-width:960px){
+.rep #estuda{grid-area:1/2/4/3;overflow-y:auto;padding:26px 34px 40px}.rep #voltar{display:none}
+.rep .r-palco{display:grid;grid-template-columns:minmax(380px,1.05fr) minmax(300px,1fr);gap:34px;align-items:start}.rep .r-video{position:sticky;top:0}.rep .r-lado{margin-top:0}
+.rep #escolhe .voltaRep{color:var(--ladoSuave)}.rep .lista .bloco{color:var(--ladoSuave)}
+}

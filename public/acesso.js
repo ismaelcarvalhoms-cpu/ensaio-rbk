@@ -10,6 +10,7 @@ const DIZ = {
   muitas: 'Foram muitas tentativas. Espere 15 minutos e tente de novo.', curta: 'A senha precisa ter pelo menos 8 letras ou números.', igual: 'Escolha uma senha diferente da atual.', desligado: 'Este aparelho foi desconectado. Entre de novo.',
   chave: 'A chave do ADM não confere.', semchave: 'Falta criar a variável ADM_CHAVE na Vercel, com 8 letras ou mais, e publicar de novo.', existe: 'Já existe alguém com este login. Escolha outro.', login: 'Escreva o nome e um login com pelo menos 3 letras.',
   rede: 'Não consegui falar com o servidor. Confira a internet e tente de novo.', soadm: 'Este login não é de ADM.', voce: 'Não dá para fazer isso com o seu próprio acesso.', sumiu: 'Este acesso não existe mais.', semblob: 'O armazenamento das músicas não está ligado neste app.', semdemo: 'Esta música não está mais na internet. Escolha a demonstração de novo.', entrar: 'Entre de novo para continuar.',
+  semportal: 'O seu acesso não traz repertórios do portal. Fale com quem enviou a senha.', portaldesligado: 'O portal ainda não está ligado. O ADM liga em Área de ADM, Ajustes.', portalfora: 'O portal não respondeu. Confira o endereço e tente de novo.', portalendereco: 'Escreva o endereço do portal, como nome-do-portal.pages.dev.', semrepertorio: 'Este repertório não está mais no portal.',
 };
 export const explica = e => e.codigo === 'aparelhos' ? `Esta senha já está em uso em ${e.max} ${e.max === 1 ? 'aparelho, que é o limite' : 'aparelhos, que é o limite'}. Peça a quem enviou para liberar mais um.` : DIZ[e.codigo] || 'Não consegui agora. Tente de novo.';
 export async function pede(acao, x = {}) {
@@ -20,7 +21,7 @@ export const faltam = ate => { const d = Math.ceil((ate - Date.now()) / DIA); re
 export const AVISO = 'Ao entrar, o ADM vê o seu nome, o aparelho, o endereço de internet (IP), a cidade aproximada e o que você faz aqui: músicas separadas, ouvidas, baixadas e enviadas. O som das músicas não é visto. Serve para controlar quem usa o app, e cada registro se apaga em 90 dias. Para ver ou apagar os seus dados, fale com quem enviou a senha.';
 
 let pessoa = null, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
-export const convidado = () => soLink;
+export const convidado = () => soLink, temPortal = () => !!pessoa?.portal;
 // A música de demonstração que o ADM escolheu. Quem abre só o link de uma música não a vê. No aparelho: false quer dizer que não há nenhuma
 let demo = le('demo', false); export const demonstracao = () => !soLink && demo && demo.ate > Date.now() ? demo : null;
 const anotaDemo = e => { if (e.demo === undefined || !(e.pessoa || !e.exige)) return; demo = e.demo || false; guarda('demo', demo); document.dispatchEvent(new Event('demo')); };

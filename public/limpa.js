@@ -10,9 +10,8 @@ const GRAVE = { voz: 80, bateria: 0, baixo: 25, guitarra: 65, piano: 25, outros:
 
 // ouve(id, de, n) devolve n amostras (esquerda e direita alternadas, -1 a 1) a partir de "de"; fora da música, silêncio
 // forte: o volume normal do instrumento. Quando ele fica muito abaixo disso está em pausa, e o que sobra é resto dos outros
-export const limpa = (ouve, ids, id, ini, n, forte = 0) => limpaVarias(ouve, ids, [{ id, forte, ganho: 1 }], ini, n);
-// Várias de uma vez, já somadas: a mixagem que vai para o arquivo. quais: [{ id, forte, ganho }]
-export async function limpaVarias(ouve, ids, quais, ini, n) {
+// quais: [{ id, forte, ganho }]. Devolve [esquerda, direita] de cada uma, separadas, porque cada trilha pode sair por um lado
+export async function limpa(ouve, ids, quais, ini, n) {
   const q0 = Math.floor(ini / H) - 4 - VOLTA, q1 = Math.ceil((ini + n) / H) + 1 + VOLTA, Q = q1 - q0 + 1, de = q0 * H, tam = (Q - 1) * H + N;
   const P = ids.map(() => new Float32Array(Q * BINS)), R = ids.map(() => Array(Q)), I = ids.map(() => Array(Q)), querem = new Set(quais.map(x => ids.indexOf(x.id)));
   const sons = await Promise.all(ids.map(x => ouve(x, de, tam)));
@@ -25,9 +24,8 @@ export async function limpaVarias(ouve, ids, quais, ini, n) {
   });
   // A força de cada som em volta de cada ponto: média de 3 instantes por 3 frequências
   const S = P.map(p => { const v = new Float32Array(Q * BINS), t = new Float32Array(Q * BINS); for (let q = 0; q < Q; q++) for (let k = 0, i = q * BINS; k < BINS; k++, i++) v[i] = p[i] + (k ? p[i - 1] : 0) + (k < BINS - 1 ? p[i + 1] : 0); for (let q = 0; q < Q; q++) for (let k = 0, i = q * BINS; k < BINS; k++, i++) t[i] = v[i] + (q ? v[i - BINS] : 0) + (q < Q - 1 ? v[i + BINS] : 0); return t; });
-  const e = new Float32Array(n), d = new Float32Array(n);
-  for (const { id, forte, ganho } of quais) {
-    const eu = ids.indexOf(id), corte = GRAVE[id] * N / TAXA, nivel = Float64Array.from({ length: Q }, (_, q) => { let s = 0, c = 0; for (let j = Math.max(0, q * H - VOLTA * H) * 2, z = Math.min(tam, q * H + N + VOLTA * H) * 2; j < z; j += 4) { s += sons[eu][j] ** 2; c++; } return Math.sqrt(s / c); });
+  return quais.map(({ id, forte = 0, ganho = 1 }) => {
+    const e = new Float32Array(n), d = new Float32Array(n), eu = ids.indexOf(id), corte = GRAVE[id] * N / TAXA, nivel = Float64Array.from({ length: Q }, (_, q) => { let s = 0, c = 0; for (let j = Math.max(0, q * H - VOLTA * H) * 2, z = Math.min(tam, q * H + N + VOLTA * H) * 2; j < z; j += 4) { s += sons[eu][j] ** 2; c++; } return Math.sqrt(s / c); });
     for (let q = VOLTA; q < Q - VOLTA; q++) {
       const re = R[eu][q], im = I[eu][q], porta = Math.max(.08, 1 / (1 + (forte * PAUSA / (nivel[q] + 1e-9)) ** 2)) * ganho;
       for (let k = 0; k < BINS; k++) {
@@ -38,16 +36,18 @@ export async function limpaVarias(ouve, ids, quais, ini, n) {
       for (let i = 0; i < N; i++) im[i] = -im[i]; fft(re, im); // a volta é a mesma conta com o sinal trocado
       const z = de + q * H - ini; for (let i = Math.max(0, -z); i < N && z + i < n; i++) { e[z + i] += re[i] * janela[i] / N / 2; d[z + i] -= im[i] * janela[i] / N / 2; }
     }
-  }
-  return [e, d];
+    return [e, d];
+  });
 }
 
 // Um instrumento baixinho sobe de volume quando fica sozinho, sem passar do limite. Faixa quase vazia não sobe, para não aumentar chiado
 export async function reforco(ouve, id, total) {
   const n = 22050, fs = []; let pico = 0;
   for (let k = 0; k < 40; k++) { const x = await ouve(id, Math.round((total - n) * (k + .5) / 40), n); let s = 0; for (const v of x) { s += v * v; pico = Math.max(pico, Math.abs(v)); } fs.push(Math.sqrt(s / x.length)); }
-  const forte = fs.sort((a, b) => a - b)[33]; return { forte, ganho: forte < .003 ? 1 : Math.max(1, Math.min(4, .12 / forte, .8 / pico)) };
+  const forte = fs.sort((a, b) => a - b)[33]; return { forte, pico };
 }
+// Quanto sobe o conjunto dos isolados. É um ganho só para todos, para o equilíbrio entre eles continuar o da gravação
+export function sobeJunto(rs) { const forte = Math.hypot(...rs.map(r => r.forte)), pico = rs.reduce((s, r) => s + r.pico, 0); return !rs.length || forte < .003 ? 1 : Math.max(1, Math.min(4, .12 / forte, .8 / pico)); }
 
 if (typeof WorkerGlobalScope !== 'undefined') {
   let ids, total, musica; const ouve = async (id, de, n) => {
@@ -59,7 +59,7 @@ if (typeof WorkerGlobalScope !== 'undefined') {
     try {
       ({ ids, total, musica } = d); // total: até onde a separação já chegou
       if (d.reforco) return postMessage({ vez: d.vez, ...await reforco(ouve, d.id, total) });
-      const som = await limpa(ouve, ids, d.id, d.ini, d.n, d.forte); postMessage({ vez: d.vez, som }, som.map(x => x.buffer));
+      const sons = await limpa(ouve, ids, d.quais, d.ini, d.n); postMessage({ vez: d.vez, sons }, sons.flat().map(x => x.buffer));
     } catch (e) { postMessage({ vez: d.vez, erro: String(e?.message || e) }); }
   }); };
 }

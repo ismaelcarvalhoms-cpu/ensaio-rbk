@@ -3,15 +3,16 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe, leDemo } from './_acesso.js';
 import { loja, naLoja, ficaAte } from './_blob.js';
+import { enderecoPortal, lePortal } from './_portal.js';
 const responde = (x, status = 200, cookies = []) => { const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' }); for (const c of cookies) h.append('set-cookie', c); return new Response(JSON.stringify(x), { status, headers: h }); };
 const erro = (e, status = 400, mais = {}) => responde({ erro: e, ...mais }, status);
 const texto = (s, n = 60) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '';
 const loginDe = s => texto(s, 40).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._@-]/g, '');
 const inteiro = (v, a, b, padrao) => Number.isFinite(+v) && v !== '' && v !== null ? Math.min(b, Math.max(a, Math.round(+v))) : padrao;
 const boa = s => typeof s === 'string' && s.length >= 8 && s.length <= 100;
-const FEZ = new Set(['abriu', 'separou', 'comecou', 'ouviu', 'baixou', 'salvou', 'letra', 'autoral', 'instalou']);
+const FEZ = new Set(['abriu', 'separou', 'comecou', 'ouviu', 'baixou', 'salvou', 'letra', 'autoral', 'instalou', 'estudou']);
 const DEMO = 30; // dias da música de demonstração
-const eu = (p, ate) => ({ nome: p.nome, login: p.login || '', tipo: p.tipo, ate: ate || 0, trocar: !!p.trocar });
+const eu = (p, ate) => ({ nome: p.nome, login: p.login || '', tipo: p.tipo, ate: ate || 0, trocar: !!p.trocar, portal: p.tipo === 'adm' || (p.tipo === 'usuario' && !!p.portal) });
 
 // Freio contra quem tenta adivinhar: 12 erros em 15 minutos por endereço e 40 por login
 async function freio(q, login) {
@@ -76,6 +77,12 @@ const dentro = {
     const primeira = !!p.trocar, novo = { ...p, ...await embaralha(x.nova), trocar: false, v: p.v + 1 }; await gravaPessoa(novo); await f.solta(); // muda o v: os outros aparelhos precisam entrar de novo
     await banco(...noRegistro(q, p, [['senha', primeira ? 'Criou a própria senha' : 'Trocou a própria senha']])); return abreSessao(q, novo, '', x.casa);
   },
+  // Os repertórios do portal do ministério: a lista, ou um inteiro quando vem o id. Só o ADM e quem ele liberou
+  async portal(q, x, { p }) {
+    if (!eu(p).portal) return erro('semportal', 403); const { portal } = await leConfig() || {}; if (!portal) return erro('portaldesligado', 409);
+    let r; try { r = await lePortal(portal, texto(x.id, 80)); } catch (e) { console.warn(e); return erro('portalfora', 502); }
+    if (r.repertorio === null) return erro('semrepertorio', 404); if (r.repertorio) await banco(...noRegistro(q, p, [['trouxe', r.repertorio.nome]])); return responde(r);
+  },
   // O que a pessoa fez e o que está fazendo agora. Vem do app a cada poucos minutos
   async fez(q, x, { p, aparelho, dados, ate }) {
     const agora = Date.now(), o = deOnde(q), linhas = (Array.isArray(x.lista) ? x.lista : []).slice(0, 20).filter(l => Array.isArray(l) && FEZ.has(l[0])).map(([a, t]) => [a, texto(t, 160)]); let cabe = true;
@@ -117,6 +124,7 @@ const adm = {
       if (x.bloqueada) { const [l] = await banco(['HGETALL', `a:${p.id}`]), meu = aparelhoDe(q), t = Object.entries(objeto(l)).filter(([a]) => a !== meu).flatMap(([a, d]) => [a, JSON.stringify({ p: p.id, nome: p.nome, aparelho: JSON.parse(d).aparelho, t: Date.now() })]); if (t.length) await banco(['HSET', 'banidos', ...t]); } // os aparelhos vão juntos, para a pessoa não voltar com outra senha
       else { const [l] = await banco(['HGETALL', 'banidos']), t = Object.entries(objeto(l)).filter(([, d]) => JSON.parse(d).p === p.id).map(([a]) => a); if (t.length) await banco(['HDEL', 'banidos', ...t]); } }
     if (typeof x.cliente === 'boolean' && p.tipo === 'usuario') { p.cliente = x.cliente; fez.push(`${x.cliente ? 'Marcou' : 'Desmarcou'} ${p.nome} como cliente`); }
+    if (typeof x.portal === 'boolean' && p.tipo === 'usuario') { p.portal = x.portal; fez.push(`${x.portal ? 'Liberou' : 'Tirou'} o repertório do portal para ${p.nome}`); }
     if (x.max !== undefined) { p.max = inteiro(x.max, 0, 99, p.max); fez.push(`Limite de aparelhos de ${p.nome}: ${p.max || 'sem limite'}`); }
     if (x.mais) { const n = inteiro(x.mais, 1, 365, 3), [i] = await banco(['HGET', 'uso', `${p.id}:inicio`]); if (p.tipo === 'visitante' && !i) p.dias += n; else p.ate = Math.max(Date.now(), prazo(p, i)) + n * DIA; fez.push(`Deu mais ${n} ${n === 1 ? 'dia' : 'dias'} para ${p.nome}`); }
     if (x.semPrazo && p.tipo !== 'visitante') { p.ate = 0; fez.push(`Tirou o prazo de ${p.nome}`); }
@@ -144,6 +152,12 @@ const adm = {
     }
     await banco(nova ? ['SET', 'demo', JSON.stringify(nova)] : ['DEL', 'demo'], ...noRegistro(q, chefe, [['adm', nova ? `${x.renova ? 'Renovou' : 'Escolheu'} a música de demonstração: ${nova.titulo}` : 'Tirou a música de demonstração']]));
     if (velha && velha.id !== nova?.id) await Promise.all([`m/${velha.id}.zip`, `e/${velha.codigo}.json`].map(c => ficaAte(c, Date.now() + DIA, 7).catch(e => console.warn(e)))); return responde({ demo: nova });
+  },
+  // O endereço do portal. Vazio desliga. Só guarda se os repertórios abrirem de verdade
+  async ligaPortal(q, x, { p: chefe }) {
+    const c = { ...await leConfig() }, cru = texto(x.endereco, 200), portal = cru ? enderecoPortal(cru) : ''; if (cru && !portal) return erro('portalendereco');
+    let quantos = 0; if (portal) try { quantos = (await lePortal(portal)).repertorios.length; } catch (e) { console.warn(e); return erro('portalfora', 502); }
+    c.portal = portal; await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', portal ? 'Ligou o portal do ministério' : 'Desligou o portal do ministério']])); return responde({ config: c, quantos });
   },
   async ajusta(q, x, { p: chefe }) { const c = { ...await leConfig() }; for (const k of ['exige', 'link', 'restrito']) if (typeof x[k] === 'boolean') c[k] = x[k]; if (x.restrito) c.exige = true; if (x.exige === false) c.restrito = false; /* um depende do outro */ await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', `Ajustes: senha para entrar ${c.exige ? 'ligada' : 'desligada'}, link sem senha ${c.link ? 'ligado' : 'desligado'}, só clientes ${c.restrito ? 'ligado' : 'desligado'}`]])); return responde({ config: c }); },
 };
