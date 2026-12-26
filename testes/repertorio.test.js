@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leLista, leLinha, idVideo } from '../public/lista.js';
-import { lePortal, enderecoPortal } from '../api/_portal.js';
+import { lePortal, enderecoPortal, assinaPortal } from '../api/_portal.js';
 import { lerCifra, tomDaCifra } from '../public/cifrada.js';
+import { junta, tirou } from '../public/ligado.js';
+import { grade, marcaUm, reta } from '../public/ritmo.js';
 
 test('a lista colada vira repertório com nome, tom, cantor e vídeo', () => {
   const r = leLista(`*Repertório de Domingo*\n\n1. Bondade de Deus - Isaías Saad (G)\nhttps://youtu.be/abcdefghijk?si=xyz\n2) Ousado Amor - Tom: F#m\nOferta:\n🎵 GRANDE É O SENHOR | Adhemar de Campos\nhttps://www.youtube.com/watch?v=ABCDEFGHI_-&t=3\n10 mil razões`.split('\n'));
@@ -16,8 +18,36 @@ test('do portal saem as músicas com os atributos, e nenhum nome de pessoa', asy
   const antes = globalThis.fetch; globalThis.fetch = async () => Response.json({ caixas });
   try {
     assert.deepEqual((await lePortal('https://p.dev')).repertorios, [{ id: 'r1', nome: 'Culto', data: '2026-12-27', quantas: 1 }]); const x = await lePortal('https://p.dev', 'r1'); assert.ok(!/maria/i.test(JSON.stringify(x)));
-    assert.deepEqual(x.repertorio.musicas, [{ titulo: 'Canção', artista: 'X', tom: 'F', bpm: '72', video: 'https://youtu.be/abcdefghijk', cifra: 'E  B', letra: 'letra' }]); assert.equal((await lePortal('https://p.dev', 'nada')).repertorio, null);
+    assert.deepEqual(x.repertorio.musicas, [{ id: 'a', titulo: 'Canção', artista: 'X', tom: 'F', bpm: '72', video: 'https://youtu.be/abcdefghijk', cifra: 'E  B', letra: 'letra' }]); assert.equal((await lePortal('https://p.dev', 'nada')).repertorio, null);
   } finally { globalThis.fetch = antes; }
   assert.equal(enderecoPortal('meu.pages.dev/x?y'), 'https://meu.pages.dev'); for (const s of ['http://a.dev', 'localhost', '127.0.0.1', '[::1]', 'https://a.dev:8080', 'x.internal']) assert.equal(enderecoPortal(s), '', s);
 });
 test('a cifra do portal muda de tom', () => { const c = '[Intro] E  B4\n\nE       B4\nDeus amou o mundo'; assert.equal(tomDaCifra(c), 'E'); assert.ok(JSON.stringify(lerCifra(c, 'E', 'F')).includes('C4')); });
+
+test('o repertório ligado segue o portal, e o acerto daqui vale até o portal mudar o mesmo item', () => {
+  const m = (id, x = {}) => ({ id, titulo: id, artista: '', tom: 'E', bpm: '100', video: 'v', cifra: 'E', letra: '', ...x }), P = (...l) => ({ nome: 'Culto', data: '2026-12-27', musicas: l });
+  const r = { nome: 'Culto', data: '2026-12-27', portal: 'r1', musicas: [{ titulo: 'a', tom: 'E', bpm: '100', video: 'v', laco: { a: 1, b: 3 } }] }, a = r.musicas[0]; // guardado pela versão antiga, sem ligação
+  assert.deepEqual(junta(r, P(m('a'), m('b'))), []); assert.equal(r.musicas[0], a); assert.equal(a.laco.b, 3); assert.equal(r.musicas.length, 2);
+  a.sobe = 2; a.bpm = '98'; r.musicas[1].video = 'meu'; assert.deepEqual(junta(r, P(m('a'), m('b'))), []); assert.equal(a.bpm, '98'); assert.equal(a.sobe, 2); assert.equal(r.musicas[1].video, 'meu');
+  assert.deepEqual(junta(r, P(m('b'), m('a', { tom: 'D' }), m('c'))), ['a: tom D', 'entrou c']); assert.equal(r.musicas[1], a); assert.equal(a.tom, 'D'); assert.equal(a.sobe, undefined); assert.equal(a.bpm, '98');
+  junta(r, P(m('b'), m('a', { tom: 'D', bpm: '104', cifra: 'D' }), m('c'))); assert.equal(a.bpm, '104'); assert.equal(a.cifra, 'D');
+  r.fora = tirou(r, r.musicas.slice(0, 2)); r.musicas = [...r.musicas.slice(0, 2), { titulo: 'minha' }]; assert.deepEqual(r.fora, ['c#1']); junta(r, P(m('b'), m('a', { tom: 'D', bpm: '104' }), m('c'))); assert.deepEqual(r.musicas.map(x => x.titulo), ['b', 'a', 'minha']);
+  assert.deepEqual(junta(r, P(m('b'))), ['saiu a']); assert.deepEqual(r.musicas.map(x => x.titulo), ['b', 'minha']); assert.equal(r.fora, undefined);
+});
+test('o metrônomo conta a partir do 1 marcado e se acerta em cada marca', () => {
+  const t = l => l.map(x => +x[0].toFixed(3)); assert.deepEqual(grade([1], 120)(0, 3), [[0, false], [.5, false], [1, true], [1.5, false], [2, false], [2.5, false]]); assert.deepEqual(grade([1], 120, 3)(1, 3.1).map(x => x[1]), [true, false, false, true, false]);
+  const real = 60 / 154.3, l = grade([2, 2 + real * 600], 154); assert.ok(Math.abs(l(2 + real * 700 - .01, 2 + real * 700 + .01)[0][0] - (2 + real * 700)) < 1e-6); // duas marcas distantes medem o andamento de verdade
+  const perto = grade([2, 2.03 + 16 * .5], 120); assert.deepEqual(t(perto(20, 20.6)), [20.03, 20.53]); assert.deepEqual(marcaUm([2, 40], 41, 120), [2, 41]); const tudo = grade([2, 10.03, 60.1], 120)(-1, 80).map(x => x[0]); assert.ok(tudo.every((x, i) => !i || (x - tudo[i - 1] > .3 && x - tudo[i - 1] < .8)));
+});
+test('o relógio do vídeo aos saltos vira uma reta, e a busca recomeça a contagem', () => {
+  const r = reta(); let re = 0; for (let i = 0; i < 100; i++) { const T = i * .04; if (r.poe(Math.floor((T + 5) * 4) / 4 - T) && i > 30) re++; } assert.ok(Math.abs(r.ref() - 5) < .13, r.ref()); assert.equal(re, 0);
+  for (let i = 100; i < 120; i++) r.poe(60); assert.equal(r.ref(), 60);
+});
+
+test('a busca no portal vai assinada, e o segredo não sai do servidor', async () => {
+  const seg = 'ab'.repeat(32), chave = `0123456789ab.${seg}`, a = assinaPortal(chave, '1700000000'); assert.deepEqual(a, assinaPortal(chave, '1700000000')); assert.notEqual(a['X-Agape-Assinatura'], assinaPortal(chave, '1700000001')['X-Agape-Assinatura']);
+  assert.match(a['X-Agape-Assinatura'], /^[a-f0-9]{64}$/); assert.ok(!JSON.stringify(a).includes(seg)); for (const x of ['', 'abc', `0123456789ab.${seg}0`, `0123456789AB.${seg}`, seg]) assert.deepEqual(assinaPortal(x), {}, x);
+  const f = globalThis.fetch, v = process.env.PORTAL_CHAVE; let h; delete process.env.PORTAL_CHAVE; assert.deepEqual(assinaPortal(), {});
+  try { process.env.PORTAL_CHAVE = chave; globalThis.fetch = async (u, o) => { h = o.headers; return Response.json({ erro: 'x' }, { status: 423 }); }; await assert.rejects(lePortal('https://p.dev'), e => e.fechado === true); assert.equal(h['X-Agape-App'], '0123456789ab'); assert.ok(!JSON.stringify(h).includes(seg)); }
+  finally { globalThis.fetch = f; if (v === undefined) delete process.env.PORTAL_CHAVE; else process.env.PORTAL_CHAVE = v; }
+});

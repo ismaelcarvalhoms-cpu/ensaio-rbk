@@ -77,11 +77,11 @@ const dentro = {
     const primeira = !!p.trocar, novo = { ...p, ...await embaralha(x.nova), trocar: false, v: p.v + 1 }; await gravaPessoa(novo); await f.solta(); // muda o v: os outros aparelhos precisam entrar de novo
     await banco(...noRegistro(q, p, [['senha', primeira ? 'Criou a própria senha' : 'Trocou a própria senha']])); return abreSessao(q, novo, '', x.casa);
   },
-  // Os repertórios do portal do ministério: a lista, ou um inteiro quando vem o id. Só o ADM e quem ele liberou
+  // Os repertórios do portal do ministério: a lista, ou um inteiro quando vem o id. Só o ADM e quem ele liberou. quieto: a atualização sozinha, que não entra no Registro
   async portal(q, x, { p }) {
     if (!eu(p).portal) return erro('semportal', 403); const { portal } = await leConfig() || {}; if (!portal) return erro('portaldesligado', 409);
-    let r; try { r = await lePortal(portal, texto(x.id, 80)); } catch (e) { console.warn(e); return erro('portalfora', 502); }
-    if (r.repertorio === null) return erro('semrepertorio', 404); if (r.repertorio) await banco(...noRegistro(q, p, [['trouxe', r.repertorio.nome]])); return responde(r);
+    let r; try { r = await lePortal(portal, texto(x.id, 80)); } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); }
+    if (r.repertorio === null) return erro('semrepertorio', 404); if (r.repertorio && x.quieto !== true) await banco(...noRegistro(q, p, [['trouxe', r.repertorio.nome]])); return responde(r);
   },
   // O que a pessoa fez e o que está fazendo agora. Vem do app a cada poucos minutos
   async fez(q, x, { p, aparelho, dados, ate }) {
@@ -156,7 +156,7 @@ const adm = {
   // O endereço do portal. Vazio desliga. Só guarda se os repertórios abrirem de verdade
   async ligaPortal(q, x, { p: chefe }) {
     const c = { ...await leConfig() }, cru = texto(x.endereco, 200), portal = cru ? enderecoPortal(cru) : ''; if (cru && !portal) return erro('portalendereco');
-    let quantos = 0; if (portal) try { quantos = (await lePortal(portal)).repertorios.length; } catch (e) { console.warn(e); return erro('portalfora', 502); }
+    let quantos = 0; if (portal) try { quantos = (await lePortal(portal)).repertorios.length; } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); }
     c.portal = portal; await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', portal ? 'Ligou o portal do ministério' : 'Desligou o portal do ministério']])); return responde({ config: c, quantos });
   },
   async ajusta(q, x, { p: chefe }) { const c = { ...await leConfig() }; for (const k of ['exige', 'link', 'restrito']) if (typeof x[k] === 'boolean') c[k] = x[k]; if (x.restrito) c.exige = true; if (x.exige === false) c.restrito = false; /* um depende do outro */ await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', `Ajustes: senha para entrar ${c.exige ? 'ligada' : 'desligada'}, link sem senha ${c.link ? 'ligado' : 'desligado'}, só clientes ${c.restrito ? 'ligado' : 'desligado'}`]])); return responde({ config: c }); },

@@ -12,6 +12,7 @@ import { matriz } from './lado.js';
 import { PARTES, ADIANTA, roteiro, noCompasso, abreFalas } from './guia.js';
 import { mesa as mesaMetronomo } from './mesa.js';
 import { registra, fazendo, convidado, demonstracao } from './acesso.js';
+import { abreMicrofone } from './grava.js';
 import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitar', piano: 'Piano', outros: 'Outros' };
@@ -132,7 +133,7 @@ let preparo = null; // as trilhas do Enviar, sendo preparadas
 let fila = [], atual = null, obreiro = null, modoAberto = null, trava = null, abrindo = null, rodando = false, solta = null;
 class Cancelou extends Error {}
 const larga = () => { obreiro?.terminate(); obreiro = modoAberto = null; guarda('andando', null); };
-const acorda = async () => { try { if (rodando && !document.hidden) trava = await navigator.wakeLock?.request('screen'); } catch {} };
+const acorda = async () => { try { if ((rodando || gravando?.fase === 'grava') && !document.hidden) trava = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', acorda); // o navegador solta a tela acesa quando a aba sai da frente
 function mudou(item, x) {
   Object.assign(item, x); const li = $('#fila').querySelector(`[data-id="${item.id}"]`); if (li) pintaItem(li, item);
@@ -294,7 +295,7 @@ async function salva(m) {
   } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
 }
 $('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva)) if (!await salva(m)) break; };
-function vaiParaLista() { revisao.fecha(); pausa(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); }
+function vaiParaLista() { revisao.fecha(); pausa(); fechaGrava(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, tambor, estalo, tomNo = null,  ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isoladas = [];
@@ -325,7 +326,7 @@ const ICONE_SOM = icone('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4.2 4.2 0 0 1 0 6
 let enderecos = {}; // de onde cada trilha é baixada
 function fazLinhas() {
   botoes = {}; marcas = {}; const l = [linhaGeral()]; for (const id of trilhas()) { l.push(fazLinha(id)); if (!NOMES[id]) l.push(linhaAjuste(id)); }
-  $('#faixas').classList.toggle('separando', separando); $('#faixas').replaceChildren(...l, linhaAdiciona()); linhasMarca(); pintaRevisa(); pintaSaida();
+  $('#faixas').classList.toggle('separando', separando); if (gravando && gravando.id !== ult.id) fechaGrava(); $('#faixas').replaceChildren(...l, linhaAdiciona(), ...gravando ? [linhaGrava()] : []); linhasMarca(); pintaRevisa(); pintaSaida();
 }
 function refazLinhas() { fazLinhas(); pintaOndas(); isola(isoladas); pintaAjuste(); }
 function fazLinha(id) {
@@ -512,12 +513,47 @@ function poeCorte(k, tudo) {
 }
 
 /* Trilha autoral: a gravação da própria pessoa, que entra como mais um instrumento */
-let trazendo = null, ajustando = null, falhouMinha = ''; // trazendo: { id, diz }. ajustando: { id, perto, diz, larga }
+let trazendo = null, gravando = null, ajustando = null, falhouMinha = ''; // trazendo: { id, diz }. ajustando: { id, perto, diz, larga }
 // Uma trilha vazia no fim da lista, à espera da gravação da pessoa. Continua ali depois de cada uma que entra
 function linhaAdiciona() {
-  const li = cria('li', '', 'adiciona'), r = cria('label', '', 'nova'), arq = cria('input', '', 'some'), diz = trazendo?.diz || falhouMinha, p = cria('span', diz), nome = cria('b', 'Trilha autoral');
-  r.innerHTML = trazendo ? '' : icone('M12 5v14M5 12h14'); r.append(p); r.htmlFor = arq.id = 'minhaTrilha'; r.title = 'Adicionar trilha autoral'; nome.onclick = () => arq.click(); arq.setAttribute('aria-label', 'Adicionar trilha autoral');
-  arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); r.style.setProperty('--v', `${(trazendo?.feito || 0) * 100}%`); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); li.append(nome, r, arq); if (Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
+  const li = cria('li', '', 'adiciona'), r = cria('div', '', 'nova'), pega = cria('label'), arq = cria('input', '', 'some'), diz = trazendo?.diz || falhouMinha, p = cria('span', diz), nome = cria('b', 'Trilha autoral'), mic = botao('', '', abreGrava, 'Gravar a trilha autoral pelo microfone');
+  pega.innerHTML = icone('M12 5v14M5 12h14'); mic.innerHTML = icone('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21'); if (!diz) { pega.append('Arquivo'); mic.append('Gravar'); } pega.htmlFor = arq.id = 'minhaTrilha'; pega.title = 'Adicionar uma gravação pronta'; mic.title = 'Gravar agora, com a música tocando'; nome.onclick = () => arq.click(); arq.setAttribute('aria-label', 'Adicionar trilha autoral, de um arquivo');
+  mic.hidden = !navigator.mediaDevices?.getUserMedia || !!trazendo; pega.hidden = !!trazendo; arq.type = 'file'; arq.accept = $('#arquivo').accept; arq.disabled = !!trazendo; r.classList.toggle('anda', !!trazendo); r.style.setProperty('--v', `${(trazendo?.feito || 0) * 100}%`); arq.onchange = () => { const f = arq.files[0]; arq.value = ''; if (f) trazMinha(f); }; p.setAttribute('role', 'status'); r.append(p, pega, arq, mic); li.append(nome, r); if (gravando || Object.keys(ult.minhas || {}).length >= MAIS_MINHAS) li.hidden = true; return li;
+}
+
+/* Gravar pelo microfone com a música tocando. gravando: { id, mic, fase: abre, pronta, conta, grava ou guarda }.
+   O que a pessoa ouve sai um pouco atrasado, e o que ela toca entra com mais um atraso: descontando os dois, a gravação cai no tempo */
+const poeGrava = x => { Object.assign(gravando, x); if (ult?.id === gravando.id) refazLinhas(); };
+async function abreGrava() {
+  if (trazendo || gravando || separando || convidado()) return; const eu = gravando = { id: ult.id, fase: 'abre' }; falhouMinha = ''; pausa(); fechaAjuste(); ligaSom(); ctx.resume(); refazLinhas(); $('#faixas .gravador').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  try { const mic = await abreMicrofone(ctx); if (gravando !== eu) return mic.fecha(); eu.mic = mic; mic.aoCair(() => { if (gravando !== eu) return; if (eu.fase === 'grava') pausa(); else if (eu.fase !== 'guarda') fechaGrava('O microfone foi desligado.'); }); eu.relogio = setInterval(pintaGrava, 80); poeGrava({ fase: 'pronta' }); $('#faixas .gravador')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  catch (e) { console.warn(e); if (gravando === eu) fechaGrava(/NotAllowed|Security/.test(e.name) ? 'O microfone está bloqueado. Libere nas permissões do site e tente de novo.' : e.name === 'NotFoundError' ? 'Não achei microfone neste aparelho.' : 'Não consegui abrir o microfone. Feche outros programas que o usam e tente de novo.'); }
+}
+function fechaGrava(diz = '') { const g = gravando; if (!g || g.fase === 'guarda') return; gravando = null; clearInterval(g.relogio); g.mic?.fecha(); if (g.fase === 'grava') pausa(); falhouMinha = diz; if (ult && !separando) refazLinhas(); }
+async function comecaGrava(doComeco) {
+  const eu = gravando; if (eu?.fase !== 'pronta') return; pausa(); ctx.resume(); if (doComeco) vaiPara(comeca()); velocidade(1); if (semitons) await tom(-semitons); // no tom e na velocidade da gravação, para a trilha servir sempre
+  for (let n = 3; n; n--) { if (gravando !== eu) return; poeGrava({ fase: 'conta', conta: n }); await new Promise(ok => setTimeout(ok, 750)); } if (gravando !== eu || ult?.id !== eu.id) return;
+  pausa(); eu.mic.comeca(); eu.fase = 'grava'; toca(); Object.assign(eu, { pos, base }); poeGrava({}); acorda();
+}
+// Parou a música, por qualquer motivo: a gravação termina e vai para o lugar dela
+async function terminaGrava() {
+  const { id, mic, pos: de, base: hora, relogio: r, fora } = gravando, saiu = (ctx.outputLatency || 0) + (ctx.baseLatency || 0), aprendido = le('microfone', {})[mic.nome] || 0, eu = gravando; clearInterval(r); if (!rodando) trava?.release?.().catch(() => {});
+  poeGrava({ fase: 'guarda' }); if (!fora) await new Promise(ok => setTimeout(ok, 500)); const som = mic.para(); mic.fecha(); if (gravando === eu) gravando = null; const volta = t => { falhouMinha = t; if (ult?.id === id) refazLinhas(); }; if (fora || !som) return volta('');
+  const zero = de + som.de - hora - saiu - mic.atraso - atraso, m = busca(id), fim = m?.corte?.[1] ?? m?.dura, a = Math.max(0, Math.round((de - .5 - zero) * TAXA)), z = Math.min(som.canais[0].length, Math.round((fim - zero) * TAXA)); if (!m || z - a < TAXA) return volta('A gravação ficou curta demais. Grave pelo menos um segundo.');
+  const canais = som.canais.map(c => c.subarray(a, z)); if (!canais.some(c => c.some(v => Math.abs(v) > .002))) return volta('O microfone não captou som. Confira se ele está ligado e tente de novo.');
+  const medido = zero + a / TAXA; await guardaMinha(id, canais, { nome: 'Gravação', desloc: Math.round((medido + aprendido) * TAXA), mic: { nome: mic.nome, medido, incerto: !ctx.outputLatency } });
+}
+function linhaGrava() {
+  const g = gravando, li = cria('li', '', 'gravador painel'), topo = cria('div', '', 'linha topo'), acoes = cria('div', '', 'linha acoes'), diz = cria('p', '', 'nota'), { fase } = g, noMeio = pos > comeca() + 1; li.dataset.id = 'minhaVoz'; li.dataset.fase = fase; diz.setAttribute('role', 'status');
+  topo.append(cria('strong', { abre: 'Abrindo o microfone', pronta: 'Gravar pelo microfone', conta: 'Prepare-se', grava: 'Gravando', guarda: 'Guardando a gravação' }[fase])); if (fase !== 'guarda') topo.append(botao(fase === 'grava' ? 'Descartar' : 'Cancelar', 'texto', () => { g.fora = true; if (g.fase === 'grava') pausa(); else fechaGrava(); }));
+  diz.textContent = { abre: 'Se o navegador perguntar, permita o uso do microfone.', pronta: 'Use fone de ouvido, para a música não entrar na gravação. A música toca e você grava por cima, no tom e na velocidade originais.', conta: 'A música já vai começar.', grava: 'Toque ou cante junto com a música.', guarda: '' }[fase]; li.append(topo, diz);
+  if (fase === 'conta') li.append(cria('output', String(g.conta), 'conta321')); if (fase === 'pronta' || fase === 'grava') { const n = cria('div', '', 'entra'); n.append(cria('i')); n.setAttribute('role', 'img'); n.setAttribute('aria-label', 'Volume que entra pelo microfone'); li.append(n); }
+  if (fase === 'pronta') { acoes.append(botao(noMeio ? `Gravar a partir de ${noRelogio(pos)}` : 'Começar a gravar', 'pil forte', () => comecaGrava(false))); if (noMeio) acoes.append(botao('Gravar do começo', 'pil', () => comecaGrava(true))); li.append(acoes); }
+  if (fase === 'grava') { acoes.append(botao('Parar e guardar', 'pil forte', pausa), cria('output')); li.append(acoes); } return li;
+}
+function pintaGrava() {
+  const li = $('#faixas .gravador'), g = gravando; if (!li || !g?.mic) return; const n = li.querySelector('.entra'), v = g.mic.nivel(); if (n) { n.style.setProperty('--n', `${Math.max(0, Math.min(100, 100 + 20 * Math.log10(v + 1e-6) * 2)).toFixed(0)}%`); n.classList.toggle('alto', v > .98); }
+  if (g.fase === 'grava') li.querySelector('output').textContent = minutos(Math.max(0, agora() - g.pos)); else if (g.fase === 'pronta' && Math.abs((g.visto ?? pos) - pos) > .5 && !tocando) refazLinhas(); g.visto = pos;
 }
 // O nome sai do arquivo, menos quando é um daqueles que o celular inventa: "Gravação 12", "PTT-2026", "IMG_0031"
 function nomeDoSom(arquivo) {
@@ -526,17 +562,24 @@ function nomeDoSom(arquivo) {
 }
 function nomeLivre(base, outros) { outros = outros.map(n => n.toLowerCase()); let n = base, k = 1; while (outros.includes(n.toLowerCase())) n = `${base.slice(0, 21)} ${++k}`; return n; }
 async function trazMinha(arquivo) {
-  if (trazendo || separando || convidado()) return; const id = ult.id, nova = `minha${Date.now().toString(36)}`, diz = (t, feito) => { trazendo = { id, diz: t, feito }; $('#faixas .adiciona')?.replaceWith(linhaAdiciona()); }; falhouMinha = ''; diz('Abrindo a sua gravação'); let w;
+  if (trazendo || gravando || separando || convidado()) return; const id = ult.id; falhouMinha = ''; dizMinha(id, 'Abrindo a sua gravação');
+  try { const som = await abre(arquivo); await guardaMinha(id, [0, 1].map(c => som.getChannelData(Math.min(c, som.numberOfChannels - 1))), { nome: nomeDoSom(arquivo), desloc: 0 }); }
+  catch (e) { console.warn(e); trazendo = null; falhouMinha = e instanceof Aviso ? e.message : 'Não consegui abrir esta gravação. Tente MP3, M4A, WAV, MP4 ou MOV.'; $('#faixas .adiciona')?.replaceWith(linhaAdiciona()); }
+}
+const dizMinha = (id, t, feito) => { trazendo = { id, diz: t, feito }; $('#faixas .adiciona')?.replaceWith(linhaAdiciona()); };
+// Guarda a gravação, do arquivo ou do microfone, como mais uma trilha da música, e abre o ajuste
+async function guardaMinha(id, L, { nome: base, desloc, mic }) {
+  const nova = `minha${Date.now().toString(36)}`, diz = (t, feito) => dizMinha(id, t, feito); falhouMinha = ''; diz('Guardando'); let w;
   try {
-    const som = await abre(arquivo), n = som.length, precisa = n * 4 * 1.02, tem = await livre(); if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: a gravação ocupa ${giga(precisa)}.`);
-    const L = [0, 1].map(c => som.getChannelData(Math.min(c, som.numberOfChannels - 1))); let pico = 0; for (const c of L) for (const v of c) pico = Math.max(pico, Math.abs(v)); const ganho = Math.min(8, .7 / pico); // gravação de celular costuma vir baixa
+    const n = L[0].length, precisa = n * 4 * 1.02, tem = await livre(); if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: a gravação ocupa ${giga(precisa)}.`);
+    let pico = 0; for (const c of L) for (const v of c) pico = Math.max(pico, Math.abs(v)); const ganho = Math.min(8, .7 / pico); // gravação de celular costuma vir baixa
     w = new Worker('pacote.js', { type: 'module' }); for (let i = 0; i < n; i += PEDACO) {
       const q = Math.min(PEDACO, n - i), p = L.map(c => c.slice(i, i + q).map(v => v * ganho)); await new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage({ musica: id, faixas: { [nova]: p }, desvio: 0, total: n, em: i, n: q }, p.map(x => x.buffer)); }); diz(`Guardando: ${Math.round((i + q) / n * 100)}%`, (i + q) / n);
     }
-    const m = busca(id); if (!m) return; const nome = nomeLivre(nomeDoSom(arquivo), [...Object.values(NOMES), ...Object.values(m.minhas || {}).map(t => t.nome)]);
-    mexe(id, { minhas: { ...m.minhas, [nova]: { nome, desloc: 0, amostras: n } } }); registra('autoral', doisNomes(m)); trazendo = null; if (ult?.id !== id) return;
-    const a = await (await (await pastaDe(id)).getFileHandle(`${nova}.wav`)).getFile(); if (ult?.id !== id) return; arqs[nova] = a; ligadas[nova] = true; forcas[nova] = new Float32Array(COLUNAS); if (destaque) destaque.antes[nova] = 100; refazLinhas(); poeArquivo(nova); medeUma(nova); abreAjuste(nova, true);
-  } catch (e) { console.warn(e); falhouMinha = e instanceof Aviso ? e.message : /quota/i.test(e.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : 'Não consegui abrir esta gravação. Tente MP3, M4A, WAV, MP4 ou MOV.'; } finally { w?.terminate(); trazendo = null; if (ult && $('#faixas .adiciona')) $('#faixas .adiciona').replaceWith(linhaAdiciona()); }
+    const m = busca(id); if (!m) return; const nome = nomeLivre(base, [...Object.values(NOMES), ...Object.values(m.minhas || {}).map(t => t.nome)]);
+    mexe(id, { minhas: { ...m.minhas, [nova]: { nome, desloc, amostras: n, ...(mic && { mic: +mic.medido.toFixed(4) }) } } }); registra('autoral', doisNomes(m)); trazendo = null; if (ult?.id !== id) return;
+    const a = await (await (await pastaDe(id)).getFileHandle(`${nova}.wav`)).getFile(); if (ult?.id !== id) return; arqs[nova] = a; ligadas[nova] = true; forcas[nova] = new Float32Array(COLUNAS); if (destaque) destaque.antes[nova] = 100; refazLinhas(); poeArquivo(nova); medeUma(nova); abreAjuste(nova, !mic || mic.incerto, mic);
+  } catch (e) { console.warn(e); falhouMinha = e instanceof Aviso ? e.message : /quota/i.test(e.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : 'Não consegui guardar a gravação neste aparelho.'; } finally { w?.terminate(); trazendo = null; if (ult && $('#faixas .adiciona')) $('#faixas .adiciona').replaceWith(linhaAdiciona()); }
 }
 const poeArquivo = id => { const u = URL.createObjectURL(new Blob([arqs[id]], { type: 'audio/wav' })); urls.push(u); botoes[id].baixa.href = enderecos[id] = u; };
 async function tiraMinha(id) {
@@ -548,11 +591,12 @@ async function tiraMinha(id) {
 const deslocS = id => ult.minhas[id].desloc / TAXA, VISTAS = [6, 40], SONS = ['Minha guitarra', 'Meu violão', 'Minha voz', 'Meu teclado', 'Meu baixo'];
 const pintaOuvir = () => { const b = $('#faixas .ajuste .forte span'), para = $('#toca').dataset.estado; if (b) b.textContent = !para || para === 'Tocar' ? 'Ouvir junto com a música' : 'Parar'; };
 function linhaAjuste(id) {
-  const li = cria('li', '', 'ajuste'), eu = ajustando?.id === id ? ajustando : null, topo = cria('div', '', 'linha topo'), nome = cria('form', '', 'linha'), fecha = () => { fechaAjuste(); refazLinhas(); }; li.dataset.id = id; li.classList.toggle('painel', !!eu);
+  const li = cria('li', '', 'ajuste'), eu = ajustando?.id === id ? ajustando : null, topo = cria('div', '', 'linha topo'), nome = cria('form', '', 'linha'), fecha = () => { const { mic } = ajustando; if (mic) { const d = deslocS(id) - mic.medido; if (Math.abs(d) < .6) guarda('microfone', { ...le('microfone', {}), [mic.nome]: +d.toFixed(3) }); } fechaAjuste(); refazLinhas(); }; // o acerto da pessoa vale para as próximas gravações deste microfone
+  li.dataset.id = id; li.classList.toggle('painel', !!eu);
   const batiza = n => { mexe(ult.id, { minhas: { ...ult.minhas, [id]: { ...ult.minhas[id], nome: nomeLivre(n, trilhas().filter(x => x !== id).map(nomeDe)) } } }); refazLinhas(); };
   nome.hidden = true; const campo = cria('input'); campo.maxLength = 24; campo.value = nomeDe(id); campo.setAttribute('aria-label', 'Nome da trilha'); campo.enterKeyHint = 'done'; const ok = cria('button', 'Guardar', 'pil'); nome.append(campo, ok); nome.onsubmit = e => { e.preventDefault(); batiza(campo.value.trim() || nomeDe(id)); };
   topo.append(eu ? cria('strong', nomeDe(id)) : botao('Ajustar no tempo', 'pil', () => abreAjuste(id)), botao('Mudar nome', 'texto', () => { nome.hidden = !nome.hidden; if (!nome.hidden) { campo.focus(); campo.select(); } }), comCerteza(botao('Apagar', 'texto', null, `Apagar a trilha ${nomeDe(id)}`), () => tiraMinha(id))); li.append(topo, nome); if (!eu) return li;
-  if (/^Autoral( \d+)?$/.test(nomeDe(id))) { const s = cria('div', '', 'linha sons'); s.append(cria('span', 'Que som é este?'), ...SONS.map(n => botao(n, 'ficha', () => batiza(n)))); li.append(s); }
+  if (/^(Autoral|Gravação)( \d+)?$/.test(nomeDe(id))) { const s = cria('div', '', 'linha sons'); s.append(cria('span', 'Que som é este?'), ...SONS.map(n => botao(n, 'ficha', () => batiza(n)))); li.append(s); }
   const achado = cria('div', '', 'achado'), diz = cria('p', '', 'nota'), palco = cria('div', '', 'palco'), tela = cria('canvas'), acoes = cria('div', '', 'linha acoes'), mao = cria('details'), fino = cria('div', '', 'fino'), mais = cria('div', '', 'linha');
   achado.innerHTML = '<div class="grau"><i></i><i></i><i></i><span></span></div><strong></strong>'; diz.setAttribute('role', 'status'); achado.append(diz, cria('progress'), cria('div', '', 'linha lugares'));
   tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'A música em cima e a sua trilha embaixo. Arraste para mover a trilha'); palco.append(tela, cria('span', 'Música'), cria('span', nomeDe(id)));
@@ -569,18 +613,19 @@ function poeDesloc(id, s, achou = null) {
   clearTimeout(voltaTocar); voltaTocar = setTimeout(() => { if (tocando) vaiPara(agora()); }, 250); // o som que já estava na fila sai no lugar antigo; recomeça no novo
 }
 function fechaAjuste() { ajustando?.larga(); ajustando = null; }
-function abreAjuste(id, procura) { fechaAjuste(); abreCorte(false); const w = new Worker('encaixa.js'); ajustando = { id, w, perto: true, mao: !procura, diz: '', larga: () => w.terminate() }; refazLinhas(); $(`#faixas .ajuste[data-id="${id}"]`).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); encaixa(id, procura); }
-async function encaixa(id, procura, perto = deslocS(id)) {
-  const eu = ajustando, musica = ult.id; if (!eu || eu.vai) return; const diz = (t, feito = 0) => { eu.diz = t; eu.feito = feito; pintaAjuste(); }, abreMao = () => { eu.mao = true; const d = $(`#faixas .ajuste[data-id="${id}"] details`); if (d) d.open = true; }; Object.assign(eu, { vai: true, achou: null, procura }); diz('');
-  const d = await new Promise(ok => { eu.w.onerror = e => ok({ erro: e.message || 'O ajudante não abriu' }); eu.w.onmessage = ({ data }) => data.feito === undefined ? ok(data) : diz('', data.feito); eu.w.postMessage({ id, arqs: Object.fromEntries(Object.keys(NOMES).map(x => [x, arqs[x]])), arquivo: arqs[id], procura, perto, desenho: !eu.musica }); });
+function abreAjuste(id, procura, mic) { fechaAjuste(); abreCorte(false); const w = new Worker('encaixa.js'); ajustando = { id, w, perto: true, mic, mao: !procura && !mic, diz: '', larga: () => w.terminate() }; refazLinhas(); $(`#faixas .ajuste[data-id="${id}"]`).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); encaixa(id, procura); }
+async function encaixa(id, procura, perto = ult.minhas[id].mic ?? deslocS(id)) {
+  const folga = ult.minhas[id].mic == null ? 0 : .35, eu = ajustando, musica = ult.id; if (!eu || eu.vai) return; const diz = (t, feito = 0) => { eu.diz = t; eu.feito = feito; pintaAjuste(); }, abreMao = () => { eu.mao = true; const d = $(`#faixas .ajuste[data-id="${id}"] details`); if (d) d.open = true; }; Object.assign(eu, { vai: true, achou: null, procura }); diz('');
+  const d = await new Promise(ok => { eu.w.onerror = e => ok({ erro: e.message || 'O ajudante não abriu' }); eu.w.onmessage = ({ data }) => data.feito === undefined ? ok(data) : diz('', data.feito); eu.w.postMessage({ id, arqs: Object.fromEntries(Object.keys(NOMES).map(x => [x, arqs[x]])), arquivo: arqs[id], procura, perto, folga, desenho: !eu.musica }); });
   if (ajustando !== eu || ult.id !== musica) return; eu.vai = false; if (d.erro) { console.warn(d.erro); abreMao(); return diz('Não consegui comparar os sons neste aparelho. Arraste a trilha até o lugar certo.'); } if (d.musica) { eu.musica = d.musica; eu.minha = d.minha; }
-  if (!procura) return diz(''); if (!d.achou) { eu.achou = { grau: 0, lugares: [] }; abreMao(); return diz(''); }
+  if (!procura) return diz(eu.mic ? GRAVEI : ''); if (eu.mic && !(d.achou?.grau === 3)) return diz(GRAVEI); if (!d.achou) { eu.achou = { grau: 0, lugares: [] }; abreMao(); return diz(''); }
   poeDesloc(id, d.achou.em, d.achou); if (d.achou.grau < 2) abreMao(); if (!tocando) vaiPara(deslocS(id) - 2); // para ouvir a entrada
 }
+const GRAVEI = 'Ouça junto. Se ela soar adiantada ou atrasada, acerte à mão: o app aprende e já desconta nas próximas.';
 // O que o app achou: o quanto confia, o que fazer agora e, quando a parte se repete, os outros lugares para experimentar
 const ACHADO = [['Não achei onde ela entra', 'Arraste a trilha até o lugar certo.'], ['Este é o lugar mais parecido', 'Não tenho certeza. Ouça junto e, se precisar, arraste a trilha.'], ['Esta parte se repete na música', 'Escolhi um dos lugares. Ouça junto e, se não for este, toque em outro.'], ['Encaixei a trilha', 'Ouça junto para confirmar.']];
 function pintaAchado(li, eu, desloc) {
-  const { achou, vai, id } = eu, q = li.querySelector('.achado'), g = achou?.grau, mesma = g === 2 && achou.lugares.length < 2, hora = emSegundos(desloc - comeca()), [a, b] = vai ? [eu.procura ? 'Procurando o lugar certo' : 'Desenhando o som', eu.procura ? 'Comparo as batidas e as notas da sua trilha com as da música.' : ''] : achou ? [ACHADO[mesma ? 1 : g][0], mesma ? 'Pode estar uma batida adiantada ou atrasada. Ouça junto.' : ACHADO[g][1]] : ['A posição da trilha', eu.diz || 'Arraste a trilha no desenho ou use os botões.'];
+  const { achou, vai, id } = eu, q = li.querySelector('.achado'), g = achou?.grau, mesma = g === 2 && achou.lugares.length < 2, hora = emSegundos(desloc - comeca()), [a, b] = vai ? [eu.procura ? 'Procurando o lugar certo' : 'Desenhando o som', eu.procura ? 'Comparo as batidas e as notas da sua trilha com as da música.' : ''] : achou ? [ACHADO[mesma ? 1 : g][0], mesma ? 'Pode estar uma batida adiantada ou atrasada. Ouça junto.' : ACHADO[g][1]] : [eu.diz === GRAVEI ? 'Gravada no tempo da música' : 'A posição da trilha', eu.diz || 'Arraste a trilha no desenho ou use os botões.'];
   const poe = (s, t) => { const e = q.querySelector(s); if (e.textContent !== t) e.textContent = t; }; poe('strong', !vai && g ? `${a}, em ${hora}` : a); poe('.nota', b); const m = q.querySelector('.grau'), p = q.querySelector('progress'), l = q.querySelector('.lugares'), nivel = mesma ? 1 : g; m.hidden = vai || g == null; m.dataset.grau = nivel; poe('.grau span', `Certeza ${['nenhuma', 'baixa', 'média', 'alta'][nivel] || ''}`); p.hidden = !vai; p.value = eu.feito || 0;
   const chave = g === 2 && !mesma && !vai ? achou.lugares.join() : ''; l.hidden = !chave; if (l.dataset.chave !== chave) { l.dataset.chave = chave; l.replaceChildren(...(chave ? achou.lugares : []).map(s => { const t = minutos(Math.max(0, Math.round(s - comeca()))), f = botao(t, 'ficha', () => encaixa(id, true, s), `Experimentar em ${t}`); f.setAttribute('aria-pressed', Math.abs(s - achou.em) < .5); return f; })); }
 }
@@ -1049,14 +1094,14 @@ function marcaTempo() {
 const agora = () => tocando ? Math.max(pos, Math.min(separando ? pronto / TAXA : acaba(), pos + (ctx.currentTime - base) * vel)) : pos;
 async function toca() {
   ligaSom(); ctx.resume(); espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
-  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05; base = prox = ctx.currentTime + .25 + (contando ? roteiroAgora().antes / vel : 0); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
+  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05; base = prox = ctx.currentTime + (gravando ? .7 : .25) + (contando ? roteiroAgora().antes / vel : 0); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
   clearInterval(relogio); relogio = setInterval(() => {
     carrega(meu); marcaTempo(); const t = agora(); if (document.activeElement !== $('#tempo') || !arrasta) $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); segueCifra(t); pintaAjuste();
     if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
     if (t >= acaba() - .005) { pausa(); pos = comeca(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
   }, 60);
 }
-function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); }
+function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
 const mostraTom = () => {
   const conta = semitons ? `${semitons > 0 ? '+' : '−'}${Math.abs(semitons)}` : '', t = ult?.tom, nome = t && nota(t[0]) + (t[1] ? 'm' : ''), antes = semitons; let orig = '';
   if (t) { semitons = 0; orig = nota(t[0]) + (t[1] ? 'm' : ''); semitons = antes; }
@@ -1064,6 +1109,7 @@ const mostraTom = () => {
   $('#original').setAttribute('aria-pressed', !semitons); contaMix();
 };
 async function tom(d) {
+  if (gravando?.fase === 'grava') return;
   semitons = Math.max(-12, Math.min(12, semitons + d)); mostraTom(); if (ult?.acordes) desenhaCifra(); ligaSom(); ctx.resume(); await acerta(); }
 // Tocar mais devagar abaixa o tom. A mesma peça que muda o tom devolve o que a velocidade tirou
 const abreTom = () => ctx.audioWorklet.addModule('tom.js').then(() => Promise.all([mesa, tambor].map(g => new Promise((ok, nao) => {
@@ -1078,6 +1124,7 @@ async function acerta() {
   } catch (e) { console.warn(e); tomNo = null; semitons = 0; mostraTom(); for (const g of [mesa, tambor, estalo]) { g.disconnect(); g.connect(g.espera); g.espera.delayTime.value = 0; } atraso = 0; if (vel !== 1) velocidade(1); if (ult?.acordes) desenhaCifra(); $('#resultado').textContent = 'A mudança de tom e velocidade não abriu neste aparelho.'; }
 }
 function velocidade(v) {
+  if (gravando?.fase === 'grava') return;
   v = Math.round(Math.max(.5, Math.min(1.5, v)) * 20) / 20; const mudou = v !== vel, ia = tocando; if (ia && mudou) pausa(); vel = v;
   $('#vel').textContent = `${Math.round(v * 100)}%`; $('#normal').setAttribute('aria-pressed', v === 1); contaMix(); if (!mudou) return;
   ligaSom(); acerta(); if (ia) toca();
