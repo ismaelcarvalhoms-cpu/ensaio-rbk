@@ -19,6 +19,7 @@ import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
 import { decodifica, desembrulha, pacotesDe, temFaixas, pacote, aperta, solta as soltaFaixas, tiraPacote, abreFaixas, traz } from './cofre.js';
 import { nuvem as abreNuvem } from './nuvem.js';
 import { igual as iguais, semLeitura } from './junta.js';
+import { mede as medeDesenho, vale as valeDesenho, trilhas as trilhasGrandes, miniatura, exemplo } from './inicio.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitar', piano: 'Piano', outros: 'Outros' };
 const DIZ = { placa: 'placa de vídeo', nucleos: 'processador', simples: 'processador, modo econômico' };
@@ -268,19 +269,46 @@ function pintaDemo() {
   const li = cria('li'), a = cria('button', '', 'abre'); a.append(cria('b', d.titulo), cria('small', 'Música de demonstração, já separada. Toque para ouvir.')); a.onclick = () => { a.disabled = true; recebe(d.codigo).finally(pintaDemo); }; li.append(a); $('#demo ul').replaceChildren(li);
 }
 document.addEventListener('demo', () => { const d = demonstracao(), m = d && musicas().find(m => m.demo && m.veio === d.codigo); if (m && m.ate !== d.ate) anota({ ...m, ate: d.ate }); pintaLista(); });
-const detalhe = m => `${m.artista ? `${m.artista}, ` : semNome(m) && m.arquivo ? `${m.arquivo}, ` : ''}${minutos(durou(m))}, ${noDrive(m)}${m.veio && !m.ficou ? `, ${m.demo ? 'demonstração, ' : ''}sai do app em ${diasPara(m.ate)}` : ''}`;
+const detalhe = m => `${m.artista ? `${m.artista}, ` : semNome(m) && m.arquivo ? `${m.arquivo}, ` : ''}${minutos(durou(m))}${aindaAnda(m) ? `, ${noDrive(m)}` : onde(m.id).longe ? ', no Google Drive' : ''}${m.veio && !m.ficou ? `, ${m.demo ? 'demonstração, ' : ''}sai do app em ${diasPara(m.ate)}` : ''}`;
+const aindaAnda = m => dizendo.has(m.id) || drive?.subindo?.id === m.id, tomDe = m => { if (!m.tom) return ''; const antes = semitons; semitons = m.jeito?.semitons || 0; const t = nota(m.tom[0]) + (m.tom[1] ? 'm' : ''); semitons = antes; return t; }, bpmDe = m => m.pulso?.bpm ? Math.round(m.pulso.bpm * (m.jeito?.vel || 1)) : 0;
+/* A vitrine: a última música aberta, com as seis trilhas dela. Sem música nenhuma, um exemplo. Os desenhos do som são medidos aos poucos, com o app parado, e ficam guardados */
+const desenhos = () => le('desenhos', {}), desenhoDe = id => { const d = desenhos()[id]; return valeDesenho(d) ? d : ''; };
+function pintaVitrine(l) {
+  const m = l.find(m => m.id === le('recente', '')) || l[0], d = m && desenhoDe(m.id), chave = JSON.stringify(m ? [m.id, m.nome, m.artista, durou(m), tomDe(m), bpmDe(m), d] : 0); $('#vazio').classList.toggle('nova', !m);
+  for (const v of document.querySelectorAll('.vitrine')) {
+    if (v.dataset.chave === chave) continue; v.dataset.chave = chave; const topo = cria('div', '', 'vTopo'), quem = cria('div'), t = cria('div', '', 'vTrilhas'); t.innerHTML = trilhasGrandes(m ? d : exemplo());
+    if (!m) { quem.append(cria('h2', 'Cada instrumento separado, para você estudar no seu ritmo.')); topo.append(quem); v.replaceChildren(topo, t); continue; }
+    const b = botao('', 'vAbre', () => abreDaLista(m.id), `Abrir ${doisNomes(m)}`), dados = cria('p', '', 'vDados'); b.innerHTML = icone('M8 5.500v13l11-6.500z'); t.onclick = () => abreDaLista(m.id);
+    dados.append(cria('span', [m.artista, minutos(durou(m))].filter(Boolean).join(', ')), ...tomDe(m) ? [cria('span', `Tom ${tomDe(m)}`)] : [], ...bpmDe(m) ? [cria('span', `${bpmDe(m)} BPM`)] : []); quem.append(cria('small', le('recente', '') === m.id ? 'Última que você abriu' : 'Sua música mais nova'), cria('h2', m.nome), dados); topo.append(quem, b); v.replaceChildren(topo, t);
+  }
+}
+let medindo = false, esperaDesenho = 0; const semDesenho = new Set(), podeMedir = () => !rodando && !tocando && !gravando && !chegando && !document.hidden;
+const desenhaDepois = (ms = 2500) => { clearTimeout(esperaDesenho); esperaDesenho = setTimeout(desenhaFaltam, ms); };
+async function desenhaFaltam() {
+  const falta = () => { const r = le('recente', ''), l = musicas().filter(m => m.id && !desenhoDe(m.id) && !semDesenho.has(m.id) && !onde(m.id).longe && !fila.some(i => i.id === m.id)); return l.find(m => m.id === r) || l[0]; }; let m = falta(); if (medindo || !m) return; if (!podeMedir()) return desenhaDepois(15000); medindo = true;
+  try { for (; m && podeMedir(); m = falta()) { let d = null; try { d = await medeDesenho(m, () => !podeMedir()); } catch (e) { console.warn(e); } if (!d) { if (podeMedir()) semDesenho.add(m.id); continue; } const tem = new Set(musicas().map(x => x.id)); if (!tem.has(m.id)) continue; guarda('desenhos', { ...Object.fromEntries(Object.entries(desenhos()).filter(([id]) => tem.has(id))), [m.id]: d }); poeMiniatura(m.id, d); pintaVitrine(naTela()); } } finally { medindo = false; } if (falta()) desenhaDepois(15000);
+}
+const poeMiniatura = (id, d) => { const e = $('#musicas').querySelector(`li[data-id="${id}"] .mini`); if (e) e.innerHTML = miniatura(d); }, naTela = () => musicas().filter(m => !convidado() || m.veio);
+const abreDaLista = id => { const m = busca(id); if (m) return ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e instanceof Aviso) alerta(e.message); else if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); }); };
+// Os três pontos de cada música: o que ela ocupa, salvar e apagar
+function opcoesDaMusica(id) {
+  const m = busca(id); if (!m) return; const { longe } = onde(id), diz = noDrive(m);
+  folha(m.nome, `${diz[0].toUpperCase()}${diz.slice(1)}. ${longe ? 'Baixe para ouvir sem internet.' : 'Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar ou mandar para o grupo.'}`,
+    longe ? ['Baixar para este aparelho', () => trazParaCa([id]), 'bt'] : ['Salvar em um arquivo', async () => { if (!semNome(m) || await pedeNome(id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(id)); }, 'bt'],
+    ['Apagar', () => drive?.tem(id) ? perguntaApaga(id) : folha(`Apagar "${m.nome}"?`, 'Ela sai deste aparelho, com os ajustes, e não dá para desfazer.', ['Apagar', async () => { await apaga(id); pintaLista(); }, 'bt claro perigo'], ['Cancelar']), 'bt claro perigo'], ['Fechar']);
+}
 // O andamento do Drive muda toda hora: troca só os textos, para não atrapalhar quem está tocando nos botões
 function pintaLeve() { const l = musicas().filter(m => !convidado() || m.veio), li = [...$('#musicas').children]; if (li.length !== l.length || li.some((e, i) => e.dataset.id !== l[i].id)) return pintaLista(); li.forEach((e, i) => { const t = e.querySelector('small'), d = detalhe(l[i]); if (t.textContent !== d) t.textContent = d; }); pintaDrive(l); }
 function pintaLista() {
   pintaDemo();   $('#filaQuadro').hidden = !fila.length; const soLink = fila.length > 0 && fila.every(i => i.link); $('#filaQuadro h2').textContent = soLink ? 'Abrindo a música' : 'Separando'; $('#filaQuadro .nota').hidden = soLink; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
   const l = musicas().filter(m => !convidado() || m.veio); $('#guardadas').hidden = !l.length; titulo();
+  pintaVitrine(l); $('#quantas').textContent = l.length > 1 ? l.length : ''; const feitos = desenhos();
   $('#musicas').replaceChildren(...l.map(m => {
-    const li = cria('li'), gera = cria('small', escrevendo?.id === m.id ? escrevendo.diz : '', 'gera'), a = cria('button', '', 'abre'), { longe } = onde(m.id), g = cria('button', longe ? 'Baixar' : 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.nome), cria('small', detalhe(m)), gera);
-    g.disabled = x.disabled = !!salvando || dizendo.has(m.id); g.setAttribute('aria-label', longe ? `Baixar para ouvir sem internet: ${m.nome}` : `Salvar em um arquivo: ${m.nome}`); g.onclick = async () => { if (longe) return trazParaCa([m.id]); if (!semNome(m) || await pedeNome(m.id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(m.id)); };
-    a.onclick = () => ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e instanceof Aviso) alerta(e.message); else if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); });
-    let certo = 0; x.setAttribute('aria-label', `Apagar: ${m.nome}`); x.onclick = async () => { if (drive?.tem(m.id)) return perguntaApaga(m.id); if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); await apaga(m.id); pintaLista(); };
-    li.append(a, g, x); return li;
-  }));
+    const li = cria('li'), a = cria('button', '', 'abre'), mini = cria('span', '', 'mini'), quem = cria('span', '', 'quem1'), dados = cria('span', '', 'dados'), x = botao('', 'mais', () => opcoesDaMusica(m.id), `Opções de ${m.nome}`), tom = tomDe(m), bpm = bpmDe(m); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true');
+    mini.innerHTML = miniatura(valeDesenho(feitos[m.id]) ? feitos[m.id] : ''); mini.classList.toggle('longe', !!onde(m.id).longe); quem.append(cria('b', m.nome), cria('small', detalhe(m)), cria('small', escrevendo?.id === m.id ? escrevendo.diz : '', 'gera'));
+    if (tom) { dados.append(cria('b', tom)); dados.lastChild.title = 'Tom'; } if (bpm) { dados.append(cria('small', bpm)); dados.lastChild.title = 'BPM'; } a.append(mini, quem, dados); a.onclick = () => abreDaLista(m.id);
+    x.innerHTML = icone('M12 5.500h.01M12 12h.01M12 18.500h.01'); x.disabled = !!salvando || dizendo.has(m.id); li.append(a, x); return li;
+  })); desenhaDepois();
   const faltam = l.filter(m => !m.salva && !drive?.tem(m.id)).length; $('#salvaTodas').hidden = faltam < 2; $('#salvaTodas').disabled = !!salvando; $('#salvaTodas').textContent = `Salvar as ${faltam} que faltam`;
   const semLetra = l.filter(m => !m.letra && !m.semVoz && !onde(m.id).longe).length; $('#todasLetras').hidden = semLetra < 2; $('#todasLetras').disabled = !!escrevendo; $('#todasLetras').textContent = escrevendo ? `Gerando a letra de "${escrevendo.nome}"` : `Gerar a letra das ${semLetra} que faltam`;
   pintaDrive(l); const usa = l.reduce((s, m) => s + ocupa(m), 0); const aqui = l.filter(m => !onde(m.id).longe).length; $('#espaco').textContent = aqui ? `${aqui} ${aqui === 1 ? 'música ocupa' : 'músicas ocupam'} ${giga(usa)} neste aparelho.` : '';
@@ -318,7 +346,7 @@ const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
   guardaNome(); musica = busca(musica.id) || musica; if (!ate && musica.id && !await temFaixas(musica) && (onde(musica.id).longe || drive?.tem(musica.id) || await pacote(musica, 'som'))) return abreGuardada(musica);
-  if (chegando && chegando.id !== musica.id) chegando.para(); await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); // some se o navegador limpou os arquivos
+  if (chegando && chegando.id !== musica.id) chegando.para(); await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); if (busca(musica.id)) guarda('recente', musica.id); // some se o navegador limpou os arquivos
   revisao.fecha(); pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = (atual?.id === musica.id && atual.pronto) || (chegando?.id === musica.id && chegando.pronto); // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
@@ -1222,8 +1250,8 @@ const noDrive = m => {
 function pintaDrive(l) {
   const q = $('#drive'), { estado, diz, conta, mexendo, faltam, quando } = drive || {}; q.hidden = !drive || convidado() || !['solto', 'ligado', 'semrede'].includes(estado) || (estado === 'semrede' && !l.some(m => drive.tem(m.id))); const longe = l.filter(m => onde(m.id).longe && !dizendo.has(m.id));
   $('#trazTodas').hidden = longe.length < 2 || !!trazendoTodas; $('#trazTodas').textContent = `Baixar as ${longe.length} do Drive para ouvir sem internet (${giga(longe.reduce((s, m) => s + onde(m.id).longe, 0))})`; if (q.hidden) return;
-  const solto = estado === 'solto', frase = solto ? 'Ligue o seu Google Drive: as músicas e os ajustes aparecem prontos no celular e no computador.' : diz || (mexendo ? faltam ? `Guardando no Drive. ${faltam === 1 ? 'Falta 1 música' : `Faltam ${faltam} músicas`}.` : 'Conferindo o Drive' : quando ? `Tudo igual em todos os seus aparelhos. Conferido às ${new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : 'Conferindo o Drive');
-  q.dataset.estado = estado; $('#driveDiz').textContent = frase; $('#driveBt').textContent = solto ? 'Ligar o Google Drive' : 'Opções'; $('#driveBt').className = solto ? 'bt claro' : 'pil'; $('#driveTitulo').hidden = solto; $('#driveTitulo').title = conta || '';
+  const solto = estado === 'solto', frase = solto ? 'Ligue o seu Google Drive: as músicas e os ajustes aparecem prontos no celular e no computador.' : diz || (mexendo ? faltam ? `Guardando no Drive. ${faltam === 1 ? 'Falta 1 música' : `Faltam ${faltam} músicas`}.` : 'Conferindo o Drive' : quando ? `Tudo igual nos seus aparelhos, às ${new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : 'Conferindo o Drive');
+  q.dataset.estado = estado; $('#driveDiz').textContent = frase; $('#driveBt').textContent = solto ? 'Ligar o Google Drive' : 'Opções'; $('#driveBt').className = solto ? 'bt claro' : 'pil'; $('#driveTitulo').hidden = solto; $('#driveBt').setAttribute('aria-label', solto ? 'Ligar o Google Drive' : 'Opções do Google Drive'); $('#driveTitulo').title = conta || '';
 }
 function folha(titulo, frase, ...botoes) { const j = cria('dialog', '', 'folha'), h = cria('h2', titulo); j.append(h, cria('p', frase, 'nota'), ...botoes.map(([t, f, classe = 'bt claro']) => botao(t, classe, () => { j.close(); f?.(); }))); j.onclose = () => j.remove(); document.body.append(j); j.showModal(); return j; }
 $('#driveBt').onclick = () => {
