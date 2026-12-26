@@ -12,7 +12,7 @@ test('com os tempos, segue cada linha; a regulagem acelera desde o começo', () 
 test('o acerto da pessoa vale naquele ponto e dali em diante, também com a regulagem', () => {
   const c = caminho(Array(20).fill('x'), 210), m = marcaAqui([], 50, 7); perto(onde(c, 50, m), 7); perto(onde(c, 60, m), 8); perto(onde(c, 50, m, 1.3), 7); perto(onde(c, 60, m, 2), 9);
   const d = marcaAqui(m, 100, 15); perto(onde(c, 50, d), 7); perto(onde(c, 100, d), 15); assert.ok(onde(c, 75, d) > 9 && onde(c, 75, d) < 13);
-  assert.deepEqual(marcaAqui(d, 52, 6), [[52, 6], [100, 15]]); assert.deepEqual(marcaAqui(d, 80, 3), [[80, 3], [100, 15]]); // perto demais, ou fora de ordem
+  assert.deepEqual(marcaAqui(d, 52, 6), [[52, 6], [100, 15]]); assert.equal(marcaAqui(d, 80, 3).length, 3); // perto demais troca; longe, soma
 });
 const cifra = ['', 'Firme nas promessas do meu Salvador', 'Cantarei louvores ao meu Criador', '', 'Fico pelos séculos do seu amor', 'Firme nas promessas de Jesus', 'Linha que só existe aqui', 'Outra parte da canção', 'Mais um verso para cantar'];
 const lrc = ['[00:10.00] Firme nas promessas do meu salvador', '[00:15.50] Cantarei louvores ao meu criador!', '[00:21.00] Fico pelos seculos do seu amor', '[00:26.00] Firme, nas promessas de Jesus', '[00:40.00]', '[00:44.00] Outra parte da canção', '[00:50.00] Mais um verso para cantar'].join('\n');
@@ -23,4 +23,12 @@ test('só usa a gravação que casa com a cifra e com a duração do vídeo', as
   const x = (duration, syncedLyrics, id) => ({ id, duration, syncedLyrics }); assert.equal(escolheTempos(cifra, [x(60, lrc)], 200), null); assert.equal(escolheTempos(cifra, [x(60, '[00:01.00] nada a ver com isto')], 60), null); assert.equal(escolheTempos(cifra, [x(60, null)], 60), null);
   assert.equal(escolheTempos(cifra, [x(70, lrc.replaceAll('[00:1', '[00:0')), x(61, lrc)], 60)[0][0], 10);
   const pedidos = [], todas = await gravacoes({ titulo: 'Firme', artista: 'Harpa' }, async u => { pedidos.push(decodeURIComponent(u.split('q=')[1])); return Response.json([x(60, lrc, 1)]); }); assert.deepEqual(pedidos, ['Firme Harpa', 'Firme']); assert.equal(todas.length, 1);
+});
+test('uma parte que a música repete e a cifra escreve uma vez: marcar mais acima volta para lá, sem estragar o que veio antes', () => {
+  const c = caminho(Array(20).fill('x'), 210), m = marcaAqui(marcaAqui([], 50, 5), 120, 3); perto(onde(c, 50, m), 5); perto(onde(c, 110, m), 11); perto(onde(c, 120, m), 3); perto(onde(c, 140, m), 5);
+  const n = marcaAqui(m, 160, 9); perto(onde(c, 160, n), 9); perto(onde(c, 120, n), 3); perto(onde(c, 50, n), 5);
+});
+test('entre registros da mesma duração, vale o que concorda com outros e sai o que passa do fim da música', () => {
+  const mais = s => lrc.replace(/\[00:(\d\d)/g, (_, x) => `[00:${String(+x + s).padStart(2, '0')}`), x = (id, syncedLyrics) => ({ id, duration: 58, syncedLyrics });
+  assert.equal(escolheTempos(cifra, [x(1, mais(5)), x(2, lrc), x(3, lrc)], 58)[0][0], 10); assert.equal(escolheTempos(cifra, [x(1, mais(9))], 50), null);
 });
