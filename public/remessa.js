@@ -11,7 +11,7 @@ export const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA; // n
 const mega = b => (b / 1e6).toFixed(1).replace('.', ',');
 
 // O que vai junto com a música. Fica de fora o que só vale neste aparelho
-export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, ...dados } = m; return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
+export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
 // A trilha autoral sai já no lugar dela, do começo ao fim da música
 const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
 /* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */
@@ -19,7 +19,7 @@ export function recorta(d) {
   if (!d.corte) return d; const { corte: [a, b], ...x } = d, h = t => +Math.max(0, t - a).toFixed(3), dentro = t => t >= a - .05 && t < b; x.dura = Math.round((b - a) * TAXA) / TAXA;
   if (d.minhas) x.minhas = inteiras(d.minhas, Math.round(x.dura * TAXA));
   if (d.acordes) x.acordes = d.acordes.filter(([t], i) => t < b && (d.acordes[i + 1]?.[0] ?? d.dura) > a).map(([t, ...r]) => [h(t), ...r]);
-  if (d.pulso) x.pulso = { ...d.pulso, lista: d.pulso.lista.filter(p => dentro(p[0])).map(([t, um]) => [h(t), um]) };
+  if (d.pulso) x.pulso = { ...d.pulso, lista: d.pulso.lista.filter(p => dentro(p[0])).map(([t, um]) => [h(t), um]), duvida: d.pulso.duvida?.filter(([p, z]) => p < b && z > a).map(([p, z]) => [h(p), h(Math.min(b, z))]) };
   if (d.partes) x.partes = d.partes.filter(p => dentro(p[0])).map(([t, parte]) => [h(t), parte]);
   if (d.letra) x.letra = { ...d.letra, linhas: d.letra.linhas.map(l => l.filter(p => dentro(p[0])).map(([t, ...r]) => [h(t), ...r])).filter(l => l.length), ...(d.letra.ouvidas && { ouvidas: d.letra.ouvidas.filter(p => dentro(p[0])).map(([t, z, p]) => [h(t), h(z), p]) }) };
   return x;

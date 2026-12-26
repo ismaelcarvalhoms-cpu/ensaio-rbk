@@ -10,6 +10,7 @@ import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink
 import { sobeJunto } from './limpa.js';
 import { matriz } from './lado.js';
 import { PARTES, ADIANTA, roteiro, noCompasso, abreFalas } from './guia.js';
+import { mesa as mesaMetronomo } from './mesa.js';
 import { registra, fazendo, convidado, demonstracao } from './acesso.js';
 import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
 const $ = s => document.querySelector(s);
@@ -293,7 +294,7 @@ async function salva(m) {
   } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
 }
 $('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva)) if (!await salva(m)) break; };
-function vaiParaLista() { pausa(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); }
+function vaiParaLista() { revisao.fecha(); pausa(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, tambor, estalo, tomNo = null,  ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isoladas = [];
@@ -304,7 +305,7 @@ const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
   guardaNome(); musica = busca(musica.id) || musica; await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); // some se o navegador limpou os arquivos
-  pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
+  revisao.fecha(); pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = atual?.id === musica.id && atual.pronto; // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
   pos = comeca(); isoladas = []; cortando = null; saindo = false; marcando = false; fechaAjuste(); enderecos = {}; falhouMinha = ''; if (semitons) tom(-semitons); mostraTom(); velocidade(1);
@@ -324,7 +325,7 @@ const ICONE_SOM = icone('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4.2 4.2 0 0 1 0 6
 let enderecos = {}; // de onde cada trilha é baixada
 function fazLinhas() {
   botoes = {}; marcas = {}; const l = [linhaGeral()]; for (const id of trilhas()) { l.push(fazLinha(id)); if (!NOMES[id]) l.push(linhaAjuste(id)); }
-  $('#faixas').classList.toggle('separando', separando); $('#faixas').replaceChildren(...l, linhaAdiciona()); linhasMarca(); pintaSaida();
+  $('#faixas').classList.toggle('separando', separando); $('#faixas').replaceChildren(...l, linhaAdiciona()); linhasMarca(); pintaRevisa(); pintaSaida();
 }
 function refazLinhas() { fazLinhas(); pintaOndas(); isola(isoladas); pintaAjuste(); }
 function fazLinha(id) {
@@ -350,7 +351,7 @@ const comCerteza = (b, faz) => { const antes = b.textContent; let certo = 0; b.o
 /* O metrônomo e a voz guia são trilhas enquanto estão ligados: têm volume, som e saída próprios, e não entram no destaque nem nas mixagens guardadas */
 let marcas = {}, guia = false, falas = null; // falas: os sons da voz guia, abertos na primeira vez
 const MARCAS = { metro: { nome: 'Metrônomo', padrao: 80, liga: () => clique }, guia: { nome: 'Voz guia', padrao: 100, liga: () => guia } }, forcaMarca = (id, cheio) => ligadas[id] === false ? 0 : cheio * ((niveis[id] ?? MARCAS[id].padrao) / 100) ** 2;
-const forcaMetro = () => forcaMarca('metro', 1.6), forcaGuia = () => forcaMarca('guia', 1.1), roteiroAgora = () => roteiro(ult.pulso.lista, ult.partes, comeca(), acaba());
+const forcaMetro = () => mudoClique ? 0 : forcaMarca('metro', 1.6), forcaGuia = () => forcaMarca('guia', 1.1), roteiroAgora = () => roteiro(ult.pulso.lista, ult.partes, comeca(), acaba());
 function linhasMarca() {
   for (const id in MARCAS) {
     if (!MARCAS[id].liga() || !comCompasso() || separando) { marcas[id]?.remove(); delete marcas[id]; continue; } if (marcas[id]) continue;
@@ -421,7 +422,7 @@ function pintaSaida() {
 /* Cortar a música: as duas pontas correm sobre o som inteiro. Nada é apagado, então dá para puxar de volta quando quiser */
 let geral = null, cortando = null; // cortando: [começo, fim] enquanto o corte está aberto
 function abreCorte(sim) {
-  if (!!cortando === sim) return; const d0 = mostraDe(), a0 = mostraAte(); cortando = sim ? [comeca(), acaba()] : null; geral.replaceWith(linhaGeral()); poeAgulha(agora()); pintaMarcas(); if (ult.corte) {
+  if (!!cortando === sim) return; const d0 = mostraDe(), a0 = mostraAte(); cortando = sim ? [comeca(), acaba()] : null; geral.replaceWith(linhaGeral()); poeAgulha(agora()); pintaMarcas(); pintaRevisa(); if (ult.corte) {
     // mudou a escala: estica o desenho que já existe e mede de novo
     const d1 = mostraDe(), passo = (mostraAte() - d1) / COLUNAS; for (const id in forcas) { const f = forcas[id]; forcas[id] = f.map((_, i) => f[Math.floor((d1 + (i + .5) * passo - d0) / (a0 - d0) * COLUNAS)] || 0); } comecaOndas();
   }
@@ -591,22 +592,27 @@ const escala = () => { const t = ult?.tom; if (!t) return SUS; const maior = (t[
 const nota = n => escala()[(n + semitons + 24) % 12];
 const nomeAcorde = ([, f, t, b]) => f < 0 ? '–' : nota(f) + (typeof t === 'string' ? t : TIPOS[t][0]) + (b >= 0 ? '/' + nota(b) : '');
 // Acordes e batidas de uma música guardada. Roda uma vez só por música, também para a que não está aberta
-const descobrindo = new Map();
+const descobrindo = new Map(), jaOuviu = new Set();
+// Falta ouvir as batidas, ou elas são de antes da inteligência nova (v: 2). O que a pessoa corrigiu à mão ninguém troca, e a música que veio por link fica como chegou
+const precisaPulso = m => m.pulso ? !m.pulso.v && !m.pulso.mao && !m.veio && !jaOuviu.has(m.id) : m.semPulso !== 2 && !jaOuviu.has(m.id);
 async function descobre(id, avisa) {
   await descobrindo.get(id);
   const vai = (async () => {
     const poe = x => { const m = busca(id); if (!m) return null; anota({ ...m, ...x }); avisa?.(busca(id)); return m; }; let m = busca(id);
     if (m && !m.acordes) { const d = await ajuda('cifra.js', { type: 'module' }, id); if (d.erro) console.warn(d.erro); m = poe({ acordes: d.lista || [], tom: d.tom || null }) && busca(id); }
-    if (m && !m.pulso && !m.semPulso) {
+    if (m && precisaPulso(m)) {
       const arqs = {}, pasta = await pastaDe(id); for (const f in NOMES) arqs[f] = await (await pasta.getFileHandle(f + '.wav')).getFile();
-      const d = await ajuda('batida.js', {}, { arqs, acordes: m.acordes }); if (d.erro) console.warn(d.erro); poe({ pulso: d.pulso || null, semPulso: !d.pulso });
+      let d = await ajuda('marca.js', { type: 'module' }, { arqs }); jaOuviu.add(id); if (!busca(id)?.pulso?.mao) {
+        if (!d.erro) poe({ pulso: d.pulso, semPulso: d.pulso ? false : 2 }); // sem internet para buscar a inteligência, vale a conta antiga até a próxima vez
+        else { console.warn(d.erro); if (!m.pulso && !m.semPulso) { d = await ajuda('batida.js', {}, { arqs, acordes: m.acordes }); if (d.erro) console.warn(d.erro); poe({ pulso: d.pulso || null, semPulso: !d.pulso }); } }
+      }
     }
   })().catch(e => console.warn(e)); descobrindo.set(id, vai); await vai; if (descobrindo.get(id) === vai) descobrindo.delete(id);
   avisa?.(busca(id));
 }
 function cifra() {
   const id = ult.id; naHora = -1; $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Descobrindo os acordes'; contaPulso(); if (ult.acordes) desenhaCifra();
-  descobre(id, m => { if (!m || ult.id !== id || separando) return; const antes = ult; ult = m; if (m.acordes && !antes.acordes) desenhaCifra(); contaPulso(); if (m.pulso && !antes.pulso) zeraClique(); });
+  descobre(id, m => { if (!m || ult.id !== id || separando) return; const antes = ult; ult = m; if (m.acordes && !antes.acordes) desenhaCifra(); contaPulso(); if (m.pulso && m.pulso !== antes.pulso && JSON.stringify(m.pulso) !== JSON.stringify(antes.pulso)) { zeraClique(); if (tocando) marcaTempo(); revisao.refaz(); } });
 }
 function desenhaCifra() {
   const tem = ult.acordes.some(a => a[1] >= 0); $('#acordes').hidden = !tem;
@@ -832,7 +838,7 @@ async function fazLetra(id, { modelo = 'leve', nome, denovo } = {}) {
   } catch (e) { if (!(e instanceof Cancelou)) { console.warn(e); aviso = /fetch|network|load|50\d|429/i.test(e.message) ? 'O download falhou. Confira a internet e tente de novo.' : /memory|alloc/i.test(e.message) ? 'Faltou memória neste aparelho. Gere a letra pelo computador.' : 'Não consegui gerar a letra. Tente de novo.'; } return false; } finally { escrevendo = null; pintaLista(); if (ult) pintaLetra(); if (deu && !(aba === 'letra' && ult?.id === id && !$('#ouve').hidden)) avisa(ult?.id === id ? 'A letra ficou pronta' : `A letra de "${busca(id)?.nome}" ficou pronta`, 'Ver a letra', async () => { const m = busca(id); if (!m) return; try { if (ult?.id !== id || $('#ouve').hidden) await ouvir(m); poeAba('letra'); } catch (e) { console.warn(e); } }, 15000); }
 }
 // A letra é gerada, mostra quanto falta e aparece pronta no mesmo lugar: a aba Letra e cifra
-function poeAba(a) { aba = a; if (a === 'trilhas') corrigindo = false; pintaLetra(); naHora = -1; if (ult) segueCifra(agora()); if (a === 'letra') scrollTo(0, 0); } // a fileira de acordes não rola enquanto está escondida
+function poeAba(a) { aba = a; if (a === 'letra') revisao.fecha(); if (a === 'trilhas') corrigindo = false; pintaLetra(); naHora = -1; if (ult) segueCifra(agora()); if (a === 'letra') scrollTo(0, 0); } // a fileira de acordes não rola enquanto está escondida
 $('#abaTrilhas').onclick = () => poeAba('trilhas'); $('#abaLetra').onclick = () => poeAba('letra');
 const ETAPAS = ['Baixar a inteligência da letra', 'Ouvir a voz separada', 'Conferir a letra na internet'];
 function contaLetra() {
@@ -963,9 +969,21 @@ async function comecaLimpo(meu) {
 }
 
 /* Metrônomo: toca em cima das batidas achadas na música, não num BPM fixo */
-let clique = false, estalos = new Set(), sonsClique = null, proxima = 0, dizer = [], contando = false; // dizer: as falas que faltam. contando: a música vai começar, e a contagem vem antes dela
+let mudoClique = false, clique = false, estalos = new Set(), sonsClique = null, proxima = 0, dizer = [], contando = false; // dizer: as falas que faltam. contando: a música vai começar, e a contagem vem antes dela
 const comCompasso = () => ult?.pulso?.lista?.length;
-function contaPulso() { const p = ult?.pulso || (ult?.semPulso ? null : undefined); const diz = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara', b = $('#metro'); $('#bpm').textContent = p ? Math.round(p.bpm) : ''; b.title = diz; b.setAttribute('aria-label', `Metrônomo. ${diz}`); b.disabled = !p; b.setAttribute('aria-pressed', clique && !!p); const g = $('#guia'); g.disabled = !p; g.title = p ? 'Conta a entrada e avisa as partes da música' : diz; g.setAttribute('aria-pressed', guia && !!p); linhasMarca(); }
+/* A revisão do metrônomo, na mesa.js. Na linha dele ficam o botão e, em amarelo, os trechos que o app não ouviu bem */
+let olhando = null; const arquivos = async id => { const pasta = await pastaDe(id), a = {}; for (const f in NOMES) a[f] = await (await pasta.getFileHandle(f + '.wav')).getFile(); return a; };
+const revisao = mesaMetronomo({ cria, botao, painel: $('.toca'), app: {
+  pulso: () => ult.pulso, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => toca(), pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba, emSegundos: t => emSegundos(t - comeca()), cala: sim => { mudoClique = sim; if (ctx) volumes(); }, liga: () => { ligadas.metro = true; },
+  grava: pulso => { const m = busca(ult.id); if (!m) return; anota({ ...m, pulso: { ...pulso, mao: true }, salva: 0 }); ult = busca(ult.id); contaPulso(); pintaLista(); contaMix(); if (tocando) { zeraClique(); marcaTempo(); } },
+  ouve: async (trecho, anda) => { const d = await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), trecho }, anda); if (d.erro) console.warn(d.erro); return d.pulso; },
+  desenho: async () => (await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), desenho: true })).desenho, mostraTrecho: t => { olhando = t && [...t]; pintaRevisa(); }, fechou: () => { pintaRevisa(); marcas.metro?.querySelector('.isola')?.focus({ preventScroll: true }); } } });
+function pintaRevisa() {
+  if (!marcas.metro) return revisao.fecha(); const li = marcas.metro, onda = li.children[1], d = ult.pulso.duvida || [], aberta = revisao.aberta(), em = t => `${(Math.max(0, Math.min(1, noDesenho(t))) * 100).toFixed(2)}%`, pinta = (cor, [a, z]) => `linear-gradient(90deg,#0000 ${em(a)},${cor} 0 calc(${em(z)} + 2px),#0000 0)`;
+  let b = li.querySelector('.isola'); if (!b) { b = botao('Revisar', 'isola', () => revisao.aberta() ? revisao.fecha() : revisao.abre()); li.append(b); } b.setAttribute('aria-expanded', aberta); b.classList.toggle('falta', !!d.length); b.title = d.length ? `Corrigir as batidas. ${d.length === 1 ? 'Um trecho' : `${d.length} trechos`} para conferir` : 'Corrigir as batidas'; b.setAttribute('aria-label', `Revisar o metrônomo${d.length ? `. ${d.length} para conferir` : ''}`);
+  onda.style.backgroundImage = [...aberta && olhando ? [pinta('var(--olha)', olhando)] : [], ...d.map(x => pinta('var(--duvida)', x))].join(',');
+}
+function contaPulso() { const p = ult?.pulso || (ult?.semPulso ? null : undefined); const diz = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara', b = $('#metro'); $('#bpm').textContent = p ? Math.round(p.bpm) : ''; b.title = diz; b.setAttribute('aria-label', `Metrônomo. ${diz}`); b.disabled = !p; b.setAttribute('aria-pressed', clique && !!p); const g = $('#guia'); g.disabled = !p; g.title = p ? 'Conta a entrada e avisa as partes da música' : diz; g.setAttribute('aria-pressed', guia && !!p); linhasMarca(); pintaRevisa(); }
 function zeraClique() { for (const s of estalos) { try { s.stop(); } catch {} } estalos.clear(); const t = agora() + .02; proxima = comCompasso() ? ult.pulso.lista.findIndex(b => b[0] >= t) : -1; dizer = guia && comCompasso() ? roteiroAgora().falas.filter(f => contando || f[0] >= t) : []; contando = false; }
 function marcaTempo() {
   while (guia && falas && dizer.length) {

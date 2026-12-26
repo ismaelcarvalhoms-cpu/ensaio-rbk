@@ -7,6 +7,7 @@ App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo 
 - `public/dev/`: assinatura da iMoisés-Conecta (mascote e fonte Manrope), usada na abertura e no rodapé
 - `public/pecas/`: motor de IA e mudança de tom; licenças em `LICENCAS.txt`
 - `public/remessa.js`: prepara e sobe as trilhas de um link; serve ao Enviar e ao acesso criado no ADM, que pode levar uma música junto (`/api/m?c=CODIGO#visita=SENHA`). O pacote é preparado assim que a música abre e fica guardado no aparelho, em `link.zip`
+- `public/marca.js` e `public/compasso.js`: acham as batidas e o tempo 1 com o modelo Beat This! pequeno; `batida.js` é a conta antiga, que vale quando o modelo não baixa. `public/mesa.js` e `public/revisa.js`: a revisão do metrônomo. O campo `pulso.lista` é a grade que o metrônomo e a voz guia seguem; `pulso.auto` guarda a do app, para desfazer
 - `api/_blob.js`: o acesso ao Vercel Blob. A música de demonstração (ação `demo` de `api/acesso.js`) é um link com o prazo esticado para 30 dias
 - `api/m.js`: os links do Enviar. As trilhas e o nome ficam 7 dias no Vercel Blob (armazenamento público, variável `BLOB_READ_WRITE_TOKEN`)
 - `api/acesso.js` e `api/_acesso.js`: a entrada com senha e a área de ADM (`public/adm.html`). Precisam de um banco Neon ligado ao projeto na Vercel (`DATABASE_URL`; as tabelas `ensaio_dados` e `ensaio_registro` se criam sozinhas) e da variável `ADM_CHAVE`, que cria o primeiro ADM e serve para quem esqueceu a senha. Sem eles, o app abre sem pedir senha. IP, cidade e registros se apagam em 90 dias
