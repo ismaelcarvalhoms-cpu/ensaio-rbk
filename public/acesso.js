@@ -9,7 +9,7 @@ const DIZ = {
   senha: 'Login ou senha não conferem. Confira e tente de novo.', nome: 'Escreva o seu nome.', bloqueada: 'Este acesso foi encerrado. Fale com quem enviou a senha.', restrito: 'No momento, o app está aberto só para clientes. Fale com quem enviou a senha.', venceu: 'O prazo deste acesso terminou. Peça mais dias a quem enviou a senha.',
   muitas: 'Foram muitas tentativas. Espere 15 minutos e tente de novo.', curta: 'A senha precisa ter pelo menos 8 letras ou números.', igual: 'Escolha uma senha diferente da atual.', desligado: 'Este aparelho foi desconectado. Entre de novo.',
   chave: 'A chave do ADM não confere.', semchave: 'Falta criar a variável ADM_CHAVE na Vercel, com 8 letras ou mais, e publicar de novo.', existe: 'Já existe alguém com este login. Escolha outro.', login: 'Escreva o nome e um login com pelo menos 3 letras.',
-  rede: 'Não consegui falar com o servidor. Confira a internet e tente de novo.', soadm: 'Este login não é de ADM.', voce: 'Não dá para fazer isso com o seu próprio acesso.', sumiu: 'Este acesso não existe mais.', entrar: 'Entre de novo para continuar.',
+  rede: 'Não consegui falar com o servidor. Confira a internet e tente de novo.', soadm: 'Este login não é de ADM.', voce: 'Não dá para fazer isso com o seu próprio acesso.', sumiu: 'Este acesso não existe mais.', semblob: 'O armazenamento das músicas não está ligado neste app.', semdemo: 'Esta música não está mais na internet. Escolha a demonstração de novo.', entrar: 'Entre de novo para continuar.',
 };
 export const explica = e => e.codigo === 'aparelhos' ? `Esta senha já está em uso em ${e.max} ${e.max === 1 ? 'aparelho, que é o limite' : 'aparelhos, que é o limite'}. Peça a quem enviou para liberar mais um.` : DIZ[e.codigo] || 'Não consegui agora. Tente de novo.';
 export async function pede(acao, x = {}) {
@@ -21,6 +21,9 @@ export const AVISO = 'Ao entrar, o ADM vê o seu nome, o aparelho, o endereço d
 
 let pessoa = null, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
 export const convidado = () => soLink;
+// A música de demonstração que o ADM escolheu. Quem abre só o link de uma música não a vê. No aparelho: false quer dizer que não há nenhuma
+let demo = le('demo', false); export const demonstracao = () => !soLink && demo && demo.ate > Date.now() ? demo : null;
+const anotaDemo = e => { if (e.demo === undefined || !(e.pessoa || !e.exige)) return; demo = e.demo || false; guarda('demo', demo); document.dispatchEvent(new Event('demo')); };
 export const fazendo = f => { oQueFaz = f; };
 export function registra(a, x = '') { if (!pessoa) return; fila.push([a, x]); clearTimeout(espera); espera = setTimeout(conta, 2500); }
 const anota = p => { pessoa = p; guarda('acesso', p && { ...p, conferido: Date.now() }); };
@@ -45,18 +48,20 @@ const tela = (...partes) => {
 };
 export const privacidade = (texto = 'O que o ADM vê') => { const d = cria('details', '', 'nota'); d.append(cria('summary', texto), cria('p', AVISO)); return d; };
 const trocaSenha = ok => tela(cria('h2', 'Crie a sua senha'), cria('p', `Olá, ${pessoa.nome}. A senha que você recebeu só serve para a primeira entrada.`, 'entraFrase'), duasSenhas(async nova => { const { pessoa: p } = await pede('senha', { nova }); anota(p); ok(); }));
-const recebidas = () => le('musicas', []).some(m => m.veio && (m.ficou || m.ate > Date.now()));
+const recebidas = () => le('musicas', []).some(m => m.veio && (!m.demo || m.ficou) && (m.ficou || m.ate > Date.now()));
+// O acesso criado no ADM pode vir com uma música no mesmo link: ?m= é a música, e a senha vem depois do #, que não chega ao servidor
+const doConvite = () => new URLSearchParams(location.hash.slice(1)), daMusica = () => new URLSearchParams(location.search).get('m');
 function pedeEntrada(motivo) {
   return new Promise(ok => {
-    const convite = new URLSearchParams(location.hash.slice(1)); let visita = convite.has('visita') || (!convite.has('login') && le('entrouComo', '') === 'visitante');
-    const entrou = ({ pessoa: p }) => { anota(p); guarda('entrouComo', p.tipo); if (location.hash) history.replaceState(null, '', location.pathname + location.search); if (p.trocar) trocaSenha(ok); else ok(); };
+    const convite = doConvite(); let visita = convite.has('visita') || (!convite.has('login') && le('entrouComo', '') === 'visitante');
+    const entrou = ({ pessoa: p }) => { anota(p); guarda('entrouComo', p.tipo); pede('estado').then(anotaDemo).catch(e => console.warn(e)); if (location.hash) history.replaceState(null, '', location.pathname + location.search); if (p.trocar) trocaSenha(ok); else ok(); };
     const pinta = () => {
       const abas = cria('div', '', 'abas entraAbas'), a = cria('button', 'Tenho login', '', { type: 'button' }), b = cria('button', 'Sou visitante', '', { type: 'button' }); a.setAttribute('aria-pressed', !visita); b.setAttribute('aria-pressed', visita); a.onclick = () => { visita = false; motivo = ''; pinta(); }; b.onclick = () => { visita = true; motivo = ''; pinta(); }; abas.append(a, b);
       const [l1, i1] = visita ? campo('Seu nome', { autocomplete: 'name', maxLength: 40 }) : campo('Login', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, value: convite.get('login') || '' });
       const [l2, i2] = visita ? campo('Senha de visitante', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, value: convite.get('visita') || '' }) : campo('Senha', { type: 'password', autocomplete: 'current-password' });
       const f = formulario('Entrar', [l1, l2], async () => entrou(await pede(visita ? 'visita' : 'entra', visita ? { nome: i1.value, senha: i2.value } : { login: i1.value, senha: i2.value }))); if (motivo && motivo !== 'entrar') f.querySelector('.entraErro').textContent = explica({ codigo: motivo });
       const mais = []; if (motivo !== 'bloqueada' && recebidas()) { const r = cria('button', 'Ouvir as músicas que recebi por link', 'bt claro', { type: 'button' }); r.onclick = () => { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} ok(); }; mais.push(r); }
-      const g = cria('a', 'Área de ADM', 'entraAdm', { href: 'adm.html' }); tela(cria('h2', 'Entre para estudar'), abas, f, ...mais, cria('p', visita ? 'Use a senha que você recebeu pelo WhatsApp.' : 'Esqueceu a senha? Peça uma nova a quem enviou o seu acesso.', 'nota'), privacidade('O ADM vê quem entra e o que faz. Saiba mais'), g);
+      const g = cria('a', 'Área de ADM', 'entraAdm', { href: 'adm.html' }); tela(cria('h2', 'Entre para estudar'), ...daMusica() ? [cria('p', 'A música que você recebeu abre logo depois.', 'entraFrase')] : [], abas, f, ...mais, cria('p', visita ? 'Use a senha que você recebeu pelo WhatsApp.' : 'Esqueceu a senha? Peça uma nova a quem enviou o seu acesso.', 'nota'), privacidade('O ADM vê quem entra e o que faz. Saiba mais'), g);
       if (matchMedia('(pointer:fine)').matches) (i1.value ? i2 : i1).focus();
     }; pinta();
   });
@@ -95,20 +100,24 @@ addEventListener('appinstalled', () => registra('instalou'));
 
 /* A ordem na abertura. Quem entrou há pouco não espera o servidor: ele confere enquanto o app abre */
 async function comeca() {
-  const link = new URLSearchParams(location.search).get('m'), velho = le('acesso', null), vale = h => velho && !velho.trocar && (!velho.ate || velho.ate > Date.now()) && Date.now() - velho.conferido < h * 36e5;
+  const link = daMusica(), convite = doConvite(), comSenha = convite.has('visita') || convite.has('login'), velho = le('acesso', null), vale = h => velho && !velho.trocar && (!velho.ate || velho.ate > Date.now()) && Date.now() - velho.conferido < h * 36e5;
   const decide = async e => {
     if (e.pessoa) { anota(e.pessoa); if (e.pessoa.trocar) await new Promise(trocaSenha); return; } if (velho) anota(null); if (!e.exige) return;
     let ja = false; try { ja = sessionStorage.getItem('ensaio-convidado') === '1' && recebidas(); } catch {}
-    if (e.motivo !== 'bloqueada' && ((link && e.link) || ja)) { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} return; } await pedeEntrada(e.motivo);
+    if (e.motivo !== 'bloqueada' && !comSenha && ((link && e.link) || ja)) { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} return; } await pedeEntrada(e.motivo);
   };
-  if (vale(12)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
+  if (vale(12)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); anotaDemo(e); if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
   for (;;) {
     let e; try { e = await pede('estado'); } catch (x) { if (x.codigo === 'semapi') return abreApp(); if (vale(72)) { pessoa = velho; return abreApp(); } await esperaRede(); $('#entrada')?.remove(); continue; }
-    await decide(e); abreApp(); return poeRodape();
+    anotaDemo(e); await decide(e); abreApp(); return poeRodape();
   }
 }
 if (!raiz.dataset.adm) {
+  // Tocar no link do acesso com o app já aberto só troca o que vem depois do #, e a página não recarrega sozinha
+  addEventListener('hashchange', () => { const c = doConvite(); if (!c.has('visita') && !c.has('login')) return; if (pessoa) history.replaceState(null, '', location.pathname + location.search); else location.reload(); });
   await comeca(); pintaPerfil(); if (pessoa && Date.now() - le('abriu', 0) > 18e5) { guarda('abriu', Date.now()); registra('abriu', casa ? 'Pelo ícone da tela do celular' : ''); }
   let mexeu = Date.now(); for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, () => { mexeu = Date.now(); }, { passive: true, capture: true });
-  setInterval(() => { if (pessoa && (oQueFaz() || (!document.hidden && Date.now() - mexeu < 6e5))) conta(); }, 18e4); // app esquecido aberto não gasta o banco grátis document.addEventListener('visibilitychange', () => { if (!document.hidden && pessoa && Date.now() - (le('acesso', {}).conferido || 0) > 18e4) conta(); });
+  // App esquecido aberto não gasta o banco grátis
+  setInterval(() => { if (pessoa && (oQueFaz() || (!document.hidden && Date.now() - mexeu < 6e5))) conta(); }, 18e4);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && pessoa && Date.now() - (le('acesso', {}).conferido || 0) > 18e4) conta(); });
 }

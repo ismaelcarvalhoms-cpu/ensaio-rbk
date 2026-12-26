@@ -6,6 +6,8 @@ App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo 
 - `public/marca/`: símbolo, ícones, capa dos links e letra do visual Pistas; `tema.js` troca entre claro e escuro; as cores ficam em variáveis no fim de `estilo.css`
 - `public/dev/`: assinatura da iMoisés-Conecta (mascote e fonte Manrope), usada na abertura e no rodapé
 - `public/pecas/`: motor de IA e mudança de tom; licenças em `LICENCAS.txt`
+- `public/remessa.js`: prepara e sobe as trilhas de um link; serve ao Enviar e ao acesso criado no ADM, que pode levar uma música junto (`/api/m?c=CODIGO#visita=SENHA`). O pacote é preparado assim que a música abre e fica guardado no aparelho, em `link.zip`
+- `api/_blob.js`: o acesso ao Vercel Blob. A música de demonstração (ação `demo` de `api/acesso.js`) é um link com o prazo esticado para 30 dias
 - `api/m.js`: os links do Enviar. As trilhas e o nome ficam 7 dias no Vercel Blob (armazenamento público, variável `BLOB_READ_WRITE_TOKEN`)
 - `api/acesso.js` e `api/_acesso.js`: a entrada com senha e a área de ADM (`public/adm.html`). Precisam de um banco Neon ligado ao projeto na Vercel (`DATABASE_URL`; as tabelas `ensaio_dados` e `ensaio_registro` se criam sozinhas) e da variável `ADM_CHAVE`, que cria o primeiro ADM e serve para quem esqueceu a senha. Sem eles, o app abre sem pedir senha. IP, cidade e registros se apagam em 90 dias
 - `public/acesso.js`: a porta. O `app.js` só começa depois que ela libera

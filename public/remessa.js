@@ -1,0 +1,68 @@
+// O envio de uma música por link: prepara as trilhas, sobe uma vez e cria o link. Usado pelo Enviar, no app, e pelo acesso criado na área de ADM.
+import { fazZip } from './zip.js';
+import { nomeDoArquivo } from './nome.js';
+import { autoriza, sobe, criaLink } from './envia.js';
+import { pastaDe } from './faixa.js';
+const TAXA = 44100, DIA = 864e5;
+export const PRAZO = 7 * DIA, PEDACO = TAXA * 10, ANTES = 4608; // PEDACO e ANTES são os mesmos do pacote.js
+export const FIXAS = ['voz', 'bateria', 'baixo', 'guitarra', 'piano', 'outros'];
+export const durou = m => m.corte ? m.corte[1] - m.corte[0] : m.dura;
+export const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA; // no mesmo dia, outro link da música usa as trilhas que já subiram
+const mega = b => (b / 1e6).toFixed(1).replace('.', ',');
+
+// O que vai junto com a música. Fica de fora o que só vale neste aparelho
+export const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, demo, ...dados } = m; return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
+// A trilha autoral sai já no lugar dela, do começo ao fim da música
+const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
+/* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */
+export function recorta(d) {
+  if (!d.corte) return d; const { corte: [a, b], ...x } = d, h = t => +Math.max(0, t - a).toFixed(3), dentro = t => t >= a - .05 && t < b; x.dura = Math.round((b - a) * TAXA) / TAXA;
+  if (d.minhas) x.minhas = inteiras(d.minhas, Math.round(x.dura * TAXA));
+  if (d.acordes) x.acordes = d.acordes.filter(([t], i) => t < b && (d.acordes[i + 1]?.[0] ?? d.dura) > a).map(([t, ...r]) => [h(t), ...r]);
+  if (d.pulso) x.pulso = { ...d.pulso, lista: d.pulso.lista.filter(p => dentro(p[0])).map(([t, um]) => [h(t), um]) };
+  if (d.letra) x.letra = { ...d.letra, linhas: d.letra.linhas.map(l => l.filter(p => dentro(p[0])).map(([t, ...r]) => [h(t), ...r])).filter(l => l.length), ...(d.letra.ouvidas && { ouvidas: d.letra.ouvidas.filter(p => dentro(p[0])).map(([t, z, p]) => [h(t), h(z), p]) }) };
+  return x;
+}
+/* O pacote pronto fica guardado junto da música, em link.zip, para o próximo Enviar só subir. A marca diz de que versão da música ele é:
+   se o corte ou uma trilha autoral mudou, ele não serve mais */
+const marcaDe = m => JSON.stringify([1, m.corte || 0, Object.entries(m.minhas || {}).map(([id, t]) => [id, t.desloc, t.amostras])]);
+async function guardado(m) {
+  try {
+    const b = await (await (await (await pastaDe(m.id)).getFileHandle('link.zip')).getFile()).arrayBuffer(), v = new DataView(b); if (v.getUint32(b.byteLength - 22, true) !== 0x06054b50) return null; // parou no meio
+    const de = 30 + v.getUint16(26, true), { marca } = JSON.parse(new TextDecoder().decode(new Uint8Array(b, de, v.getUint32(18, true)))); return marca === marcaDe(m) ? new Blob([b], { type: 'application/zip' }) : null;
+  } catch { return null; }
+}
+const guardaPacote = (musica, guarda) => new Promise(ok => { const w = new Worker('pacote.js', { type: 'module' }), fim = certo => { w.terminate(); ok(certo); }; w.onerror = () => fim(false); w.onmessage = ({ data: d }) => { if (d.erro) console.warn(d.erro); fim(!d.erro); }; w.postMessage({ musica, guarda }); });
+// Quantos ajudantes trabalham quando a pessoa está esperando. Um núcleo fica livre, para a música que está tocando não falhar
+export const TODOS = Math.max(1, Math.min(globalThis.matchMedia?.('(pointer:coarse)').matches ? 3 : 6, (navigator.hardwareConcurrency || 2) - 1));
+/* Comprime as trilhas em vários ajudantes ao mesmo tempo. Nada sai do aparelho aqui. Devolve { feito, pronto: promessa do arquivo,
+   guardou: promessa que diz se ficou guardado, serve(m), usa(quantos ajudantes), larga } */
+export function prepara(m, quantos = TODOS) {
+  const { minhas } = m, marca = marcaDe(m), ini = Math.round((m.corte?.[0] || 0) * TAXA), total = Math.round(durou(m) * TAXA), vezes = Math.ceil(total / PEDACO), partes = [], ws = new Set(); let n = 0, vez = 0, abriu = false, parou = false, ok, nao;
+  const feitas = new Promise((a, b) => { ok = a; nao = b; }), larga = () => { ws.forEach(w => w.terminate()); ws.clear(); abriu = false; parou = true; }, falha = e => { larga(); nao(e); };
+  const anda = w => { if (vez >= vezes || ws.size > quantos) { w.terminate(); ws.delete(w); } else w.postMessage({ k: vez++, musica: m.id, ini, dura: total / TAXA, ids: [...FIXAS, ...Object.keys(minhas || {})], minhas }); };
+  const abre = () => {
+    const w = new Worker('pacote.js', { type: 'module' }); ws.add(w); w.onerror = e => falha(new Error(e.message || 'O ajudante não abriu'));
+    w.onmessage = ({ data: d }) => { if (d.erro) return falha(new Error(d.erro)); partes[d.k] = d.arquivos; eu.feito = ++n / vezes; eu.anda?.(); anda(w); if (n === vezes) ok(); }; anda(w);
+  };
+  const usa = q => { quantos = q; if (abriu) while (ws.size < quantos && vez < vezes) abre(); };
+  const eu = { feito: 0, usa, serve: x => x.id === m.id && marcaDe(x) === marca, larga: () => falha(new DOMException('', 'AbortError')) };
+  eu.pronto = guardado(m).then(async b => {
+    if (b) { eu.feito = 1; eu.guardou = Promise.resolve(true); return b; } if (!parou) { abriu = true; usa(quantos); } await feitas;
+    const arquivo = fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total, marca }))], ...partes.flat()]); eu.guardou = guardaPacote(m.id, arquivo); return arquivo;
+  }); feitas.catch(() => {}); eu.pronto.catch(() => {}); return eu;
+}
+/* Sobe o que falta e cria o link. musica: função que devolve a música como está guardada agora; trilhas: função que devolve o preparo;
+   antes: o que esperar para criar o link; subiu: guarda onde as trilhas ficaram; passo(texto, feito de 0 a 1 ou null) */
+export async function fazLink({ musica, trilhas, antes, subiu, mix, fim, signal, passo }) {
+  passo('Preparando as trilhas', null); const tela = await navigator.wakeLock?.request('screen').catch(() => null); // tela apagada no meio corta o envio
+  const cria = async nuvem => { await antes?.(); const m = musica(); return criaLink({ id: nuvem.id, subiu: nuvem.quando, titulo: nomeDoArquivo(m, fim), dados: recorta(paraFora(m)), mix, fim }, signal); };
+  try {
+    let { nuvem } = musica(), link; if (!jaSubiu(nuvem)) {
+      const p = trilhas(); p.anda = () => passo(`Preparando as trilhas: ${Math.round(p.feito * 100)}%`, p.feito * .2); p.anda(); const arquivo = await p.pronto; signal.throwIfAborted();
+      passo('Enviando as trilhas', .2); const vaga = await autoriza(arquivo.size, signal); nuvem = { id: vaga.id, quando: Date.now() }; link = cria(nuvem); link.catch(() => {});
+      await sobe(arquivo, vaga, f => passo(`Enviando as trilhas: ${mega(arquivo.size * f)} de ${mega(arquivo.size)} MB`, .2 + f * .8), signal); p.larga(); subiu(nuvem);
+    }
+    passo('Criando o link', null); return { link: await (link || cria(nuvem)), ate: nuvem.quando + PRAZO };
+  } finally { tela?.release().catch(() => {}); }
+}

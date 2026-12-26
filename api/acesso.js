@@ -1,7 +1,8 @@
 // A entrada e a área de ADM. Tudo passa por POST { acao, ... }. Precisa do banco Neon ligado na Vercel e da variável ADM_CHAVE, que só o dono conhece.
 // Sem o banco, ou enquanto nenhum ADM foi criado, o app funciona aberto, como antes.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe } from './_acesso.js';
+import { DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe, leDemo } from './_acesso.js';
+import { loja, naLoja, ficaAte } from './_blob.js';
 const responde = (x, status = 200, cookies = []) => { const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' }); for (const c of cookies) h.append('set-cookie', c); return new Response(JSON.stringify(x), { status, headers: h }); };
 const erro = (e, status = 400, mais = {}) => responde({ erro: e, ...mais }, status);
 const texto = (s, n = 60) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '';
@@ -9,6 +10,7 @@ const loginDe = s => texto(s, 40).normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const inteiro = (v, a, b, padrao) => Number.isFinite(+v) && v !== '' && v !== null ? Math.min(b, Math.max(a, Math.round(+v))) : padrao;
 const boa = s => typeof s === 'string' && s.length >= 8 && s.length <= 100;
 const FEZ = new Set(['abriu', 'separou', 'comecou', 'ouviu', 'baixou', 'salvou', 'letra', 'autoral', 'instalou']);
+const DEMO = 30; // dias da música de demonstração
 const eu = (p, ate) => ({ nome: p.nome, login: p.login || '', tipo: p.tipo, ate: ate || 0, trocar: !!p.trocar });
 
 // Freio contra quem tenta adivinhar: 12 erros em 15 minutos por endereço e 40 por login
@@ -39,7 +41,8 @@ const porta = {
     const c = await leConfig(); if (!c) return responde({ ligado: true, adm: false, exige: false, link: true, chave: (process.env.ADM_CHAVE || '').length >= 8 });
     const x = await quem(q), ok = x.p && !x.motivo; let cookies = [];
     if (ok && !x.ate && Date.now() - x.desde > DIA) { const k = `s:${resumo(x.sessao)}`; await banco(['SET', k, JSON.stringify({ p: x.p.id, a: x.aparelho, v: x.p.v, t: Date.now() }), 'EX', SEG], ['EXPIRE', `a:${x.p.id}`, SEG]); cookies = [biscoito('ensaio_sessao', x.sessao, SEG)]; } // quem usa sempre não precisa entrar de novo
-    return responde({ ligado: true, adm: true, exige: c.exige || x.motivo === 'bloqueada', link: c.link !== false, motivo: x.motivo, pessoa: ok ? eu(x.p, x.ate) : null }, 200, cookies);
+    const demo = ok || (!c.exige && x.motivo !== 'bloqueada') ? await leDemo().catch(e => { console.error(e); }) : null; // null: não há; ausente: não deu para saber
+    return responde({ ligado: true, adm: true, demo, exige: c.exige || x.motivo === 'bloqueada', link: c.link !== false, motivo: x.motivo, pessoa: ok ? eu(x.p, x.ate) : null }, 200, cookies);
   },
   async entra(q, x) {
     const login = loginDe(x.login), senha = String(x.senha || '').slice(0, 100), f = await freio(q, login); if (f.cheio) return erro('muitas', 429);
@@ -87,11 +90,11 @@ const dentro = {
 const semSegredo = ({ hash, sal, v, codigo, ...p }) => p;
 const adm = {
   async painel() {
-    const [ps, us, c, bs] = await banco(['HGETALL', 'pessoas'], ['HGETALL', 'uso'], ['GET', 'config'], ['HGETALL', 'banidos']), uso = objeto(us), velhas = [], agora = Date.now();
+    const [ps, us, c, bs, d] = await banco(['HGETALL', 'pessoas'], ['HGETALL', 'uso'], ['GET', 'config'], ['HGETALL', 'banidos'], ['GET', 'demo']), uso = objeto(us), velhas = [], agora = Date.now();
     const pessoas = Object.values(objeto(ps)).map(t => { const p = JSON.parse(t), u = n => uso[`${p.id}:${n}`]; if (+u('ultimo') < agora - GUARDA * DIA && u('cidade')) velhas.push(`${p.id}:cidade`, `${p.id}:suspeita`, `${p.id}:faz`);
       return { ...semSegredo(p), inicio: +u('inicio') || 0, ate: prazo(p, u('inicio')), ultimo: +u('ultimo') || 0, cidade: u('cidade') || '', acessos: +u('acessos') || 0, separou: +u('separou') || 0, faz: u('faz') || '', suspeita: u('suspeita') || '' }; });
     if (velhas.length) await banco(['HDEL', 'uso', ...velhas]);
-    return responde({ agora, config: JSON.parse(c), pessoas, banidos: Object.entries(objeto(bs)).map(([id, t]) => ({ id, ...JSON.parse(t) })) });
+    return responde({ agora, demo: d ? JSON.parse(d) : null, config: JSON.parse(c), pessoas, banidos: Object.entries(objeto(bs)).map(([id, t]) => ({ id, ...JSON.parse(t) })) });
   },
   async registro(q, x) {
     const n = inteiro(x.dias, 1, GUARDA, 7), pula = inteiro(x.pula, 0, GUARDA, 0), dias = Array.from({ length: n }, (_, i) => diaDe(Date.now() - (i + pula) * DIA));
@@ -131,6 +134,17 @@ const adm = {
     await banco(['HDEL', 'pessoas', p.id], ['DEL', `a:${p.id}`], ['HDEL', 'uso', ...['inicio', 'ultimo', 'cidade', 'acessos', 'separou', 'faz', 'suspeita'].map(n => `${p.id}:${n}`)], p.login ? ['HDEL', 'logins', p.login] : ['HDEL', 'visitas', p.codigo], ...noRegistro(q, chefe, [['adm', `Apagou o acesso de ${p.nome}`]])); return responde({ ok: true });
   },
   async perdoa(q, x, { p: chefe }) { await banco(['HDEL', 'banidos', texto(x.aparelho)], ...noRegistro(q, chefe, [['adm', 'Liberou um aparelho banido']])); return responde({ ok: true }); },
+  // A música de demonstração: { codigo } põe a de um link recém-criado, { renova } dá mais 30 dias, e sem nada tira. A que sai volta ao prazo normal de um link
+  async demo(q, x, { p: chefe }) {
+    if (!loja()) return erro('semblob', 503); const [t] = await banco(['GET', 'demo']), velha = t ? JSON.parse(t) : null, codigo = x.renova ? velha?.codigo : x.codigo; let nova = null;
+    if (x.renova || x.codigo) {
+      if (typeof codigo !== 'string' || !/^[\w-]{12}$/.test(codigo)) return erro('semdemo', 404); const r = await fetch(naLoja(`e/${codigo}.json`)); if (r.status === 404) return erro('semdemo', 404); if (!r.ok) throw new Error(`Blob ${r.status}`);
+      const m = await r.json(), ate = Date.now() + DEMO * DIA; try { await ficaAte(`m/${m.id}.zip`, ate); await ficaAte(`e/${codigo}.json`, ate); } catch (e) { if (e.status === 404 || e.status === 410) return erro('semdemo', 404); throw e; }
+      nova = { codigo, id: m.id, titulo: texto(m.titulo, 200), ate };
+    }
+    await banco(nova ? ['SET', 'demo', JSON.stringify(nova)] : ['DEL', 'demo'], ...noRegistro(q, chefe, [['adm', nova ? `${x.renova ? 'Renovou' : 'Escolheu'} a música de demonstração: ${nova.titulo}` : 'Tirou a música de demonstração']]));
+    if (velha && velha.id !== nova?.id) await Promise.all([`m/${velha.id}.zip`, `e/${velha.codigo}.json`].map(c => ficaAte(c, Date.now() + DIA, 7).catch(e => console.warn(e)))); return responde({ demo: nova });
+  },
   async ajusta(q, x, { p: chefe }) { const c = { ...await leConfig() }; for (const k of ['exige', 'link', 'restrito']) if (typeof x[k] === 'boolean') c[k] = x[k]; if (x.restrito) c.exige = true; if (x.exige === false) c.restrito = false; /* um depende do outro */ await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', `Ajustes: senha para entrar ${c.exige ? 'ligada' : 'desligada'}, link sem senha ${c.link ? 'ligado' : 'desligado'}, só clientes ${c.restrito ? 'ligado' : 'desligado'}`]])); return responde({ config: c }); },
 };
 

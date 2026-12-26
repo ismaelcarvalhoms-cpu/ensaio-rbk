@@ -1,10 +1,12 @@
 // A área de ADM: quem entrou, de onde, o que fez, e os acessos de usuário e de visitante. O servidor confere o ADM em cada pedido; esta tela só mostra.
 import { cria, pede, explica, campo, formulario, duasSenhas, faltam } from './acesso.js';
+import { SemLink } from './envia.js';
+import { prepara, fazLink } from './remessa.js';
 const $ = s => document.querySelector(s), SITE = location.origin;
 let dados = null, linhas = [], dias = 7, aba = 'painel', busca = '', filtro = 'todos', quemFez = '', oQue = '';
 const ABAS = { painel: 'Painel', pessoas: 'Pessoas', registro: 'Registro', ajustes: 'Ajustes' };
 const TIPO = { adm: 'ADM', usuario: 'Usuário', visitante: 'Visitante' };
-const FEZ = { entrou: 'Entrou', saiu: 'Saiu', recusado: 'Entrada recusada', abriu: 'Abriu o app', separou: 'Separou', ouviu: 'Ouviu', baixou: 'Baixou', letra: 'Gerou a letra', autoral: 'Pôs trilha autoral em', enviou: 'Enviou por link', link: 'Link aberto', senha: 'Mudou a senha', adm: 'Mexeu no ADM', instalou: 'Instalou no celular' };
+const FEZ = { entrou: 'Entrou', saiu: 'Saiu', recusado: 'Entrada recusada', abriu: 'Abriu o app', separou: 'Separou', ouviu: 'Ouviu', baixou: 'Baixou', letra: 'Gerou a letra', autoral: 'Pôs trilha autoral em', enviou: 'Enviou por link', link: 'Link aberto', demo: 'Abriu a demonstração', senha: 'Mudou a senha', adm: 'Mexeu no ADM', instalou: 'Instalou no celular' };
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), dia = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const hoje = t => new Date(t).toDateString() === new Date().toDateString(), quando = t => !t ? 'nunca entrou' : hoje(t) ? `hoje, ${hora(t)}` : `${dia(t)}, ${hora(t)}`;
 const venceu = p => p.ate && p.ate < dados.agora, naHora = p => p.ultimo > dados.agora - 24e4 && !p.bloqueada && !venceu(p);
@@ -24,8 +26,8 @@ function pinta() {
 function painel() {
   const ps = dados.pessoas, agora = ps.filter(naHora), n = cria('div', '', 'numeros'), q = cria('div', '', 'quadros'), num = (v, t) => { const d = cria('div'); d.append(cria('b', String(v)), cria('span', t)); return d; };
   n.append(num(agora.length, 'no app agora'), num(ps.filter(p => hoje(p.ultimo)).length, 'usaram hoje'), num(ps.reduce((s, p) => s + p.separou, 0), 'músicas separadas'), num(ps.filter(p => p.tipo === 'visitante' && p.inicio && !venceu(p) && !p.bloqueada).length, 'visitantes no prazo'));
-  const olho = ps.filter(p => p.suspeita && !p.bloqueada), novo = cria('button', 'Criar acesso', 'bt'); novo.onclick = novaPessoa; novo.style.marginBottom = '26px';
-  q.append(quadro('Precisa da sua atenção', lista(olho.map(p => linha(p.nome, p.suspeita, ['Conferir', 'nao'], () => abre(p.id))), 'Nada fora do comum.')), quadro('No app agora', lista(agora.map(p => linha(p.nome, [p.faz || 'Com o app aberto', p.cidade].filter(Boolean).join(' · '), ['', ''], () => abre(p.id))), 'Ninguém neste momento.')), Object.assign(quadro('Últimas atividades', lista(linhas.slice(0, 12).map(fato), 'Ainda não há atividade.')), { className: 'inteiro' }));
+  const d = dados.demo, acaba = d && d.ate - Date.now() < 5 * 864e5 ? [linha('Música de demonstração', d.ate > Date.now() ? `${d.titulo}: ${faltam(d.ate)}` : `${d.titulo}: o prazo terminou`, ['Renovar', 'nao'], () => { aba = 'ajustes'; pinta(); scrollTo(0, 0); })] : [], olho = ps.filter(p => p.suspeita && !p.bloqueada), novo = cria('button', 'Criar acesso', 'bt'); novo.onclick = novaPessoa; novo.style.marginBottom = '26px';
+  q.append(quadro('Precisa da sua atenção', lista([...acaba, ...olho.map(p => linha(p.nome, p.suspeita, ['Conferir', 'nao'], () => abre(p.id)))], 'Nada fora do comum.')), quadro('No app agora', lista(agora.map(p => linha(p.nome, [p.faz || 'Com o app aberto', p.cidade].filter(Boolean).join(' · '), ['', ''], () => abre(p.id))), 'Ninguém neste momento.')), Object.assign(quadro('Últimas atividades', lista(linhas.slice(0, 12).map(fato), 'Ainda não há atividade.')), { className: 'inteiro' }));
   return [n, ...ps.length < 2 ? [novo] : [], q];
 }
 function pessoas() {
@@ -47,7 +49,7 @@ function planilha(l) {
 }
 function ajustes() {
   const s = cria('section'), chaveia = (k, t, x) => { const l = cria('label', '', 'chaveia'), d = cria('span', t), i = cria('input', '', '', { type: 'checkbox', checked: k === 'link' ? dados.config.link !== false : !!dados.config[k] }); d.append(cria('small', x)); l.append(d, i); i.onchange = async () => { i.disabled = true; try { dados.config = (await pede('ajusta', { [k]: i.checked })).config; pinta(); } catch (e) { i.checked = !i.checked; falhou(e); } i.disabled = false; }; return l; };
-  s.append(chaveia('exige', 'Pedir senha para entrar', 'Desligado, qualquer pessoa com o endereço usa o app, e ele só registra quem tiver entrado.'), chaveia('restrito', 'Só clientes', 'Ligado, entram apenas o ADM e os usuários marcados como cliente. Visitantes e os outros usuários ficam de fora até você desligar.'), chaveia('link', 'Link de música abre sem senha', 'Quem recebe abre só aquela música, e a abertura aparece no Registro. Vale também com o Só clientes ligado.'));
+  const q = quadroDemo(); q.style.marginBottom = '28px'; s.append(q, chaveia('exige', 'Pedir senha para entrar', 'Desligado, qualquer pessoa com o endereço usa o app, e ele só registra quem tiver entrado.'), chaveia('restrito', 'Só clientes', 'Ligado, entram apenas o ADM e os usuários marcados como cliente. Visitantes e os outros usuários ficam de fora até você desligar.'), chaveia('link', 'Link de música abre sem senha', 'Quem recebe abre só aquela música, e a abertura aparece no Registro. Vale também com o Só clientes ligado.'));
   if (dados.banidos.length) { const q = quadro('Aparelhos banidos', lista(dados.banidos.map(b => { const li = linha(b.nome, `${b.aparelho}, banido em ${dia(b.t)}`), x = cria('button', 'Liberar', 'pil'); x.onclick = async () => { x.disabled = true; try { await pede('perdoa', { aparelho: b.id }); await atualiza(); } catch (e) { falhou(e); } }; li.firstChild.append(x); return li; }), '')); q.style.marginTop = '28px'; s.append(q); }
   const d = cria('div', '', 'quadros'), t = (...ps) => { const x = cria('div'); x.append(...ps.map(p => cria('p', p, 'nota'))); return x; };
   d.append(quadro('O que o controle barra', t('Entrar no app sem senha, com senha errada, vencida ou de alguém banido.', 'Quem você baniu ou deixou fora do Só clientes: com o app aberto, sai em até 3 minutos. Sem internet, sai quando voltar a se conectar.', 'Usar a mesma senha em mais aparelhos do que você permitiu.', 'Criar links de música sem estar com um acesso válido.')), quadro('O que ele só mostra', t('A separação acontece no aparelho de cada pessoa. O registro conta o que o app informa, e as músicas que já estão no aparelho não são apagadas quando você bane.', 'Banir atinge também os aparelhos que a pessoa usou. Em outro aparelho, ou limpando o navegador, ela só volta se receber uma senha nova.', 'A cidade vem do endereço de internet e pode errar, principalmente no 4G e no 5G.', 'Senha repassada é uma suspeita, por nome, cidade ou aparelho diferente. Não é uma prova.', 'O código do app é público. Uma pessoa com conhecimento técnico consegue montar uma cópia fora deste endereço.'))); d.style.marginTop = '28px'; s.append(d); return [s];
@@ -56,12 +58,56 @@ function ajustes() {
 /* As janelas */
 function folha(...partes) { document.querySelector('.folha')?.remove(); const j = cria('dialog', '', 'folha'); j.append(...partes); j.onclose = () => j.remove(); document.body.append(j); j.showModal(); return j; }
 const fechar = (t = 'Fechar') => { const b = cria('button', t, 'bt claro', { type: 'button' }); b.onclick = () => b.closest('dialog').close(); return b; };
-const convite = (p, senha) => p.tipo === 'visitante'
-  ? `Oi, ${p.nome}! Este é o seu acesso de visitante ao Ensaio RBK, para ouvir cada instrumento separado e estudar.\n\nAbra: ${SITE}/#visita=${senha}\nSenha: ${senha}\n\nVale por ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}, contados da primeira entrada. A senha é só sua.`
-  : `Oi, ${p.nome}! Este é o seu acesso ao Ensaio RBK, para ouvir cada instrumento separado e estudar.\n\nAbra: ${SITE}/#login=${encodeURIComponent(p.login)}\nLogin: ${p.login}\nSenha provisória: ${senha}\n\nNa primeira entrada, você cria a sua própria senha.`;
+// A mensagem do acesso. som: { m, link, ate } quando ela já leva uma música; a senha vai depois do #, e a música abre assim que a pessoa entra
+function convite(p, senha, som) {
+  const visita = p.tipo === 'visitante', entra = visita ? `#visita=${senha}` : `#login=${encodeURIComponent(p.login)}`, limpo = t => String(t || '').replaceAll('*', '').trim();
+  const oi = som ? `Oi, ${p.nome}! Preparei esta música para você no Ensaio RBK, com cada instrumento separado. Este link também é o seu acesso${visita ? ' de visitante' : ''} ao app.\n\n🎶 ${[`*${limpo(som.m.nome)}*`, limpo(som.m.artista)].filter(Boolean).join(' - ')}` : `Oi, ${p.nome}! Este é o seu acesso${visita ? ' de visitante' : ''} ao Ensaio RBK, para ouvir cada instrumento separado e estudar.`;
+  const prazo = visita ? `Vale por ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}, contados da primeira entrada. A senha é só sua.` : 'Na primeira entrada, você cria a sua própria senha.';
+  return `${oi}\n\nAbra: ${som ? som.link : `${SITE}/`}${entra}\n${visita ? `Senha: ${senha}` : `Login: ${p.login}\nSenha provisória: ${senha}`}\n\n${prazo}${!som && comDemo() ? ` Já deixei uma música lá para você experimentar: *${limpo(comDemo().titulo)}*.` : ''}${som ? ` A música abre assim que você entrar e fica disponível até ${dia(som.ate)}. Salve no seu celular!` : ''}`;
+}
+const guardadas = () => { try { return JSON.parse(localStorage.getItem('ensaio-musicas')) || []; } catch { return []; } };
+const comDemo = () => dados?.demo?.ate > Date.now() ? dados.demo : null;
+/* A escolha de uma música guardada neste aparelho e a subida das trilhas, que só começa em sobe(). mudou() avisa a janela a cada passo.
+   Nas janelas: partes (o campo e o andamento), musica() a escolhida, som() o link dela quando pronto, andando(), larga() */
+function escolheMusica(rotulo, vazio, mudou) {
+  const musicas = guardadas().filter(m => !m.demo && (!m.veio || m.ficou || m.ate > Date.now())), l = cria('label', rotulo), s = cria('select'), diz = cria('p', '', 'nota'), barra = cria('progress', '', '', { max: 1 }), prontas = new Map(); let corta = null, preparo = null;
+  s.append(new Option(vazio, ''), ...musicas.map((m, i) => new Option([m.nome, m.artista].filter(Boolean).join(' - '), i))); l.append(s); barra.setAttribute('aria-label', 'Andamento do envio'); diz.setAttribute('role', 'status');
+  const partes = cria('div', '', 'entraForm'), musica = () => musicas[s.value], eu = { partes, musica, tem: musicas.length > 0, som: () => musica() && prontas.get(musica().id), andando: () => !!corta, fala: t => { diz.textContent = t; barra.hidden = !corta; } };
+  if (eu.tem) partes.append(l, diz, barra); eu.larga = () => { corta?.abort(); corta = null; preparo?.larga(); preparo = null; }; s.onchange = () => { eu.larga(); mudou(); };
+  eu.sobe = async () => { // devolve o link, ou nada se a pessoa desistiu ou deu errado
+    const { id } = musica(), meu = corta = new AbortController(), agora = () => guardadas().find(m => m.id === id), minha = () => corta === meu; mudou(' ');
+    try {
+      const som = await fazLink({ signal: meu.signal, fim: '', musica: agora, trilhas: () => preparo = prepara(agora()), passo: (t, feito) => { if (!minha()) return; diz.textContent = t; if (feito == null) barra.removeAttribute('value'); else barra.value = feito; }, subiu: nuvem => { const g = guardadas(), m = g.find(m => m.id === id); if (m) { m.nuvem = nuvem; localStorage.setItem('ensaio-musicas', JSON.stringify(g)); } } });
+      if (!minha()) return; prontas.set(id, som); corta = null; mudou(); return som;
+    } catch (e) { if (!minha()) return; if (e.name !== 'AbortError') console.warn(e); eu.larga(); mudou(e instanceof SemLink ? e.message : 'Não consegui preparar esta música. Tente de novo.', true); }
+  };
+  return eu;
+}
 function mostraSenha(p, senha) {
-  const t = convite(p, senha), c = cria('div', '', 'senhaNova'), z = cria('a', 'Enviar pelo WhatsApp', 'bt', { href: `https://wa.me/?text=${encodeURIComponent(t)}`, target: '_blank', rel: 'noopener' }), k = cria('button', 'Copiar a mensagem', 'bt claro'); c.append(cria('small', p.login ? `Login ${p.login}, senha provisória` : 'Senha de visitante'), cria('b', senha));
-  k.onclick = async () => { try { await navigator.clipboard.writeText(t); k.textContent = 'Copiada'; } catch { k.textContent = 'Não consegui copiar. Use o WhatsApp'; } }; folha(cria('h2', `Acesso de ${p.nome}`), c, cria('p', 'Esta senha só aparece agora. Se perder, gere outra.', 'nota'), z, k, fechar('Pronto'));
+  const c = cria('div', '', 'senhaNova'), z = cria('a', 'Enviar pelo WhatsApp', 'bt', { target: '_blank', rel: 'noopener' }), k = cria('button', '', 'bt claro'), vai = cria('button', '', 'bt'); c.append(cria('small', p.login ? `Login ${p.login}, senha provisória` : 'Senha de visitante'), cria('b', senha)); let texto = '';
+  const e = escolheMusica('Mandar já com uma música (opcional)', 'Só o acesso, sem música', mostra);
+  function mostra(t = '', falhou) {
+    const m = e.musica(), som = e.som(), falta = !!m && !som; texto = falta ? '' : convite(p, senha, som && { m, ...som }); z.hidden = k.hidden = falta; vai.hidden = !falta || e.andando(); vai.textContent = falhou ? 'Tentar de novo' : 'Preparar o envio'; k.textContent = 'Copiar a mensagem'; if (!falta) z.href = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    e.fala(t || (som ? 'Tudo pronto: uma mensagem só, com o acesso e a música.' : falta ? 'As trilhas ficam na internet por 7 dias, só para a entrega.' : comDemo() ? `No app, a pessoa já encontra a demonstração: ${comDemo().titulo}.` : ''));
+  }
+  vai.onclick = e.sobe; k.onclick = async () => { try { await navigator.clipboard.writeText(texto); k.textContent = 'Copiada'; } catch { k.textContent = 'Não consegui copiar. Use o WhatsApp'; } };
+  if (!e.tem) e.partes.append(cria('p', 'Para mandar já com uma música, abra o ADM no aparelho em que ela está guardada.', 'nota')); mostra();
+  folha(cria('h2', `Acesso de ${p.nome}`), c, cria('p', 'Esta senha só aparece agora. Se perder, gere outra.', 'nota'), e.partes, vai, z, k, fechar('Pronto')).addEventListener('close', e.larga);
+}
+/* A música de demonstração: fica no app de quem entra com senha, por 30 dias, e o ADM renova, troca ou tira */
+function escolheDemo() {
+  const vai = cria('button', '', 'bt'), e = escolheMusica('Música deste aparelho', 'Escolha uma música', mostra);
+  function mostra(t = '', falhou) { vai.disabled = !e.musica() || e.andando(); vai.textContent = falhou ? 'Tentar de novo' : 'Usar como demonstração'; e.fala(t || 'As trilhas sobem para a internet e ficam por 30 dias.'); }
+  vai.onclick = async () => { const som = e.som() || await e.sobe(); if (!som) return; vai.disabled = true; e.fala('Guardando a demonstração'); try { dados.demo = (await pede('demo', { codigo: new URL(som.link).searchParams.get('c') })).demo; vai.closest('dialog')?.close(); atualiza(); } catch (x) { mostra(explica(x), true); } };
+  if (!e.tem) e.partes.append(cria('p', 'Não há música guardada neste aparelho. Abra o ADM no aparelho em que ela está.', 'nota')); else mostra(); vai.hidden = !e.tem;
+  folha(cria('h2', 'Música de demonstração'), cria('p', 'Quem entra no app encontra esta música pronta para ouvir, mesmo que o acesso vá sem música.', 'nota'), e.partes, vai, fechar('Cancelar')).addEventListener('close', e.larga);
+}
+function quadroDemo() {
+  const d = dados.demo, viva = comDemo(), c = cria('div'), diz = cria('p', '', 'entraErro'), botoes = cria('div', '', 'dupla'); diz.setAttribute('role', 'alert');
+  const b = (t, f, classe = 'bt claro') => { const x = cria('button', t, classe); x.onclick = f; return x; }, faz = x => async e => { e.currentTarget.disabled = true; diz.textContent = ''; try { dados.demo = (await pede('demo', x)).demo; await atualiza(); } catch (y) { diz.textContent = explica(y); e.target.disabled = false; } };
+  c.append(cria('p', 'Uma música sua que fica pronta para ouvir no app de quem entra com senha, visitante ou usuário. Ela fica 30 dias na internet, e você renova quando quiser.', 'nota'));
+  if (d) c.append(lista([linha(d.titulo, viva ? `Até ${dia(d.ate)}` : `Terminou em ${dia(d.ate)}`, [faltam(d.ate), viva && d.ate - Date.now() > 5 * 864e5 ? 'ja' : 'nao'])], ''));
+  if (viva) botoes.append(b('Renovar por 30 dias', faz({ renova: true })), b('Trocar a música', escolheDemo), b('Tirar', faz({}), 'bt claro perigo')); else botoes.append(b(d ? 'Escolher outra vez' : 'Escolher a música', escolheDemo, 'bt')); c.append(diz, botoes); return Object.assign(quadro('Música de demonstração', c), { id: 'admDemo' });
 }
 const PRA_QUEM = {
   visitante: ['Para alguém testar o app inteiro por alguns dias.', 'Você manda um link e uma senha. A pessoa abre, escreve o nome e entra. Os dias contam da primeira entrada. Um iPhone pode contar como dois aparelhos.'],

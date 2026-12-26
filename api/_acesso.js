@@ -44,6 +44,9 @@ export const lePessoa = async id => { const [t] = await banco(['HGET', 'pessoas'
 export const gravaPessoa = p => banco(['HSET', 'pessoas', p.id, JSON.stringify(p)]);
 export const leConfig = async () => { const [t] = await banco(['GET', 'config']); return t ? JSON.parse(t) : null; }; // nulo: ainda não existe ADM, e o app fica aberto
 
+// A música de demonstração: { codigo, id, titulo, ate }. Quem entra vê enquanto ela estiver no prazo
+export const leDemo = async () => { if (!ligado()) return null; const [t] = await banco(['GET', 'demo']), d = t && JSON.parse(t); return d && d.ate > Date.now() ? d : null; };
+
 const enrola = promisify(scrypt), CUSTO = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 export const resumo = t => createHash('sha256').update(t).digest('hex');
 export async function embaralha(senha, sal = randomBytes(16).toString('hex')) { return { sal, hash: (await enrola(senha.normalize('NFKC'), sal, 32, CUSTO)).toString('hex') }; }
