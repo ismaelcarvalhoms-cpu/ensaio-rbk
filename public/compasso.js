@@ -1,7 +1,7 @@
 // A conta do metrônomo: prepara o som para a inteligência que ouve as batidas e transforma o que ela diz em compassos sem buraco.
 // Sem nada do navegador aqui dentro, para os testes rodarem fora dele. Quem abre os arquivos é o marca.js.
 const TX = 22050, N = 1024, PASSO = 441, NOTAS = 128;
-export const FPS = TX / PASSO;
+export const FPS = TX / PASSO, VERSAO = 3; // VERSAO: muda quando a conta muda, e as músicas de antes são ouvidas de novo
 
 // O espectrograma que o Beat This! aprendeu a ler: 50 colunas por segundo e 128 alturas (escala de mel de Slaney, de 30 a 11000 Hz)
 const mel = f => f < 1000 ? f * 3 / 200 : 15 + Math.log(f / 1000) / Math.log(6.4) * 27, hz = m => m < 15 ? m * 200 / 3 : 1000 * Math.exp(Math.log(6.4) * (m - 15) / 27);
@@ -34,9 +34,9 @@ export function ouvido() {
   return { poe, fim() { poe(new Float32Array(V + 1)); if (comecou) { som = emenda(som, som.slice(-N / 2 - 1, -1).reverse()); colunas(); } const x = new Float32Array(n * NOTAS); let k = 0; for (const p of partes) { x.set(p, k); k += p.length; } return { n, x }; } };
 }
 
-/* Passa a inteligência pela música, em pedaços de 30 segundos. roda(Float32Array, colunas) devolve { b, u }: a força da batida e a do tempo 1 em cada coluna */
+/* Passa a inteligência pela música, em pedaços de 10 segundos, que pedem menos da metade da memória dos de 30 e acertam igual. roda(Float32Array, colunas) devolve { b, u }: a força da batida e a do tempo 1 em cada coluna */
 export async function escuta({ n, x }, roda, anda = () => {}) {
-  const C = 1500, M = 6, b = new Float32Array(n).fill(-20), u = new Float32Array(n).fill(-20), des = []; for (let i = -M; i < n - M; i += C - 2 * M) des.push(i); if (n > C - 2 * M) des[des.length - 1] = n - C + M;
+  const C = 500, M = 25, b = new Float32Array(n).fill(-20), u = new Float32Array(n).fill(-20), des = []; for (let i = -M; i < n - M; i += C - 2 * M) des.push(i); if (n > C - 2 * M) des[des.length - 1] = n - C + M;
   for (const [k, de] of [...des.entries()].reverse()) { // o pedaço de trás para a frente: onde dois se cruzam, vale o primeiro
     const t = Math.min(C, n + M - de), e = new Float32Array(t * NOTAS), a = Math.max(0, de), z = Math.min(n, de + t); e.set(x.subarray(a * NOTAS, z * NOTAS), (a - de) * NOTAS); const r = await roda(e, t);
     for (let i = M; i < t - M; i++) if (de + i >= 0 && de + i < n) { b[de + i] = r.b[i]; u[de + i] = r.u[i]; } anda((des.length - k) / des.length);
@@ -52,40 +52,55 @@ function topos(b) {
     const a = b[i - 1] ?? b[i], c = b[i + 1] ?? b[i], d = a - 2 * b[i] + c; l.push({ i, t: (i + (d < 0 ? prende((a - c) / (2 * d), -.5, .5) : 0)) / FPS, v: b[i] }); }
   return l;
 }
-/* A grade: um caminho pelos topos que anda no compasso da música, segundo por segundo. Onde a música cala, completa com o andamento em volta.
-   Devolve [{ t, c }]: a hora e a certeza de 0 a 1 */
-export function caminho(b) {
-  const P = topos(b), fortes = P.filter(p => p.v > 0); if (fortes.length < 6) return [];
+/* O passo da música: um só, do começo ao fim. É o que explica mais tempo de música; se um pedaço bom dela anda no dobro, vale o dobro, porque a contagem mais lenta cabe nele e o contrário não.
+   passos: [[hora, distância até a batida anterior]] */
+function passoUnico(passos) {
+  const perto = (v, x) => Math.abs(Math.log2(v / x)) < .11, soma = x => passos.reduce((s, [, d]) => s + (perto(d, x) ? d : 0), 0), todo = passos.reduce((s, [, d]) => s + d, 0);
+  let bom = 0, maior = -1; for (const [, d] of passos) { const v = soma(d); if (v > maior) { maior = v; bom = d; } } const centro = x => meio(passos.filter(([, d]) => perto(d, x)).map(([, d]) => d)); bom = centro(bom);
+  return bom > .56 && soma(bom / 2) > .3 * todo ? centro(bom / 2) : bom;
+}
+// O BPM que a pessoa já tem da música, no repertório, tira a dúvida entre a pulsação, o dobro e a metade. Fora disso, vale o que se ouve
+const peloBpm = (p, bpm) => (bpm > 0 && [1, .5, 2].map(k => p * k).find(x => Math.abs(Math.log2(x * bpm / 60)) < .12)) || p;
+/* A grade: um caminho pelos topos que anda sempre no passo da música. Ela pode respirar com quem toca, mas não dobra nem cai pela metade. Onde a música cala, completa por igual.
+   P: [{ t, v }], a hora e a força de cada topo. Devolve [{ t, c }]: a hora e a certeza de 0 a 1 */
+export function caminho(P, ate = Infinity, { passo, bpm } = {}) {
+  const fortes = P.filter(p => p.v > 0); if (fortes.length < 6) return []; // passo: quando a música já tem um
   const passos = fortes.slice(1).map((p, i) => [p.t, p.t - fortes[i].t]).filter(d => d[1] > .22 && d[1] < 2); if (passos.length < 5) return [];
-  const geral = meio(passos.map(d => d[1])), perto = t => { const v = passos.filter(d => Math.abs(d[0] - t) < 6).map(d => d[1]); return v.length > 4 ? meio(v) : geral; };
-  const L = P.map(p => perto(p.t)), nota = P.map(p => prende(p.v, -5, 5) + .5), veio = P.map(() => -1), quantas = P.map(() => 1), so = nota.slice();
+  const geral = passo || peloBpm(passoUnico(passos), bpm), iguais = passos.map(([t, d]) => [t, d > 1.5 * geral ? d / 2 : d]).filter(d => Math.abs(Math.log2(d[1] / geral)) < .2), perto = t => { const v = iguais.filter(d => Math.abs(d[0] - t) < 6).map(d => d[1]); return v.length > 4 ? meio(v) : geral; };
+  const L = P.map(p => perto(p.t)), so = P.map(p => prende(p.v, -5, 5) + .5), nota = so.slice(), veio = P.map(() => -1), quantas = P.map(() => 1);
   for (let i = 0; i < P.length; i++) for (let j = i - 1; j >= 0; j--) {
-    const d = P[i].t - P[j].t, l = (L[i] + L[j]) / 2; if (d < .4 * l) continue; if (d > 8.5 * l && d > 6) break; const k = Math.max(1, Math.round(d / l)), foge = Math.abs(Math.log2(d / k / l));
-    const v = nota[j] + so[i] - Math.min(9, 40 * foge * foge + 4 * foge) - (k - 1) * 1.2; if (v > nota[i]) { nota[i] = v; veio[i] = j; quantas[i] = k; }
+    const d = P[i].t - P[j].t, l = (L[i] + L[j]) / 2; if (d < .7 * l) continue; if (d > 8.5 * l && d > 6 && veio[i] >= 0) break; const k = Math.max(1, Math.round(d / l)), foge = Math.abs(Math.log2(d / k / l));
+    const v = nota[j] + so[i] - Math.min(9, 40 * foge * foge + 4 * foge) - Math.min(12, (k - 1) * 1.2); if (v > nota[i]) { nota[i] = v; veio[i] = j; quantas[i] = k; }
   }
   let f = 0; for (let i = 0; i < P.length; i++) if (nota[i] > nota[f]) f = i; const l = [];
   for (let i = f; i >= 0; i = veio[i]) { l.unshift({ t: P[i].t, c: certo(P[i].v) }); const j = veio[i], k = quantas[i]; if (j >= 0) for (let q = k - 1; q > 0; q--) l.unshift({ t: P[j].t + (P[i].t - P[j].t) * q / k, c: 0 }); }
-  return l;
+  // Até as pontas da música, no mesmo passo
+  for (const l0 = L[P.findIndex(p => p.t === l[0].t)]; l[0].t - l0 >= 0;) l.unshift({ t: l[0].t - l0, c: .5 }); if (ate < Infinity) for (const l1 = L[f]; l.at(-1).t + l1 <= ate;) l.push({ t: l.at(-1).t + l1, c: .5 }); return l;
 }
-/* Em que batida cai cada tempo 1. O compasso pode mudar no meio (a música quebrada tem um de 2 ou de 5 perdido), mas mudar custa: só muda com motivo */
-const TAMANHOS = [2, 3, 4, 5, 6, 7], ESTRANHO = { 2: 1.5, 3: .3, 4: 0, 5: 1.5, 6: 1, 7: 1.5 };
-export function compassos(l, u) {
-  const forca = l.map(({ t }) => { const i = Math.round(t * FPS); return prende(Math.max(u[i - 1] ?? -9, u[i] ?? -9, u[i + 1] ?? -9), -6, 6); }), n = l.length;
-  // melhor[i][c]: a melhor conta em que um compasso de c tempos começa na batida i
-  const M = Array.from({ length: n + 1 }, () => TAMANHOS.map(() => -1e9)), de = Array.from({ length: n + 1 }, () => TAMANHOS.map(() => null));
-  const dentro = [0]; for (const f of forca) dentro.push(dentro.at(-1) + f); const fora = (a, z) => -(dentro[z] - dentro[a]) * .6; // tempo 1 no meio do compasso conta contra
-  TAMANHOS.forEach((_, k) => { for (let i = 0; i < Math.min(n, 7); i++) { M[i][k] = fora(0, i) - .2 * i; } });
-  for (let i = 0; i < n; i++) TAMANHOS.forEach((c, k) => {
-    if (M[i][k] < -1e8) return; const z = Math.min(n, i + c), v = M[i][k] + forca[i] + fora(i + 1, z) - ESTRANHO[c] * (z - i) / 4;
-    TAMANHOS.forEach((_, q) => { const w = v - (q === k ? 0 : 1.5); if (w > M[z][q]) { M[z][q] = w; de[z][q] = [i, k]; } });
-  });
-  const um = new Set(); let z = n, k = M[n].indexOf(Math.max(...M[n])); while (de[z][k]) { const [i, q] = de[z][k]; um.add(i); z = i; k = q; } return um;
+/* Em que batida cai cada tempo 1. O compasso é um só na música inteira. Se ela pula ou sobra um tempo, a contagem recomeça no lugar certo e segue igual, mas só com prova forte: recomeçar custa caro */
+const ESTRANHO = { 2: 2.5, 3: .3, 4: 0, 5: 2, 6: 1, 7: 2 }, RECOMECA = 24;
+export function compassos(l, u, tempos = 0) {
+  const forca = l.map(({ t }) => { const i = Math.round(t * FPS); return prende(Math.max(u[i - 1] ?? -9, u[i] ?? -9, u[i + 1] ?? -9), -6, 6); }), n = l.length; let bom = null;
+  for (const c of tempos ? [tempos] : [4, 3, 2, 6, 5, 7]) {
+    // nota[r]: a melhor conta até aqui com a batida de agora sendo a de número r do compasso
+    let nota = Array(c).fill(0).map((_, r) => forca[0] * (r ? -.6 : 1)); const de = [null];
+    for (let i = 1; i < n; i++) { const m = nota.indexOf(Math.max(...nota)), w = [], v = nota.map((_, r) => { const a = (r + c - 1) % c, novo = !r && nota[m] - RECOMECA > nota[a]; w.push(novo ? m : a); return (novo ? nota[m] - RECOMECA : nota[a]) + forca[i] * (r ? -.6 : 1); }); de.push(w); nota = v; }
+    let r = nota.indexOf(Math.max(...nota)); const vale = nota[r] - ESTRANHO[c] * n / 4; if (bom && vale <= bom.vale) continue; const um = new Set(); for (let i = n - 1; i >= 0; i--) { if (!r) um.add(i); r = de[i]?.[r]; } bom = { vale, um, c };
+  }
+  return bom;
 }
-/* O pulso da música: { bpm, tempos, lista: [[hora, 1 no tempo forte]], duvida: [[começo, fim]] }. ate: até onde há som, em segundos. duvida: os trechos que vale a pena conferir */
-export function pulsa({ b, u }, ate = Infinity) {
-  const l = caminho(b).filter(p => p.t <= ate); if (l.length < 8) return null; const um = compassos(l, u), lista = l.map((p, i) => [+p.t.toFixed(3), um.has(i) ? 1 : 0]);
-  const d = l.slice(1).map((p, i) => p.t - l[i].t), bpm = 60 / meio(d), uns = [...um].sort((a, b) => a - b), conta = {}; uns.slice(1).forEach((x, i) => { const c = x - uns[i]; conta[c] = (conta[c] || 0) + 1; });
-  return { bpm: Math.abs(bpm - Math.round(bpm)) < .2 ? Math.round(bpm) : +bpm.toFixed(1), tempos: +(Object.entries(conta).sort((a, b) => b[1] - a[1])[0]?.[0] || 4), lista, duvida: duvidas(l) };
+/* O pulso da música: { bpm, tempos, lista: [[hora, 1 no tempo forte]], duvida: [[começo, fim]] }. ate: até onde há som, em segundos. duvida: os trechos que vale a pena conferir.
+   jeito: { bpm } do repertório, se houver, ou { passo, tempos } da música, quando só um trecho dela é ouvido de novo, para ele não trocar de pulsação */
+export function pulsa({ b, u }, ate = Infinity, jeito = {}) {
+  return monta(caminho(topos(b).filter(p => p.t <= ate), Math.min(ate, b.length / FPS), jeito), u, jeito.tempos);
+}
+function monta(l, u, tempos) {
+  if (l.length < 8) return null; const { um, c } = compassos(l, u, tempos), bpm = 60 / meio(l.slice(1).map((p, i) => p.t - l[i].t));
+  return { bpm: Math.abs(bpm - Math.round(bpm)) < .2 ? Math.round(bpm) : +bpm.toFixed(1), tempos: c, lista: l.map((p, i) => [+p.t.toFixed(3), um.has(i) ? 1 : 0]), duvida: duvidas(l) };
+}
+/* Uma grade antiga, que troca de pulsação no meio, no mesmo passo do começo ao fim. É conta pura: vale na hora e sem internet, enquanto a inteligência não ouve de novo */
+export function firma(pulso, dura, bpm) {
+  const u = []; for (const [t, um] of pulso.lista) u[Math.round(t * FPS)] = um ? 3 : -3; const p = monta(caminho(pulso.lista.map(([t]) => ({ t, v: 3 })), dura, { bpm }), u); return p ? { ...pulso, ...p } : pulso;
 }
 // Trechos com batida que a inteligência não ouviu bem, ou com o passo fora do que vem em volta
 export function duvidas(l) {

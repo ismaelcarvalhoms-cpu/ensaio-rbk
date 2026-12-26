@@ -45,5 +45,7 @@ export const poe = (l, i) => arruma([...l, [l[i + 1] ? (l[i][0] + l[i + 1][0]) /
 export const move = (l, i, t) => l.map((x, k) => k === i ? [+Math.max((l[i - 1]?.[0] ?? -1) + .1, Math.min((l[i + 1]?.[0] ?? Infinity) - .1, t)).toFixed(3), x[1]] : x);
 // O que foi ouvido de novo entra só no trecho; o resto fica como estava
 export const emenda = (l, nova, trecho) => arruma([...l.filter(x => !dentro(x[0], trecho)), ...nova.filter(x => dentro(x[0], trecho))]);
+// A pessoa mexeu nas batidas? A revisão automática das primeiras versões também se dizia corrigida à mão: ela é da inteligência antiga (v: 2) e não tem um original para voltar
+export const daPessoa = p => !!p?.mao && !(p.v === 2 && !p.auto);
 // Quantos trechos mudaram de uma lista para a outra
 export function mudancas(a, b) { const falta = (x, y) => x.filter(p => !y.some(q => Math.abs(q[0] - p[0]) < .04 && q[1] === p[1])).map(p => p[0]), l = [...falta(a, b), ...falta(b, a)].sort((x, y) => x - y); return l.filter((t, i) => !i || t - l[i - 1] > 3).length; }

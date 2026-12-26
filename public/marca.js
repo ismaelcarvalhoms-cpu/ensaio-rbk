@@ -1,7 +1,7 @@
 // Ouve a música inteira, fora da tela, e marca cada batida e cada tempo 1. Também mede o desenho do som que a revisão do metrônomo mostra.
 // A inteligência é o Beat This! pequeno (10 MB): vem do Hugging Face uma vez, em versão fixa, e fica guardada neste aparelho.
-import { guardado, ligaMotor } from './motor.js';
-import { ouvido, escuta, pulsa } from './compasso.js';
+import { guardado, ligaMotor, solta } from './motor.js';
+import { ouvido, escuta, pulsa, VERSAO } from './compasso.js';
 const TAXA = 44100, P = TAXA * 4, MODELO = { arquivo: 'batidas.onnx', nome: 'A inteligência das batidas', url: 'https://huggingface.co/openmirlab/beat-this-onnx/resolve/1677583e5382330c61ea206c5b84a1460f5cbe0a/beat_this_small0.onnx', tamanho: 10557237, sha: '74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d' };
 
 // O som mono de um grupo de trilhas, em pedaços de 4 segundos
@@ -12,18 +12,19 @@ async function* pedacos(arqs, ids, de, ate) {
     yield y;
   }
 }
-async function motor(anda) {
-  const ort = await import('./pecas/ort.mjs'), w = ort.env.wasm; w.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 1, 4) : 1;
+async function motor(anda, simples) {
+  const ort = await import('./pecas/ort.mjs'), w = ort.env.wasm; w.numThreads = self.crossOriginIsolated && !simples ? Math.min(navigator.hardwareConcurrency || 1, 4) : 1;
   const modelo = await navigator.locks.request('ensaio-batidas', () => guardado(MODELO, f => anda(f * .3))); // dois pedidos juntos não brigam pelo mesmo arquivo
-  await ligaMotor(w, false); const s = await ort.InferenceSession.create(new Uint8Array(modelo), { executionProviders: ['wasm'] });
-  return async (e, t) => { const r = await s.run({ spect: new ort.Tensor('float32', e, [1, t, 128]) }), d = { b: r.beat.data.slice(), u: r.downbeat.data.slice() }; for (const k in r) r[k].dispose(); return d; };
+  await ligaMotor(w, false); const s = await ort.InferenceSession.create(new Uint8Array(modelo), { executionProviders: ['wasm'], enableCpuMemArena: false, enableMemPattern: false }); // sem reserva de memória: o celular fecha a página quando ela passa do limite
+  return async (e, t) => { const x = new ort.Tensor('float32', e, [1, t, 128]), r = await s.run({ spect: x }), d = { b: r.beat.data.slice(), u: r.downbeat.data.slice() }; for (const k in r) r[k].dispose(); solta(x); return d; };
 }
-/* trecho: [começo, fim] em segundos, para ouvir de novo só um pedaço, com 12 segundos de cada lado para pegar o embalo */
-async function marca({ arqs, trecho }) {
+/* jeito: o BPM do repertório ou, para o trecho não trocar de pulsação, o passo e o compasso da música. simples: um núcleo só, com menos memória.
+   trecho: [começo, fim] em segundos, para ouvir de novo só um pedaço, com 12 segundos de cada lado para pegar o embalo */
+async function marca({ arqs, trecho, jeito, simples }) {
   const n = (arqs.voz.size - 44) / 4 | 0, ids = Object.keys(arqs), de = trecho ? Math.max(0, Math.round((trecho[0] - 12) * TAXA)) : 0, ate = trecho ? Math.min(n, Math.round((trecho[1] + 12) * TAXA)) : n, o = ouvido(), anda = feito => postMessage({ feito });
   const forca = []; for await (const y of pedacos(arqs, ids, de, ate)) { o.poe(y); for (let i = 0; i < y.length; i += 2205) { let s = 0; for (let k = i; k < Math.min(y.length, i + 2205); k++) s = Math.max(s, Math.abs(y[k])); forca.push(s); } }
   const alto = forca.reduce((m, v) => Math.max(m, v), 0); let fim = forca.length; while (fim && forca[fim - 1] < .03 * alto) fim--; // a música acabou antes do arquivo: não sobra batida no silêncio
-  const p = pulsa(await escuta(o.fim(), await motor(anda), f => anda(.3 + f * .7)), fim * .05 + .1); if (!p) return null; const h = t => +(t + de / TAXA).toFixed(3); return { ...p, lista: p.lista.map(([t, um]) => [h(t), um]), duvida: p.duvida.map(d => d.map(h)), v: 2 };
+  const p = pulsa(await escuta(o.fim(), await motor(anda, simples), f => anda(.3 + f * .7)), fim * .05 + .1, jeito); if (!p) return null; const h = t => +(t + de / TAXA).toFixed(3); return { ...p, lista: p.lista.map(([t, um]) => [h(t), um]), duvida: p.duvida.map(d => d.map(h)), v: VERSAO };
 }
 // O contorno do som: o mais alto de cada centésimo de segundo, da bateria e da música toda
 async function desenha({ arqs }) {
