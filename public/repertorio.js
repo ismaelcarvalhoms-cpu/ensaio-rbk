@@ -5,7 +5,8 @@ import { cria, pede, explica, campo, formulario, convidado, temPortal, registra 
 import { leLista, dosArquivos, idVideo, linkVideo } from './lista.js';
 import { lerCifra, tomDaCifra } from './cifrada.js';
 import { junta, tirou } from './ligado.js';
-import { metronomo, marcaUm } from './ritmo.js';
+import { metronomo, marcaUm, mede, grade } from './ritmo.js';
+import { ouveMusica } from './sinca.js';
 import { caminho, onde, quando, marcaAqui, gravacoes, escolheTempos } from './anda.js';
 const $ = s => document.querySelector(s), CHAVE = 'ensaio-repertorios';
 if (convidado()) location.replace('./');
@@ -120,11 +121,11 @@ async function abreVideo(m) {
   const alvo = cria('div'); $('#quadro').replaceChildren(alvo); const demora = setTimeout(() => { if (vale() && $('#ouve').classList.contains('semVideo')) semPlayer('O player do YouTube não abriu aqui. ', m); }, 15000);
   player = new YT.Player(alvo, { width: '100%', height: '100%', videoId: m.video, playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: {
     onReady() { clearTimeout(demora); if (!vale()) return; $('#diz').textContent = ''; temVideo(true); trocaRitmo(); if (!m.titulo) { m.titulo = String(player.getVideoData?.().title || '').slice(0, 90); if (m.titulo) { guarda(); cabeca(m); pinta(); } } laco = m.laco ? { ...m.laco } : {}; pintaLaco(); pintaVel(); pintaRola(); relogio = setInterval(anda, 100); },
-    onStateChange(e) { if (!vale()) return; botaoToca(e.data === YT.PlayerState.PLAYING); if (e.data !== YT.PlayerState.PLAYING) ritmo.zera(); }, onPlaybackRateChange() { if (vale()) pintaVel(); },
+    onStateChange(e) { if (!vale()) return; botaoToca(e.data === YT.PlayerState.PLAYING); if (e.data === YT.PlayerState.PLAYING) entraNoVideo(); else if (!ritmo.solto()) ritmo.zera(); pintaRitmo(); }, onPlaybackRateChange() { if (vale()) pintaVel(); },
     onError(e) { clearTimeout(demora); if (vale()) semPlayer([101, 150, 153].includes(e.data) ? 'O dono deste vídeo não deixa tocar fora do YouTube. ' : 'Este vídeo não abriu. Ele pode ter saído do ar. ', m); }
   } });
 }
-const agora = () => player?.getCurrentTime?.() || 0, vaiPara = s => { ritmo.zera(); player?.seekTo?.(Math.max(0, s), true); };
+const agora = () => player?.getCurrentTime?.() || 0, vaiPara = s => { if (!ritmo.solto()) ritmo.zera(); player?.seekTo?.(Math.max(0, s), true); };
 let arrasta = false; function poeTempo(t, d) { const e = $('#tempo'); e.max = d || 1; if (!arrasta) e.value = t; e.style.setProperty('--n', d ? e.value / d : 0); $('#hora').textContent = minutos(+e.value); $('#dura').textContent = minutos(d); }
 function anda() {
   const t = agora(), d = player?.getDuration?.() || 0; poeTempo(t, d); if (d > 30) procuraTempos(d);
@@ -149,26 +150,58 @@ const empe = matchMedia('(max-width:959px) and (min-height:501px)'), diRecolhe =
 $('#recolhe').onclick = () => { if (!empe.matches) return recolhe(true); $('#ouve').classList.toggle('aberto'); diRecolhe(); }; $('#reabre').onclick = () => recolhe(false);
 $('[data-passos]').onclick = e => e.currentTarget.setAttribute('aria-expanded', $('#passos').classList.toggle('abre'));
 
-/* O metrônomo: toca no BPM do repertório, para e volta junto com o vídeo e segue a velocidade dele */
-let tempo = -1, forca = le('ensaio-forca-metro', 80); const COMP = [4, 3, 6, 2], ritmo = metronomo({ tocando: () => player?.getPlayerState?.() === 1, hora: agora, vel: () => player?.getPlaybackRate?.() || 1 }, um => { tempo = um ? 0 : tempo + 1; pintaBatidas(); });
-const pintaBatidas = () => { const e = $('#batidas'), n = musica?.comp || 4; if (e.childElementCount !== n) e.replaceChildren(...Array.from({ length: n }, () => cria('i'))); [...e.children].forEach((x, i) => x.classList.toggle('on', ritmo.ligado() && i === tempo)); };
+/* O metrônomo: toca no BPM do repertório. Com o vídeo tocando, para e volta junto com ele e segue a velocidade; com o vídeo parado, toca sozinho */
+let tempo = -1, forca = le('ensaio-forca-metro', 80); const COMP = [2, 3, 4, 6, 8], tocaVideo = () => comVideo() && player?.getPlayerState?.() === 1, soa = () => ritmo.ligado() && (ritmo.solto() || tocaVideo()), ritmo = metronomo({ tocando: () => player?.getPlayerState?.() === 1, hora: agora, vel: () => player?.getPlaybackRate?.() || 1 }, um => { tempo = um ? 0 : tempo + 1; pintaBatidas(); });
+const pintaBatidas = () => { const e = $('#batidas'), n = musica?.comp || 4; if (e.childElementCount !== n) e.replaceChildren(...Array.from({ length: n }, () => cria('i'))); [...e.children].forEach((x, i) => x.classList.toggle('on', soa() && i === tempo)); };
 const bpmDe = m => { const n = parseFloat(String(m?.bpm || '').replace(',', '.')); return n >= 30 && n <= 300 ? n : 0; }, comVideo = () => !$('#ouve').classList.contains('semVideo'), poeRitmo = () => ritmo.ajusta({ bpm: bpmDe(musica) || 80, comp: musica.comp || 4, uns: musica.uns, forca: 1.6 * (forca / 100) ** 2 });
 function pintaRitmo(diz) {
-  const m = musica, on = ritmo.ligado(), n = bpmDe(m), b = $('#metro'), solto = !comVideo(); if (!m) return; b.setAttribute('aria-pressed', on); $('#bpm').textContent = n || ''; b.title = n ? `${n} BPM` : 'Sem BPM no repertório'; b.setAttribute('aria-label', `Metrônomo. ${b.title}`);
-  if (!on) tempo = -1; pintaBatidas(); $('#acertos').disabled = !on; if (!on) $('#ritmo').hidden = true; else if (empe.matches) $('#ritmo').hidden = false; $('#acertos').setAttribute('aria-expanded', !$('#ritmo').hidden);
-  const N = n || 80, cheio = Math.round(N); $('#bpmVal').textContent = N; vizinho($('#bpmMenos'), cheio > 30 ? cheio - 1 : null, `Baixar para ${cheio - 1} BPM`); vizinho($('#bpmMais'), cheio < 300 ? cheio + 1 : null, `Subir para ${cheio + 1} BPM`); $('#compasso').textContent = m.comp === 6 ? '6/8' : `${m.comp || 4}/4`; const doPortal = m.p?.bpm; $('#bpmMeio').setAttribute('aria-pressed', !doPortal || doPortal === m.bpm); $('#bpmDiz').textContent = doPortal && doPortal !== m.bpm ? `Portal: ${doPortal}` : 'BPM';
-  $('#acerta').textContent = m.uns?.length && !solto ? 'Acertar o 1 de novo' : 'Acertar o 1'; $('#forca').value = forca; $('#forca').style.setProperty('--n', forca / 100);
-  $('#ritmoDiz').textContent = diz || (solto ? 'Sem o vídeo, o metrônomo toca sozinho.' : m.uns?.length ? 'Se sair do tempo mais adiante, toque de novo no 1.' : 'Com o vídeo tocando, toque no botão bem no tempo 1.');
+  const m = musica, on = ritmo.ligado(), n = bpmDe(m), b = $('#metro'), solto = on ? ritmo.solto() : !tocaVideo(); if (!m) return; b.setAttribute('aria-pressed', soa()); $('#bpm').textContent = n ? Math.round(n) : ''; b.title = n ? `${n} BPM` : 'Sem BPM no repertório'; b.setAttribute('aria-label', `Metrônomo. ${b.title}`);
+  if (!soa()) tempo = -1; pintaBatidas(); $('#acertos').disabled = !on; if (!on) $('#ritmo').hidden = true; else if (empe.matches) $('#ritmo').hidden = false; $('#acertos').setAttribute('aria-expanded', !$('#ritmo').hidden);
+  const N = n || 80, cheio = Math.round(N); $('#bpmVal').textContent = String(N).replace('.', ','); for (const [id, nome, v] of [['#metade', 'Metade', N / 2], ['#dobro', 'Dobro', N * 2]]) { const e = $(id); e.replaceChildren(cria('small', nome), cria('b', String(Math.round(v * 10) / 10).replace('.', ','))); e.disabled = v < 30 || v > 300; }
+  if (!$('#compasso').childElementCount) $('#compasso').append(...COMP.map(c => { const e = botao(String(c), () => { musica.comp = c; guarda(); poeRitmo(); pintaRitmo(); }); e.setAttribute('aria-label', `${c} tempos`); return e; })); [...$('#compasso').children].forEach((e, i) => e.setAttribute('aria-pressed', COMP[i] === (m.comp || 4))); vizinho($('#bpmMenos'), cheio > 30 ? cheio - 1 : null, `Baixar para ${cheio - 1} BPM`); vizinho($('#bpmMais'), cheio < 300 ? cheio + 1 : null, `Subir para ${cheio + 1} BPM`); const doPortal = m.p?.bpm; $('#bpmMeio').setAttribute('aria-pressed', !doPortal || doPortal === m.bpm); $('#bpmDiz').textContent = doPortal && doPortal !== m.bpm ? `Portal: ${doPortal}` : 'BPM';
+  $('#acerta').textContent = 'Acertar o 1'; $('#forca').value = forca; $('#forca').style.setProperty('--n', forca / 100);
+  $('#ritmoDiz').textContent = diz || (solto ? comVideo() ? 'Tocando sozinho. Quando o vídeo tocar, ele entra junto.' : 'Sem o vídeo, o metrônomo toca sozinho.' : !tocaVideo() ? 'Parou com a música. Toque em Metrônomo para ouvir só ele.' : m.uns?.length ? 'Contagem errada? Toque em Acertar o 1 no tempo 1.' : 'Com o vídeo tocando, use Bater na tela ou Ouvir a música para sincar.');
 }
-function trocaRitmo() { if (!musica) return; if (ritmo.ligado() && ritmo.solto() === comVideo()) { poeRitmo(); ritmo.liga(!comVideo()); poeRitmo(); } pintaRitmo(); }
+function trocaRitmo() { if (!musica) return; if (ritmo.ligado() && !ritmo.solto() && !comVideo()) ligaRitmo(true); pintaRitmo(); }
+function ligaRitmo(sozinho) { poeRitmo(); ritmo.liga(sozinho); poeRitmo(); }
+function entraNoVideo() { if (ritmo.ligado() && ritmo.solto() && !ouvindo) { ligaRitmo(false); if (!$('#pad').hidden) { toques = []; ritmo.cala(true); } } } // o vídeo começou: os dois andam juntos
+// Tocar no metrônomo liga e abre as opções. No celular em pé, abre também o painel, e desligar devolve o espaço para a letra
+let abriu = false; function opcoes(sim) { $('#ritmo').hidden = !sim; const o = $('#ouve').classList; o.remove('recolhido'); if (empe.matches) { if (sim && !o.contains('aberto')) { abriu = true; o.add('aberto'); } else if (!sim && abriu) { abriu = false; o.remove('aberto'); } diRecolhe(); } }
 const mudaBpm = v => { musica.bpm = String(v); guarda(); poeRitmo(); pintaRitmo(); cabeca(musica); pinta(); };
-$('#metro').onclick = () => { if (ritmo.ligado()) ritmo.desliga(); else { poeRitmo(); ritmo.liga(!comVideo()); poeRitmo(); $('#ritmo').hidden = !!musica.uns?.length || (!largo.matches && !empe.matches); } pintaRitmo(); };
+$('#metro').onclick = () => { largaSinca(); if (soa()) { ritmo.desliga(); opcoes(false); } else { ligaRitmo(!tocaVideo()); opcoes(true); } pintaRitmo(); };
 $('#acertos').onclick = () => { $('#ritmo').hidden = !$('#ritmo').hidden; pintaRitmo(); };
-const acerta = () => { const b = $('#acerta'); b.classList.remove('foi'); void b.offsetWidth; b.classList.add('foi'); if (ritmo.solto()) return ritmo.acerta1(); const t = ritmo.agora(); if (t == null) return pintaRitmo('Dê play no vídeo e toque aqui bem no tempo 1.'); musica.uns = marcaUm(musica.uns, t, bpmDe(musica) || 80); guarda(); poeRitmo(); pintaRitmo('Pronto. Guardado para esta música.'); };
+// Depois de sincar, a batida já está certa: o toque só escolhe qual delas é o tempo 1, porque a mão atrasa e a conta não. Quem insiste no mesmo lugar, longe da batida, manda
+let teimou = null; function escolheUm(t) {
+  if (!musica.sincado || !musica.uns?.length) return null; const P = 60 / (bpmDe(musica) || 80), l = grade(musica.uns, bpmDe(musica) || 80, 1)(t - P, t + P), h = l.map(x => x[0]).sort((a, b) => Math.abs(a - t + .03) - Math.abs(b - t + .03))[0], e = t - h; if (h === undefined) return null;
+  const longe = Math.abs(e) > .04 && teimou && t - teimou[0] < 12 && t > teimou[0] && Math.abs(e - teimou[1]) < .045; teimou = [t, e]; if (longe) { delete musica.sincado; return null; } return Math.round(h * 1000) / 1000;
+}
+const acerta = () => { const b = $('#acerta'); b.classList.remove('foi'); void b.offsetWidth; b.classList.add('foi'); if (ritmo.solto()) return ritmo.acerta1(); const t = ritmo.agora(); if (t == null) return pintaRitmo('Dê play no vídeo e toque aqui bem no tempo 1.'); const h = escolheUm(t); musica.uns = h === null ? marcaUm(musica.uns, t, bpmDe(musica) || 80) : [h]; guarda(); poeRitmo(); pintaRitmo('Pronto. Guardado para esta música.'); };
 let dedo = 0; $('#acerta').onpointerdown = e => { if (e.button) return; dedo = Date.now(); acerta(); }; $('#acerta').onclick = () => { if (Date.now() - dedo > 700) acerta(); }; // no toque vale a hora em que o dedo encosta
 const empurra = s => { if (musica.uns?.length && !ritmo.solto()) { musica.uns = musica.uns.map(u => Math.round((u + s) * 1000) / 1000); guarda(); poeRitmo(); } else ritmo.empurra(s); }; $('#antes').onclick = () => empurra(-.02); $('#depois').onclick = () => empurra(.02);
 $('#bpmMenos').onclick = () => mudaBpm(Math.max(30, Math.round(bpmDe(musica) || 80) - 1)); $('#bpmMais').onclick = () => mudaBpm(Math.min(300, Math.round(bpmDe(musica) || 80) + 1)); $('#bpmMeio').onclick = () => { if (musica.p?.bpm) mudaBpm(musica.p.bpm); };
-$('#compasso').onclick = () => { musica.comp = COMP[(COMP.indexOf(musica.comp || 4) + 1) % 4]; guarda(); poeRitmo(); pintaRitmo(); };
+for (const [id, f] of [['#metade', .5], ['#dobro', 2]]) $(id).onclick = () => mudaBpm(Math.round((bpmDe(musica) || 80) * f * 100) / 100);
+
+/* Sincar: a pessoa bate na tela, ou o app ouve a música pelo microfone. Dos dois sai o BPM e o lugar do tempo 1; a pulsação é uma só, do começo ao fim */
+let ouvindo = 0, toques = [], calma = 0;
+function largaSinca() { ouvindo = 0; clearTimeout(calma); toques = []; $('#pad').hidden = true; $('#bate').setAttribute('aria-pressed', false); $('#ouve1').textContent = 'Ouvir a música'; $('#ouve1').setAttribute('aria-pressed', false); if (ritmo.ligado()) ritmo.cala(false); }
+function sincou({ bpm, um }, comp) {
+  const mudou = Math.abs(bpm - (bpmDe(musica) || 0)) > .01; if (mudou) musica.bpm = String(bpm); if (comp) musica.comp = comp; if (ritmo.solto()) { guarda(); ritmo.entra(bpm, um); poeRitmo(); } else { musica.uns = marcaUm(mudou ? [] : musica.uns, um, bpm); musica.sincado = true; teimou = null; guarda(); poeRitmo(); }
+  cabeca(musica); pinta(); pintaRitmo(`Pronto: ${String(bpm).replace('.', ',')} BPM. Guardado para esta música.`);
+}
+$('#bate').onclick = () => { const abre = $('#pad').hidden; largaSinca(); if (!abre) return pintaRitmo(); if (!soa()) ligaRitmo(!tocaVideo()); ritmo.cala(true); $('#pad').hidden = false; $('#padDiz').textContent = 'Bata aqui no tempo da música'; $('#bate').setAttribute('aria-pressed', true); pintaRitmo('Bata pelo menos 4 vezes.'); $('#pad').focus({ preventScroll: true }); };
+function toque() {
+  const t = ritmo.agora(), p = $('#pad'); if (t === null) { $('#padDiz').textContent = tocaVideo() ? 'Espere um instante' : 'Dê play no vídeo'; return; } if (toques.length && t < toques.at(-1)) toques = []; toques.push(t); p.classList.remove('foi'); void p.offsetWidth; p.classList.add('foi'); $('#padDiz').textContent = toques.length < 4 ? `Continue: ${toques.length}` : String(toques.length);
+  clearTimeout(calma); calma = setTimeout(() => { const poucos = toques.length < 4, r = mede(toques, 0, bpmDe(musica)); if (!r) { toques = []; $('#padDiz').textContent = poucos ? 'Bata pelo menos 4 vezes' : 'Bata de novo, bem no tempo'; return; } largaSinca(); sincou(r); }, 2300);
+}
+$('#pad').onpointerdown = e => { if (!e.button) toque(); }; $('#pad').onkeydown = e => { if (e.key === 'Escape') { largaSinca(); pintaRitmo(); $('#bate').focus(); } if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); toque(); } };
+$('#ouve1').onclick = async () => {
+  const parar = !!ouvindo; largaSinca(); if (parar) return pintaRitmo(); const eu = ouvindo = Date.now(), m = musica, vivo = () => ouvindo === eu && musica === m; const sozinho = !comVideo(); ligaRitmo(sozinho); ritmo.cala(true); $('#ouve1').textContent = 'Parar de ouvir'; $('#ouve1').setAttribute('aria-pressed', true);
+  try {
+    const r = await ouveMusica({ relogio: ritmo, bpm: bpmDe(m), vivo, diz: t => { if (vivo()) pintaRitmo(t); }, async pronto() { if (sozinho) return true; for (let i = 0; i < 60 && vivo(); i++) { if (!tocaVideo() && i % 20 === 0) player?.playVideo?.(); if (tocaVideo() && ritmo.naHora(0) !== null && i > 9) return true; await new Promise(ok => setTimeout(ok, 100)); } return false; } }); if (!r || !vivo()) return;
+    const uns = r.lista.flatMap(([, um], i) => um ? [i] : []), achou = mede(r.lista.map(x => x[0]), uns[uns.length >> 1] || 0, bpmDe(m), .0025); if (!achou) throw Object.assign(new Error('solto'), { explica: true, message: 'Não achei um tempo firme nesta parte. Tente em outra ou use Bater na tela.' });
+    largaSinca(); sincou(achou, !m.comp && COMP.includes(r.tempos) ? r.tempos : 0);
+  } catch (e) { if (!vivo()) return; if (!e.explica) console.warn(e); largaSinca(); pintaRitmo(e.explica ? e.message : 'Não consegui ouvir agora. Use Bater na tela.'); }
+};
 $('#forca').oninput = e => { forca = +e.target.value; e.target.style.setProperty('--n', forca / 100); ritmo.ajusta({ forca: 1.6 * (forca / 100) ** 2 }); }; $('#forca').onchange = () => { try { localStorage.setItem('ensaio-forca-metro', forca); } catch {} };
 
 /* A cifra e a letra */
@@ -250,17 +283,17 @@ $('#rolaForca').oninput = e => poeVel(+e.target.value); $('#rolaForca').onchange
   b.onclick = () => { if (puxou) { puxou = false; return; } if (rolando) paraRola(); else rola(); }; }
 
 /* Uma música em estudo */
-function cabeca(m) { $('#nome').textContent = m.titulo || 'Música sem nome'; $('#ficha').replaceChildren(...m.artista ? [cria('span', m.artista)] : [], ...m.tom ? [cria('i', `Tom ${m.tom}`)] : [], ...m.bpm ? [cria('i', `${m.bpm} BPM`)] : []); }
+function cabeca(m) { $('#nome').textContent = m.titulo || 'Música sem nome'; $('#ficha').replaceChildren(...m.artista ? [cria('span', m.artista)] : [], ...m.tom ? [cria('i', `Tom ${m.tom}`)] : [], ...m.bpm ? [cria('i', `${String(m.bpm).replace('.', ',')} BPM`)] : []); }
 function pintaTrilhas(m) {
   const s = separada(m), e = $('#trilhas'); e.replaceChildren(cria('b', s ? 'Os instrumentos desta música já estão separados' : 'Quer ouvir cada instrumento?'), cria('p', s ? 'Abra para abaixar a voz, isolar um instrumento e mudar o tom do som.' : 'Abaixar a voz ou isolar um instrumento só funciona com o arquivo da música, em MP3 ou outro formato. O YouTube não permite fazer isso com o vídeo.', 'nota'), cria('a', s ? 'Abrir as trilhas' : 'Separar com o meu arquivo', 'bt claro', { href: s ? `./#abre=${encodeURIComponent(s.id)}` : './' }));
 }
 const acertaTom = m => { const de = m.cifra ? tomDaCifra(m.cifra) : ''; inicio = m.tom && de && meioTom(m.tom) >= 0 ? ((meioTom(m.tom) + (menor(m.tom) ? 3 : 0) - meioTom(de) - (menor(de) ? 3 : 0) + 18) % 12) - 6 : 0; meios = inicio + (m.sobe || 0); }; // a cifra já abre no tom do repertório
 function estuda(m) {
-  paraRola(); ritmo.desliga(); musica = m; passos = []; if (Object.values(m.marcas || {}).flat().some(x => !Number.isInteger(x[1]))) { delete m.marcas; guarda(); } /* sobra do antigo "Seguir daqui", que marcava sem a pessoa querer */ acertaTom(m); qual = 'cifra'; $('#ouve').hidden = false; $('#folha').scrollTop = 0; cabeca(m); pintaTexto(); pintaTrilhas(m); pinta(); scrollTo(0, 0); $('#video').scrollTop = 0; $('#nome').focus({ preventScroll: true }); registra('estudou', [m.titulo, m.artista].filter(Boolean).join(' - ')); abreVideo(m); pintaRitmo(); pintaRola();
+  paraRola(); largaSinca(); ritmo.desliga(); opcoes(false); musica = m; passos = []; if (Object.values(m.marcas || {}).flat().some(x => !Number.isInteger(x[1]))) { delete m.marcas; guarda(); } /* sobra do antigo "Seguir daqui", que marcava sem a pessoa querer */ acertaTom(m); qual = 'cifra'; $('#ouve').hidden = false; $('#folha').scrollTop = 0; cabeca(m); pintaTexto(); pintaTrilhas(m); pinta(); scrollTo(0, 0); $('#video').scrollTop = 0; $('#nome').focus({ preventScroll: true }); registra('estudou', [m.titulo, m.artista].filter(Boolean).join(' - ')); abreVideo(m); pintaRitmo(); pintaRola();
 }
 // O portal mudou a música que está aberta. O vídeo só troca se nada estiver tocando
 let videoNaTela = ''; function refaz() { const m = musica, y = $('#folha').scrollTop; acertaTom(m); cabeca(m); pintaTexto(); $('#folha').scrollTop = y; poeRitmo(); pintaRitmo(); if (m.video !== videoNaTela && player?.getPlayerState?.() !== 1) abreVideo(m); }
-function fechaMusica() { paraRola(); ritmo.desliga(); largaVideo(); musica = null; $('#ouve').hidden = true; }
+function fechaMusica() { paraRola(); largaSinca(); ritmo.desliga(); largaVideo(); musica = null; $('#ouve').hidden = true; }
 $('#volta').onclick = () => { fechaMusica(); pinta(); };
 addEventListener('keydown', e => { if (!musica || !player || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,textarea,summary,dialog,#folha')) return; if (e.key === ' ') { e.preventDefault(); $('#toca').click(); } if (e.key === 'ArrowLeft') vaiPara(agora() - 5); if (e.key === 'ArrowRight') vaiPara(agora() + 5); });
 pinta(); document.documentElement.dataset.pronto = '1';
