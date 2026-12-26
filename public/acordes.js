@@ -21,7 +21,7 @@ export function ouvinte(total) {
 }
 
 // Força de cada nota do teclado, quadro a quadro. Dois quadros por conta: um na parte real, outro na imaginária
-function notas(som, de, ate, afina) {
+export function notas(som, de, ate, afina) {
   const q = Math.max(1, Math.ceil(som.length / SALTO)), K = ate - de, sai = new Float32Array(q * K), re = new Float64Array(N), im = new Float64Array(N);
   const bandas = Array.from({ length: K }, (_, k) => { const c = 440 * 2 ** ((de + k - 69 + afina) / 12) * N / TAXA, l = Math.max(.9, c * .025), b = []; for (let i = Math.ceil(c - l * 1.6); i <= c + l * 1.6; i++) b.push([i, Math.exp(-(((i - c) / l) ** 2))]); return b; });
   for (let a = 0; a < q; a += 2) {

@@ -20,7 +20,7 @@ export function recorta(d) {
   if (d.minhas) x.minhas = inteiras(d.minhas, Math.round(x.dura * TAXA));
   if (d.acordes) x.acordes = d.acordes.filter(([t], i) => t < b && (d.acordes[i + 1]?.[0] ?? d.dura) > a).map(([t, ...r]) => [h(t), ...r]);
   if (d.pulso) x.pulso = { ...d.pulso, lista: d.pulso.lista.filter(p => dentro(p[0])).map(([t, um]) => [h(t), um]), duvida: d.pulso.duvida?.filter(([p, z]) => p < b && z > a).map(([p, z]) => [h(p), h(Math.min(b, z))]) };
-  if (d.partes) x.partes = d.partes.filter(p => dentro(p[0])).map(([t, parte]) => [h(t), parte]);
+  if (d.partes) x.partes = d.partes.filter(p => dentro(p[0])).map(([t, ...resto]) => [h(t), ...resto]);
   if (d.letra) x.letra = { ...d.letra, linhas: d.letra.linhas.map(l => l.filter(p => dentro(p[0])).map(([t, ...r]) => [h(t), ...r])).filter(l => l.length), ...(d.letra.ouvidas && { ouvidas: d.letra.ouvidas.filter(p => dentro(p[0])).map(([t, z, p]) => [h(t), h(z), p]) }) };
   return x;
 }
