@@ -5,3 +5,4 @@ mp3.mjs, mp3.wasm: wasm-media-encoders 0.7.0, licença MIT, (c) Arseney Romanenk
 transformers.mjs: Transformers.js 4.3.2, licença Apache 2.0, (c) Hugging Face. https://github.com/huggingface/transformers.js. Mudança: só a parte do Whisper, ligada ao ort.mjs desta pasta (ver ferramentas/transformers.mjs no repositório).
 Modelos de letra (baixados do Hugging Face, não ficam aqui): Whisper small e large-v3-turbo, licença MIT, (c) OpenAI, em ONNX por onnx-community.
 Letras da internet: LRCLIB, https://lrclib.net
+pdf.min.mjs (baixado do jsDelivr, não fica aqui): PDF.js 6.5.438, licença Apache 2.0, (c) Mozilla. Tesseract.js 7.0.0 e o modelo de português (baixados do jsDelivr): licença Apache 2.0.

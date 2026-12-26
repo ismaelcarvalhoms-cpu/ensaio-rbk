@@ -3,7 +3,9 @@
 import { createEncoder } from './pecas/mp3.mjs';
 import { leNoTempo, cabecalhoWav } from './faixa.js';
 import { modula } from './tom.js';
-import { limpaVarias, reforco } from './limpa.js';
+import { limpa, reforco, sobeJunto } from './limpa.js';
+import { matriz } from './lado.js';
+import { ADIANTA } from './guia.js';
 const TAXA = 44100, B = TAXA * 4;
 
 /* Devolve uma função que recebe [esq, dir] e dá o som no tom e na velocidade pedidos, já sem o atraso da peça */
@@ -16,20 +18,28 @@ export async function muda(semitons, vel) {
 }
 const soma = (a, b) => a.map((x, c) => { const y = new Float32Array(Math.max(x.length, b[c].length)); y.set(x); b[c].forEach((v, i) => { y[i] += v; }); return y; });
 
-/* faixas: { baixo: volume de 0 a 1 }, só as que tocam. so: a isolada. cru: uma faixa para outro programa, no volume dela. cliques: [[hora, tempo forte]], no volume clica.
+/* faixas: { baixo: volume de 0 a 1 }, só as que tocam. so: [as isoladas]. cru: uma faixa para outro programa, no volume dela. cliques: [[hora, tempo forte]], no volume clica.
+   lados: { baixo: de -1 (só L) a 1 (só R) }, também para metro e guia. guia: { sons, falas: [[hora, fala]], ganho, antes }, a voz guia; antes: a contagem que vem antes da música.
    Faixa que não está em ids é trilha autoral: não passa pela limpeza. pontas: a música foi cortada, e o som entra e sai macio */
-export async function mistura({ total, faixas, so, cru, limpeza, semitons, vel, cliques, clica = 1, pontas }, ouve, ids, poe, avisa = () => {}) {
-  const tocam = Object.keys(faixas), dela = x => ids.includes(x), daMusica = tocam.filter(dela), mexe = semitons || vel !== 1, tamanho = Math.round(total / vel), fortes = {}; let sobe = 1;
-  const pega = async (quais, i, n) => { const e = new Float32Array(n), d = new Float32Array(n); for (const id of quais) { const p = await ouve(id, i, n), g = faixas[id]; for (let k = 0; k < n; k++) { e[k] += p[2 * k] * g; d[k] += p[2 * k + 1] * g; } } return [e, d]; };
+export async function mistura({ total, faixas, so, cru, limpeza, semitons, vel, cliques, clica = 1, pontas, lados = {}, guia }, ouve, ids, poe, avisa = () => {}) {
+  const tocam = Object.keys(faixas), dela = x => ids.includes(x), daMusica = tocam.filter(dela), mexe = semitons || vel !== 1, tamanho = Math.round(total / vel), fortes = {}, vao = Math.round((guia?.antes || 0) / vel * TAXA); let sobe = 1; // vao: a contagem, antes da música
+  const soma1 = (sai, [e, d], g, id) => { const [ll, lr, rl, rr] = matriz(lados[id] || 0); for (let k = 0; k < e.length; k++) { sai[0][k] += (e[k] * ll + d[k] * rl) * g; sai[1][k] += (e[k] * lr + d[k] * rr) * g; } };
+  const pega = async (quais, i, n) => { const s = [new Float32Array(n), new Float32Array(n)]; for (const id of quais) { const p = await ouve(id, i, n); soma1(s, [0, 1].map(c => { const x = new Float32Array(n); for (let k = 0; k < n; k++) x[k] = p[2 * k + c]; return x; }), faixas[id], id); } return s; };
   const inteira = daMusica.length === ids.length && new Set(daMusica.map(id => faixas[id])).size === 1; limpeza &&= !inteira; // com tudo no mesmo volume é a própria gravação: limpar só tiraria som
-  if (!dela(so)) so = null; if (limpeza || so) for (const id of daMusica) { const r = await reforco(ouve, id, total); fortes[id] = r.forte; if (so && !cru) sobe = r.ganho; }
-  const limpas = async (quais, i, n) => { const m = quais.filter(dela), a = quais.filter(x => !dela(x)), x = m.length ? await limpaVarias(ouve, ids, m.map(id => ({ id, forte: fortes[id], ganho: faixas[id] })), i, n) : null; return !x ? pega(a, i, n) : a.length ? soma(x, await pega(a, i, n)) : x; };
+  if (!so?.length || !so.every(dela)) so = null; if (limpeza || so) { for (const id of daMusica) fortes[id] = await reforco(ouve, id, total); if (so && !cru) sobe = sobeJunto(so.map(id => fortes[id])); }
+  const limpas = async (quais, i, n) => { const m = quais.filter(dela), s = await pega(quais.filter(x => !dela(x)), i, n); if (m.length) (await limpa(ouve, ids, m.map(id => ({ id, forte: fortes[id].forte })), i, n)).forEach((x, k) => soma1(s, x, faixas[m[k]], m[k])); return s; };
   if (!so && !cru) { // baixar os outros deixa a música fraca: o conjunto volta a um volume bom, sem estourar
     let pico = 0; for (let i = 0; i < total; i += B) for (const c of await pega(tocam, i, Math.min(B, total - i))) for (const v of c) pico = Math.max(pico, Math.abs(v)); sobe = pico < .003 ? 1 : Math.min(4, .92 / pico);
   }
   // A bateria anda na velocidade, mas não muda de tom
   const grupos = mexe ? [[tocam.filter(x => x !== 'bateria'), semitons], [tocam.filter(x => x === 'bateria'), 0]].filter(g => g[0].length) : [[tocam, 0]], filas = []; for (const [quais, st] of grupos) filas.push({ quais, muda: mexe ? await muda(st, vel) : x => x, resto: [new Float32Array(0), new Float32Array(0)] });
-  let saiu = 0, c0 = 0; const horas = cliques.map(([h, um]) => [Math.round(h / vel * TAXA), um]);
+  // O metrônomo e a voz guia entram por cima, no lugar certo do arquivo. de: a amostra em que o pedaço s começa
+  const clicar = [1100, 1650].map((f, um) => Float32Array.from({ length: 2205 }, (_, j) => Math.sin(2 * Math.PI * f * j / TAXA) * Math.exp(-j / 350) * Math.min(1, j / 20) * (um ? .75 : .5)));
+  const marcas = [...cliques.map(([h, um]) => [Math.round(h / vel * TAXA) + vao, clicar[+!!um], clica, 'metro']), ...(guia?.falas || []).map(([h, k]) => [Math.round((h / vel - ADIANTA) * TAXA) + vao, guia.sons[k], guia.ganho, 'guia'])];
+  const marca = (s, de) => { const n = s[0].length; for (const [h, x, g, id] of marcas) { const a = Math.max(0, de - h), z = Math.min(x.length, de + n - h); if (z > a) { const y = x.subarray(a, z); const so = [new Float32Array(z - a), new Float32Array(z - a)]; soma1(so, [y, y], g, id); so.forEach((q, c) => q.forEach((v, k) => { s[c][h + a + k - de] += v; })); } } };
+  const solta = s => { for (const c of s) for (let k = 0; k < c.length; k++) c[k] = Math.max(-.99, Math.min(.99, c[k])); poe(s); };
+  for (let i = 0; i < vao; i += B) { const n = Math.min(B, vao - i), s = [new Float32Array(n), new Float32Array(n)]; marca(s, i); solta(s); }
+  let saiu = 0;
   for (let i = 0; saiu < tamanho; i += B) {
     for (const f of filas) {
       const n = Math.min(B, Math.max(0, total - i)); let x = !n ? [new Float32Array(B), new Float32Array(B)] : limpeza ? await limpas(f.quais, i, n) : await pega(f.quais, i, n); if (n < B && mexe) x = x.map(c => { const y = new Float32Array(B); y.set(c); return y; }); // o silêncio no fim empurra para fora o que ficou na peça
@@ -37,10 +47,8 @@ export async function mistura({ total, faixas, so, cru, limpeza, semitons, vel, 
     }
     const n = Math.min(tamanho - saiu, ...filas.map(f => f.resto[0].length)); if (!n) continue; const s = filas.map(f => f.resto.map(r => r.slice(0, n))).reduce(soma); for (const f of filas) f.resto = f.resto.map(r => r.slice(n));
     for (const c of s) for (let k = 0; k < n; k++) c[k] *= sobe;
-    while (c0 < horas.length && horas[c0][0] + 2205 <= saiu) c0++; for (let k = c0; k < horas.length && horas[k][0] < saiu + n; k++) { const [h, um] = horas[k], f = um ? 1650 : 1100; for (let j = Math.max(0, saiu - h); j < 2205 && h + j - saiu < n; j++) { const v = Math.sin(2 * Math.PI * f * j / TAXA) * Math.exp(-j / 350) * Math.min(1, j / 20) * (um ? .75 : .5) * clica; s[0][h + j - saiu] += v; s[1][h + j - saiu] += v; } }
     if (pontas) for (const c of s) for (let k = 0; k < n; k++) { const p = Math.min(saiu + k, tamanho - 1 - saiu - k); if (p < 400) c[k] *= p / 400; }
-    for (const c of s) for (let k = 0; k < n; k++) c[k] = Math.max(-.99, Math.min(.99, c[k]));
-    poe(s); saiu += n; avisa(saiu / tamanho);
+    marca(s, vao + saiu); solta(s); saiu += n; avisa(saiu / tamanho);
   }
 }
 

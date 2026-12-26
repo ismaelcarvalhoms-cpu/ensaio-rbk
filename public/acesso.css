@@ -15,7 +15,7 @@ html:not([data-dentro]):not([data-adm]) body:has(#entrada){height:100dvh;overflo
 #avisoLink{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:10px 10px 10px 16px;border-radius:var(--canto);background:var(--painel)}
 @media(min-width:960px){#avisoLink{position:fixed;right:24px;bottom:16px;z-index:8;max-width:460px;margin:0;box-shadow:var(--sombra)}}
 /* Convidado de um link: só as músicas que recebeu */
-.convidado :is(#escolhe>.bt,#mandaMix,.adiciona,#todasLetras,#salvaTodas,#vazio .bt,#vazio p){display:none!important}
+.convidado :is(#escolhe>.bt,#repertorios,#mandaMix,.adiciona,#todasLetras,#salvaTodas,#vazio .bt,#vazio p){display:none!important}
 
 /* A área de ADM */
 .adm{max-width:1180px;margin:0 auto;padding:calc(14px + var(--cima)) 18px calc(40px + var(--baixo))}
@@ -32,3 +32,4 @@ html:not([data-dentro]):not([data-adm]) body:has(#entrada){height:100dvh;overflo
 :is(.folha,#admDemo) .dupla{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.dupla .bt{font-size:15px;padding:8px}.folha h3{margin:20px 0 2px;font-size:16px}:is(.folha,#admDemo) .perigo{color:var(--erro)}.folha .item{min-height:52px}.folha .item .pil{min-height:40px}
 .folha .entraForm~.bt:not(.claro){margin-top:14px}#admDemo .nota{margin-bottom:12px}.senhaNova{margin:14px 0;padding:16px;border-radius:14px;background:var(--painel);text-align:center}.senhaNova b{display:block;font-size:32px;letter-spacing:.04em;user-select:all;overflow-wrap:anywhere}.alerta{margin-top:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--erro) 12%,var(--fundo));font-weight:600}
 @media(min-width:760px){.numeros{grid-template-columns:repeat(4,1fr)}.quadros{grid-template-columns:1fr 1fr;gap:36px}.quadros .inteiro{grid-column:1/-1}.admAbas{max-width:520px}}
+a.bt{text-decoration:none}

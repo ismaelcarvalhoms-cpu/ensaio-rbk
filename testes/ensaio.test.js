@@ -96,3 +96,19 @@ test('a trilha autoral entra no lugar certo da música', async () => {
   const r = encaixe({ todos: M, bateria: { ataque: new Float32Array(M.ataque.length) }, banda: M }, ouve(musica.slice(12.34 * TX, 12.34 * TX + 14 * TX).map(v => v * .4)), 0);
   assert.ok(Math.abs(r.em - 12.34) < .01, `entrou em ${r.em}`); assert.equal(r.certo, true); assert.equal(encaixe({ todos: M, bateria: M, banda: M }, ouve(new Float32Array(TX * 8)), 0), null);
 });
+
+test('a voz guia conta a entrada e avisa a parte um compasso antes', async () => {
+  const { roteiro, noCompasso } = await import('../public/guia.js'), lista = Array.from({ length: 33 }, (_, i) => [i * .5, +(i % 4 === 0)]), r = roteiro(lista, [[8, 'refrao'], [0, 'intro']]);
+  assert.deepEqual(r.falas, [[-2, 'um'], [-1.5, 'dois'], [-1, 'tres'], [-.5, 'quatro'], [6, 'refrao'], [7, 'tres'], [7.5, 'quatro']]); assert.ok(r.antes >= 2 && r.antes < 2.1); assert.equal(noCompasso(lista, 8.7), 8);
+  const c = roteiro(lista, [[3, 'verso'], [12, 'final']], 7.9, 14); assert.equal(c.falas[0][0], 6); assert.deepEqual(c.falas.slice(4), [[10, 'final'], [11, 'tres'], [11.5, 'quatro']]);
+  const valsa = roteiro(Array.from({ length: 20 }, (_, i) => [4 + i, +(i % 3 === 1)]), []); assert.deepEqual(valsa.falas, [[2, 'um'], [3, 'dois'], [4, 'tres']]); assert.equal(valsa.antes, 0);
+  assert.deepEqual(roteiro([]), { antes: 0, falas: [] });
+});
+
+test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => {
+  const { mistura } = await import('../public/mix.js'), total = TX * 3, ids = ['voz', 'baixo'], sai = [[], []], ouve = async (id, de, n) => { const x = new Float32Array(2 * n); for (let i = 0; i < n; i++) { const t = (de + i) / TX; if (t >= 0 && t < 3) x[2 * i + (id === 'voz')] = .4 * Math.sin(2 * Math.PI * (id === 'voz' ? 440 : 110) * t); } return x; };
+  const fala = new Float32Array(4410).fill(.5); await mistura({ total, faixas: { voz: 1, baixo: 1 }, so: ['voz', 'baixo'], limpeza: false, semitons: 0, vel: 1, cliques: [[1, 1]], lados: { voz: 1, baixo: 1, metro: -1, guia: -1 }, guia: { sons: { um: fala }, falas: [[-1, 'um']], ganho: 1, antes: 1.05 } }, ouve, ids, s => s.forEach((c, i) => sai[i].push(c)));
+  const [L, R] = sai.map(l => l.flatMap(c => [...c])), vao = Math.round(1.05 * TX), maior = l => l.reduce((m, v) => Math.max(m, Math.abs(v)), 0); assert.equal(L.length, total + vao);
+  assert.equal(L.findIndex(v => v), Math.round(-1.04 * TX) + vao); assert.equal(maior(R.slice(0, vao)), 0); // a contagem, só no L
+  assert.ok(maior(L.slice(vao + TX, vao + TX + 2205)) > .4); assert.equal(maior(L.slice(vao + TX + 2205)), 0); assert.ok(maior(R.slice(vao)) > .3); // o clique no L, a música toda no R
+});
