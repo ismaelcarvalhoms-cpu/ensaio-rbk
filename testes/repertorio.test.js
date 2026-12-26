@@ -44,6 +44,11 @@ test('o relógio do vídeo aos saltos vira uma reta, e a busca recomeça a conta
   for (let i = 100; i < 120; i++) r.poe(60); assert.equal(r.ref(), 60);
 });
 
+test('o portal trocou a cifra ou o vídeo: os acertos da rolagem daquela música saem', () => {
+  const base = { id: 'a', titulo: 'A', tom: 'C', video: 'v1', cifra: 'C\nlinha', letra: 'linha' }, novo = (x = {}) => ({ nome: 'R', data: '', musicas: [{ ...base, ...x }] }), rep = { musicas: [] }; junta(rep, novo()); const poe = () => Object.assign(rep.musicas[0], { marcas: { c: [[1, 1]] }, tempos: { c: [] }, anda: 1.2 });
+  poe(); junta(rep, novo({ tom: 'D' })); assert.ok(rep.musicas[0].marcas); junta(rep, novo({ tom: 'D', cifra: 'D\noutra' })); assert.equal(rep.musicas[0].marcas, undefined); assert.equal(rep.musicas[0].anda, 1.2); poe(); junta(rep, novo({ tom: 'D', cifra: 'D\noutra', video: 'v2' })); assert.equal(rep.musicas[0].tempos, undefined);
+});
+
 test('a busca no portal vai assinada, e o segredo não sai do servidor', async () => {
   const seg = 'ab'.repeat(32), chave = `0123456789ab.${seg}`, a = assinaPortal(chave, '1700000000'); assert.deepEqual(a, assinaPortal(chave, '1700000000')); assert.notEqual(a['X-Agape-Assinatura'], assinaPortal(chave, '1700000001')['X-Agape-Assinatura']);
   assert.match(a['X-Agape-Assinatura'], /^[a-f0-9]{64}$/); assert.ok(!JSON.stringify(a).includes(seg)); for (const x of ['', 'abc', `0123456789ab.${seg}0`, `0123456789AB.${seg}`, seg]) assert.deepEqual(assinaPortal(x), {}, x);
