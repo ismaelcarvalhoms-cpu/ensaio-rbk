@@ -1,13 +1,11 @@
-// O link de uma música. GET /api/m?c=CODIGO mostra o nome certo no WhatsApp e leva ao app; com &dados=1, devolve o que o app precisa para abrir.
+// O link de uma música. GET /api/m?c=CODIGO mostra o nome certo no WhatsApp e leva ao app, com o que vier depois do # (a senha de um acesso novo); com &dados=1, devolve o que o app precisa para abrir.
 // POST { tamanho } libera o envio das trilhas direto do aparelho; POST { id, titulo, dados, mix } cria o link. Serve só para a entrega: tudo se apaga sozinho em 7 dias.
-// O Vercel Blob é usado sem biblioteca, porque este projeto não tem montagem. Formato conferido no @vercel/blob 3.0.1.
+// A música de demonstração, escolhida no ADM, é um destes links com o prazo esticado para 30 dias.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { podeUsar, registra } from './_acesso.js';
-const API = 'https://vercel.com/api/blob', DIAS = 7, MAIOR = 90e6, CABE = 950e6; // o plano grátis dá 1 GB; passar dele trava o envio por um mês
-const chave = () => process.env.BLOB_READ_WRITE_TOKEN || '', loja = () => chave().split('_')[3] || '';
-const naLoja = caminho => `https://${loja().toLowerCase()}.public.blob.vercel-storage.com/${caminho}`;
+import { podeUsar, registra, leDemo } from './_acesso.js';
+import { API, chave, loja, naLoja, pede } from './_blob.js';
+const DIAS = 7, MAIOR = 90e6, CABE = 950e6; // o plano grátis dá 1 GB; passar dele trava o envio por um mês
 const responde = (x, status = 200) => Response.json(x, { status, headers: { 'cache-control': 'no-store' } });
-const pede = async (caminho, opcoes = {}) => { const r = await fetch(API + caminho, { ...opcoes, headers: { authorization: `Bearer ${chave()}`, 'x-api-version': '13', ...opcoes.headers } }); if (!r.ok) throw new Error(`Blob ${r.status}: ${(await r.text()).slice(0, 200)}`); return r.json(); };
 const html = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const ID = /^[0-9a-f-]{36}$/, CODIGO = /^[\w-]{12}$/;
 
@@ -41,8 +39,8 @@ export async function GET(pedido) {
   const u = new URL(pedido.url, 'https://ensaio-rbk.vercel.app'), c = u.searchParams.get('c') || ''; let m = null, falhou = false, quemE = null;
   if (u.searchParams.has('dados')) { try { quemE = await podeUsar(pedido); } catch (e) { console.error(e); } if (quemE && !quemE.linkLivre && !quemE.p) return responde({ erro: 'senha' }, 401); }
   if (CODIGO.test(c) && loja()) try { const r = await fetch(naLoja(`e/${c}.json`)); if (r.ok) m = await r.json(); else falhou = r.status >= 500; } catch (e) { console.error(e); falhou = true; }
-  if (m && u.searchParams.has('dados')) await registra(pedido, quemE?.p, 'link', m.titulo);
-  if (u.searchParams.has('dados')) return m ? responde({ ...m, zip: naLoja(`m/${m.id}.zip`) }) : responde({ erro: falhou ? 'loja' : 'venceu' }, falhou ? 502 : 404);
+  let demo = null; if (m && u.searchParams.has('dados')) { try { demo = await leDemo(); } catch (e) { console.error(e); } if (demo?.codigo !== c) demo = null; await registra(pedido, quemE?.p, demo ? 'demo' : 'link', m.titulo); }
+  if (u.searchParams.has('dados')) return m ? responde({ ...m, ...demo && { ate: demo.ate }, zip: naLoja(`m/${m.id}.zip`) }) : responde({ erro: falhou ? 'loja' : 'venceu' }, falhou ? 502 : 404);
   const site = `https://${pedido.headers.get('host') || u.host}`, titulo = html(m?.titulo || 'Ensaio RBK'), diz = m ? 'Toque para abrir no Ensaio RBK e ouvir cada trilha separada.' : 'Cada instrumento separado, para estudar.', vai = `/?m=${encodeURIComponent(c)}`;
-  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${diz}"><meta property="og:type" content="website"><meta property="og:site_name" content="Ensaio RBK"><meta property="og:title" content="${titulo}"><meta property="og:description" content="${diz}"><meta property="og:url" content="${site}/api/m?c=${encodeURIComponent(c)}"><meta property="og:locale" content="pt_BR"><meta property="og:image" content="${site}/marca/capa-pistas.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0;url=${vai}"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1d45f5}a{color:#fff;font:600 18px system-ui,sans-serif}</style></head><body><a href="${vai}">Abrir no Ensaio RBK</a><script>location.replace(${JSON.stringify(vai)})</script></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': m ? 'public, max-age=300' : 'no-store' } });
+  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${diz}"><meta property="og:type" content="website"><meta property="og:site_name" content="Ensaio RBK"><meta property="og:title" content="${titulo}"><meta property="og:description" content="${diz}"><meta property="og:url" content="${site}/api/m?c=${encodeURIComponent(c)}"><meta property="og:locale" content="pt_BR"><meta property="og:image" content="${site}/marca/capa-pistas.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><noscript><meta http-equiv="refresh" content="0;url=${vai}"></noscript><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1d45f5}a{color:#fff;font:600 18px system-ui,sans-serif}</style></head><body><a href="${vai}">Abrir no Ensaio RBK</a><script>location.replace(${JSON.stringify(vai)}+location.hash)</script></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': m ? 'public, max-age=300' : 'no-store' } });
 }

@@ -19,17 +19,19 @@ async function voz(musica, total) {
   return sai;
 }
 
-if (!self.name.startsWith('em-pthread')) onmessage = async ({ data: { musica, total, modelo } }) => {
+if (!self.name.startsWith('em-pthread')) onmessage = async ({ data: { musica, total, modelo, pausa } }) => {
   try {
     const m = MODELOS[modelo], x = await voz(musica, total), T = trechos(x, BAIXA); if (!T.length) return postMessage({ palavras: [] });
     env.allowLocalModels = false; env.useWasmCache = false; const w = env.backends.onnx.wasm; w.proxy = false; w.numThreads = self.crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 1, 6) : 1;
     await ligaMotor(w, false);
     const baixou = {}, ouve = await pipeline('automatic-speech-recognition', m.nome, { revision: m.revision, device: 'wasm', dtype: { encoder_model: m.dtype, decoder_model_merged: m.dtype },
       progress_callback: p => { if (p.status === 'progress' && p.total > 1e7) { baixou[p.file] = p.loaded; postMessage({ feito: Math.min(1, Object.values(baixou).reduce((a, q) => a + q, 0) / 1e6 / m.mb), fase: 'baixa' }); } } });
+    // Enquanto alguém espera um envio ficar pronto, a letra para entre uma palavra e outra e deixa o processador livre
+    const streamer = pausa && { put() { Atomics.wait(pausa, 0, 1, 60000); }, end() {} };
     w.wasmBinary = undefined; const palavras = [], tudo = T.reduce((s, [a, z]) => s + z - a, 0); let foi = 0; postMessage({ feito: 0, fase: 'ouve' });
     for (const [a, z] of T) {
       // Limites para a IA não ficar presa repetindo a mesma palavra
-      const r = await ouve(x.slice(a * BAIXA, z * BAIXA), { language: 'portuguese', task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 6, max_new_tokens: Math.min(440, Math.round(20 + (z - a) * 9)) });
+      const r = await ouve(x.slice(a * BAIXA, z * BAIXA), { language: 'portuguese', task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 6, max_new_tokens: Math.min(440, Math.round(20 + (z - a) * 9)), ...(streamer && { streamer }) });
       for (const c of r.chunks) { const p = c.text.trim(); if (p) palavras.push([+(a + c.timestamp[0]).toFixed(2), +(a + (c.timestamp[1] ?? c.timestamp[0] + .3)).toFixed(2), p]); }
       foi += z - a; postMessage({ feito: foi / tudo, fase: 'ouve' });
     }

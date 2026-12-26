@@ -3,10 +3,11 @@ import { TIPOS } from './acordes.js';
 import { leFaixa, leNoTempo, pastaDe, cabecalhoWav } from './faixa.js';
 import { SAFARI } from './motor.js';
 import { audioDoVideo } from './video.js';
-import { abreZip, fazZip } from './zip.js';
+import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
-import { autoriza, sobe, criaLink, leLink, noCaminho, achaDesvio, SemLink } from './envia.js';
-import { registra, fazendo, convidado } from './acesso.js';
+import { leLink, noCaminho, achaDesvio, SemLink } from './envia.js';
+import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink } from './remessa.js';
+import { registra, fazendo, convidado, demonstracao } from './acesso.js';
 import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
 const $ = s => document.querySelector(s);
 const NOMES = { voz: 'Voz', bateria: 'Bateria', baixo: 'Baixo', guitarra: 'Guitar', piano: 'Piano', outros: 'Outros' };
@@ -74,6 +75,7 @@ const musicas = () => le('musicas', []), busca = id => musicas().find(m => m.id 
 const anota = m => { const l = musicas(), i = l.findIndex(x => x.id === m.id); if (i < 0) l.unshift(m); else l[i] = m; guarda('musicas', l); };
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
+  if (preparo?.id === id) preparo.larga();
   poePendente(id, null);
   if (ult?.id === id && !$('#ouve').hidden && !separando) vaiParaLista(); // no computador, a lista fica ao lado da música aberta
   const tem = trilhas(busca(id)); guarda('musicas', musicas().filter(m => m.id !== id));
@@ -121,6 +123,7 @@ function pedeNome(id, titulo, fim, muda = true, botao = 'Baixar') {
   });
 }
 
+let preparo = null; // as trilhas do Enviar, sendo preparadas
 /* A fila. Cada item: { id, nome, arquivo, estado: espera, anda ou erro, fase, feito, resta, erro } */
 let fila = [], atual = null, obreiro = null, modoAberto = null, trava = null, abrindo = null, rodando = false, solta = null;
 class Cancelou extends Error {}
@@ -218,7 +221,7 @@ async function andaFila() {
     }
     return true;
   });
-  larga(); if ($('#alerta').textContent === CONTINUA) alerta(''); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo();
+  larga(); if ($('#alerta').textContent === CONTINUA) alerta(''); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo(); adianta();
   if (!foi) { fila = fila.filter(i => i.estado !== 'espera'); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
 }
 function poeNaFila(arquivos) {
@@ -245,11 +248,17 @@ function pintaItem(li, i) {
   const denovo = i.estado === 'erro' && i.amostras; o.hidden = !i.ouve && !denovo; o.textContent = denovo ? 'Continuar' : 'Ouvir'; x.textContent = i.estado === 'erro' ? denovo ? 'Desistir' : 'Fechar' : i.estado === 'espera' ? 'Tirar' : 'Cancelar'; x.setAttribute('aria-label', `${x.textContent}: ${i.nome}`); o.setAttribute('aria-label', `${o.textContent}: ${i.nome}`);
   barra.hidden = i.estado !== 'anda'; if (i.feito == null) barra.removeAttribute('value'); else barra.value = i.feito; li.className = i.estado;
 }
+// A música de demonstração, enquanto ela não está neste aparelho. Aberta, passa a ficar em Suas músicas
+function pintaDemo() {
+  const d = demonstracao(), tem = !d || musicas().some(m => m.veio === d.codigo || m.nuvem?.id === d.id) || fila.some(i => i.link?.codigo === d.codigo); $('#demo').hidden = tem; if (tem) return;
+  const li = cria('li'), a = cria('button', '', 'abre'); a.append(cria('b', d.titulo), cria('small', 'Música de demonstração, já separada. Toque para ouvir.')); a.onclick = () => { a.disabled = true; recebe(d.codigo).finally(pintaDemo); }; li.append(a); $('#demo ul').replaceChildren(li);
+}
+document.addEventListener('demo', () => { const d = demonstracao(), m = d && musicas().find(m => m.demo && m.veio === d.codigo); if (m && m.ate !== d.ate) anota({ ...m, ate: d.ate }); pintaLista(); });
 function pintaLista() {
-  $('#filaQuadro').hidden = !fila.length; const soLink = fila.length > 0 && fila.every(i => i.link); $('#filaQuadro h2').textContent = soLink ? 'Abrindo a música' : 'Separando'; $('#filaQuadro .nota').hidden = soLink; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
+  pintaDemo();   $('#filaQuadro').hidden = !fila.length; const soLink = fila.length > 0 && fila.every(i => i.link); $('#filaQuadro h2').textContent = soLink ? 'Abrindo a música' : 'Separando'; $('#filaQuadro .nota').hidden = soLink; $('#fila').replaceChildren(...fila.map(i => { const li = cria('li'); li.dataset.id = i.id; pintaItem(li, i); return li; }));
   const l = musicas().filter(m => !convidado() || m.veio); $('#guardadas').hidden = !l.length; titulo();
   $('#musicas').replaceChildren(...l.map(m => {
-    const li = cria('li'), gera = cria('small', escrevendo?.id === m.id ? escrevendo.diz : '', 'gera'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.nome), cria('small', `${m.artista ? `${m.artista}, ` : semNome(m) && m.arquivo ? `${m.arquivo}, ` : ''}${minutos(durou(m))}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(ocupa(m))}`}${m.veio && !m.ficou ? `, sai do app em ${diasPara(m.ate)}` : ''}`), gera);
+    const li = cria('li'), gera = cria('small', escrevendo?.id === m.id ? escrevendo.diz : '', 'gera'), a = cria('button', '', 'abre'), g = cria('button', 'Salvar'), x = cria('button', 'Apagar'); li.dataset.id = m.id; if (ult?.id === m.id && !$('#ouve').hidden) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.nome), cria('small', `${m.artista ? `${m.artista}, ` : semNome(m) && m.arquivo ? `${m.arquivo}, ` : ''}${minutos(durou(m))}, ${m.salva ? `arquivo salvo (${giga(m.salva)})` : `ocupa ${giga(ocupa(m))}`}${m.veio && !m.ficou ? `, ${m.demo ? 'demonstração, ' : ''}sai do app em ${diasPara(m.ate)}` : ''}`), gera);
     g.disabled = x.disabled = !!salvando; g.setAttribute('aria-label', `Salvar em um arquivo: ${m.nome}`); g.onclick = async () => { if (!semNome(m) || await pedeNome(m.id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(m.id)); };
     a.onclick = () => ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); });
     let certo = 0; x.setAttribute('aria-label', `Apagar: ${m.nome}`); x.onclick = async () => { if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); await apaga(m.id); pintaLista(); };
@@ -262,19 +271,6 @@ function pintaLista() {
 const baixaArquivo = (arquivo, nome) => { registra('baixou', nome); const a = cria('a'), u = URL.createObjectURL(arquivo); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
 /* Salvar a música pronta em um arquivo, para o Drive ou para o grupo */
 let salvando = null;
-// O que vai junto com a música. Fica de fora o que só vale neste aparelho
-const paraFora = m => { const { id, quando, pronta, salva, volumes, destaque, nuvem, veio, ate, ficou, ...dados } = m; return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
-// A trilha autoral sai já no lugar dela, do começo ao fim da música
-const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
-/* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */
-function recorta(d) {
-  if (!d.corte) return d; const { corte: [a, b], ...x } = d, h = t => +Math.max(0, t - a).toFixed(3), dentro = t => t >= a - .05 && t < b; x.dura = Math.round((b - a) * TAXA) / TAXA;
-  if (d.minhas) x.minhas = inteiras(d.minhas, Math.round(x.dura * TAXA));
-  if (d.acordes) x.acordes = d.acordes.filter(([t], i) => t < b && (d.acordes[i + 1]?.[0] ?? d.dura) > a).map(([t, ...r]) => [h(t), ...r]);
-  if (d.pulso) x.pulso = { ...d.pulso, lista: d.pulso.lista.filter(p => dentro(p[0])).map(([t, um]) => [h(t), um]) };
-  if (d.letra) x.letra = { ...d.letra, linhas: d.letra.linhas.map(l => l.filter(p => dentro(p[0])).map(([t, ...r]) => [h(t), ...r])).filter(l => l.length), ...(d.letra.ouvidas && { ouvidas: d.letra.ouvidas.filter(p => dentro(p[0])).map(([t, z, p]) => [h(t), h(z), p]) }) };
-  return x;
-}
 // O que chega de fora é conferido antes de virar nome de arquivo ou posição na música
 function confia(d, amostras) {
   const l = Object.entries(d.minhas && typeof d.minhas === 'object' ? d.minhas : {}).filter(([id]) => /^minha[a-z0-9]{1,12}$/.test(id)).slice(0, MAIS_MINHAS); if (l.length) d.minhas = Object.fromEntries(l.map(([id, t]) => [id, { nome: String(t?.nome || 'Autoral').slice(0, 24), desloc: 0, amostras }])); else delete d.minhas;
@@ -300,7 +296,7 @@ let ctx, mesa, tambor, estalo, tomNo = null,  ganhos = {}, arqs = {}, ult, tocan
 const BLOCO = 2;
 // As trilhas da música: as seis separadas e as autorais, que a pessoa acrescentou. corte: [começo, fim] em segundos, quando a música foi encurtada
 const MAIS_MINHAS = 6, trilhas = (m = ult) => [...Object.keys(NOMES), ...Object.keys(m?.minhas || {})], nomeDe = (id, m = ult) => NOMES[id] || m?.minhas?.[id]?.nome || 'Autoral';
-const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?.dura ?? 0, durou = m => m.corte ? m.corte[1] - m.corte[0] : m.dura, noRelogio = t => minutos(Math.max(0, t - comeca()));
+const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?.dura ?? 0, noRelogio = t => minutos(Math.max(0, t - comeca()));
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
   guardaNome(); musica = busca(musica.id) || musica; await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); // some se o navegador limpou os arquivos
@@ -342,7 +338,7 @@ function fazLinha(id) {
 }
 function medidasDoTempo() { const t = $('#tempo'); t.max = ult.dura; t.min = comeca(); t.max = acaba(); t.value = pos; $('#hora').textContent = noRelogio(pos); $('#dura').textContent = noRelogio(acaba()); }
 // Uma mudança que altera o som da música: a cópia salva e a que já subiu para um link deixam de valer
-const mexe = (id, x) => { const m = busca(id); if (!m) return; anota({ ...m, ...x, salva: 0, nuvem: null }); if (ult?.id === id) ult = busca(id); };
+const mexe = (id, x) => { const m = busca(id); if (!m) return; anota({ ...m, ...x, salva: 0, nuvem: null }); if (ult?.id === id) { ult = busca(id); adianta(); } };
 const emSegundos = t => `${t < 0 ? '−' : ''}${Math.floor(Math.abs(t) / 60)}:${(Math.floor(Math.abs(t) * 100 + .5) / 100 % 60).toFixed(2).padStart(5, '0').replace('.', ',')}`;
 const botao = (texto, classe, faz, diz) => { const b = cria('button', texto, classe); b.type = 'button'; b.onclick = faz; if (diz) b.setAttribute('aria-label', diz); return b; };
 const comCerteza = (b, faz) => { const antes = b.textContent; let certo = 0; b.onclick = () => { if (certo) { clearTimeout(certo); return faz(); } b.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; b.textContent = antes; }, 4000); }; return b; };
@@ -371,10 +367,17 @@ function abreCorte(sim) {
   }
   pintaOndas();
 }
+// O volume geral é só de quem ouve: vale para todas as músicas neste aparelho e não muda o que se baixa ou envia
+let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; const forcaGeral = () => calado ? 0 : (alto / 100) ** 2;
+function volumeGeral() {
+  const liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), pinta = () => { liga.setAttribute('aria-pressed', !calado); geral.classList.toggle('muda', calado); vol.style.setProperty('--pos', `${alto}%`); geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); };
+  liga.type = 'button'; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', 'Som: Música'); liga.onclick = () => { calado = !calado; pinta(); };
+  Object.assign(vol, { type: 'range', max: 100, value: alto, title: 'Volume geral' }); vol.setAttribute('aria-label', 'Volume geral'); vol.oninput = () => { alto = +vol.value; calado = false; pinta(); }; vol.onchange = () => { try { localStorage.setItem('ensaio-volume', alto); } catch {} }; geral.append(liga, vol); pinta();
+}
 function linhaGeral() {
   geral = cria('li', '', 'geral'); const onda = cria('div', '', 'onda'), abre = botao('Cortar', 'isola corta', () => abreCorte(!cortando)); geral.dataset.id = 'geral'; abre.setAttribute('aria-expanded', !!cortando); if (cortando) abre.textContent = 'Pronto';
   onda.onclick = e => { if (e.target.closest('.alca')) return; const q = onda.getBoundingClientRect(), f = (e.clientX - q.left) / q.width; vaiPara(f * (mostraAte() - mostraDe()) + mostraDe()); };
-  geral.append(cria('b', 'Música'), onda, abre); if (!cortando) return geral; geral.classList.add('aberta');
+  geral.append(cria('b', 'Música'), onda); volumeGeral(); geral.append(abre); if (!cortando) return geral; geral.classList.add('aberta');
   const quadro = cria('div', '', 'pontas'); [['Começo', 0], ['Fim', 1]].forEach(([nome, k]) => {
     const alca = cria('div', '', 'alca'); alca.tabIndex = 0; alca.dataset.k = k; alca.setAttribute('role', 'slider'); alca.setAttribute('aria-label', nome); alca.setAttribute('aria-valuemin', 0); alca.setAttribute('aria-valuemax', Math.round(ult.dura));
     alca.onpointerdown = e => { e.preventDefault(); alca.setPointerCapture(e.pointerId); alca.onpointermove = m => { const q = onda.getBoundingClientRect(); ponta(k, (m.clientX - q.left) / q.width * ult.dura, false); }; alca.onpointerup = alca.onpointercancel = () => { alca.onpointermove = alca.onpointerup = alca.onpointercancel = null; poeCorte(k); }; };
@@ -486,7 +489,7 @@ async function completa() {
   const pasta = await pastaDe(ult.id); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   for (const id of trilhas()) { arqs[id] = await (await pasta.getFileHandle(id + '.wav')).getFile(); poeArquivo(id); }
   $('#nome').title = ult.pronta ? '' : `Separada em ${minutos(ult.levou)}, pelo ${DIZ[ult.modo]}.`.replace('pelo placa', 'pela placa');
-  $('#faixas').classList.remove('separando'); cifra(); pintaLetra(); contaMix();
+  $('#faixas').classList.remove('separando'); cifra(); pintaLetra(); contaMix(); adianta();
 }
 async function terminou(item) {
   await abrindo; abrindo = null; if (!separando || ult.id !== item.id) return;
@@ -636,7 +639,7 @@ $('#baixaMix').onclick = async () => {
 /* Enviar. Vai uma mensagem só, com o nome da música e o link, que abre no app as trilhas e a mixagem. O áudio não vai junto porque o
    WhatsApp do iPhone perde o texto ou o arquivo quando os dois saem no mesmo envio; quem recebe baixa pelo app.
    As trilhas ficam na internet por 7 dias, só para a entrega; no mesmo dia, outro link da música usa as que já subiram */
-const PRAZO = 7 * DIA; let envio = null; // { id, mix, fim, corta, feito, falhou, link, ate }
+let envio = null; // { id, mix, fim, corta, feito, falhou, link, ate }
 const diasPara = t => { const d = Math.max(1, Math.ceil((t - Date.now()) / DIA)); return d === 1 ? '1 dia' : `${d} dias`; }, diaMes = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 function pintaEnvio(diz = '') {
   const { link, falhou, feito, ate } = envio; $('#enviaTitulo').textContent = link ? 'Tudo pronto' : falhou ? 'Não deu para enviar' : 'Preparando o envio';
@@ -644,31 +647,27 @@ function pintaEnvio(diz = '') {
   $('#enviaVai').hidden = !link && !falhou; $('#enviaVai').textContent = link ? 'Enviar' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
   $('#enviaAnda').hidden = !!link || !!falhou; if (feito == null) $('#enviaAnda').removeAttribute('value'); else $('#enviaAnda').value = feito;
 }
-/* As trilhas começam a ser preparadas no primeiro toque em Enviar, enquanto a pessoa confere o nome. Nada sai do aparelho antes de ela confirmar.
-   preparo: { id, feito, pronto: promessa do arquivo, larga } */
-const PEDACO = TAXA * 10, ANTES = 4608; let preparo = null; // PEDACO e ANTES são os mesmos do pacote.js
-function preparaTrilhas(id) {
-  if (preparo?.id === id) return preparo; preparo?.larga();
-  const m = busca(id), { minhas } = m; if (jaSubiu(m.nuvem)) return null; const ini = Math.round((m.corte?.[0] || 0) * TAXA), total = Math.round(durou(m) * TAXA), vezes = Math.ceil(total / PEDACO), partes = [], de = Math.max(1, Math.min(3, vezes, (navigator.hardwareConcurrency || 2) - 1));
-  const eu = preparo = { id, feito: 0, larga: () => { ws.forEach(w => w.terminate()); if (preparo === eu) preparo = null; } }, ws = Array.from({ length: de }, () => new Worker('pacote.js', { type: 'module' })); let n = 0;
-  eu.pronto = Promise.all(ws.map((w, vez) => new Promise((ok, nao) => {
-    w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: d }) => { if (d.erro) return nao(new Error(d.erro)); if (d.acabou) { w.terminate(); return ok(); } partes[d.k] = d.arquivos; eu.feito = ++n / vezes; eu.anda?.(); };
-    w.postMessage({ musica: id, ini, dura: total / TAXA, ids: trilhas(m), minhas, vez, de });
-  }))).then(() => fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total }))], ...partes.flat()])); eu.pronto.catch(() => eu.larga()); return eu;
+/* As trilhas são preparadas em silêncio, com poucos ajudantes, assim que a música abre. No toque em Enviar, se ainda faltar, entram todos e a letra espera.
+   Nada sai do aparelho antes de a pessoa confirmar. preparo: o que prepara() devolve, mais o id da música */
+let espreita = 0;
+const seguraLetra = sim => { const p = escrevendo?.pausa; if (p) { Atomics.store(p, 0, +sim); Atomics.notify(p, 0); } };
+function adianta() {
+  clearTimeout(espreita); if (!ult || separando || ult.veio) return; const { id } = ult;
+  espreita = setTimeout(() => { if (ult?.id === id && busca(id) && !separando && !rodando && !envio) preparaTrilhas(id, true); }, 3000);
 }
-const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA, mega = b => (b / 1e6).toFixed(1).replace('.', ',');
+function preparaTrilhas(id, quieto = false) {
+  const m = busca(id), com = p => { if (!quieto) { p.usa(TODOS); seguraLetra(true); p.pronto.catch(() => {}).then(() => seguraLetra(false)); } return p; }; if (preparo?.serve(m)) return com(preparo); preparo?.larga(); if (jaSubiu(m.nuvem)) return null;
+  const eu = preparo = Object.assign(prepara(m, quieto ? Math.max(1, Math.min(2, TODOS - 1)) : TODOS), { id }), { larga } = eu, sai = () => { if (preparo === eu) preparo = null; }; eu.larga = () => { larga(); sai(); };
+  eu.pronto.then(() => eu.guardou).then(certo => certo && sai(), sai); return com(eu); // guardado no aparelho, não precisa ficar na memória
+}
+// Desistiu de enviar: o que falta continua sem pressa, e o próximo Enviar já encontra pronto
+const semPressa = () => { preparo?.usa(1); seguraLetra(false); };
 async function preparaLink(e) {
-  const { id, mix, fim } = e, { signal } = e.corta, passo = (diz, feito) => { e.feito = feito; if (envio === e) pintaEnvio(diz); }; e.falhou = ''; passo('Preparando as trilhas', null);
-  const tela = await navigator.wakeLock?.request('screen').catch(() => null); // tela apagada no meio corta o envio
-  const cria = async nuvem => { await descobre(id); const m = busca(id); return criaLink({ id: nuvem.id, subiu: nuvem.quando, titulo: nomeDoArquivo(m, fim), dados: recorta(paraFora(m)), mix, fim }, signal); };
+  const { id, mix, fim } = e; e.falhou = '';
   try {
-    let { nuvem } = busca(id), link; if (!jaSubiu(nuvem)) {
-      const p = preparaTrilhas(id); p.anda = () => passo(`Preparando as trilhas: ${Math.round(p.feito * 100)}%`, p.feito * .2); p.anda(); const arquivo = await p.pronto; signal.throwIfAborted();
-      passo('Enviando as trilhas', .2); const vaga = await autoriza(arquivo.size, signal); nuvem = { id: vaga.id, quando: Date.now() }; link = cria(nuvem); link.catch(() => {});
-      await sobe(arquivo, vaga, f => passo(`Enviando as trilhas: ${mega(arquivo.size * f)} de ${mega(arquivo.size)} MB`, .2 + f * .8), signal); p.larga(); if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult;
-    }
-    passo('Criando o link', null); e.link = await (link || cria(nuvem)); e.ate = nuvem.quando + PRAZO;
-  } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink ? x.message : 'Não consegui preparar as trilhas.'; } finally { tela?.release().catch(() => {}); }
+    Object.assign(e, await fazLink({ mix, fim, signal: e.corta.signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id),
+      subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { e.feito = feito; if (envio === e) pintaEnvio(diz); } }));
+  } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink ? x.message : 'Não consegui preparar as trilhas.'; }
   if (envio !== e) return; pintaEnvio(); if (e.link && navigator.userActivation?.isActive) mandaLink(true);
 }
 // A mensagem que a pessoa recebe. O símbolo acompanha o instrumento que está na frente; o asterisco é o negrito do WhatsApp
@@ -685,9 +684,9 @@ function mandaLink(sozinho) {
   navigator.share({ text: texto }).then(foi, x => { if (x.name === 'AbortError' || sozinho) return; console.warn(x); if (envio === e) pintaEnvio('Não consegui abrir o envio. Toque de novo.'); });
 }
 $('#enviaVai').onclick = () => envio.link ? mandaLink() : preparaLink(envio);
-$('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; preparo?.larga(); };
+$('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; semPressa(); };
 $('#mandaMix').onclick = async () => {
-  const p = preparaTrilhas(ult.id), n = await nomeiaMix('Enviar a música', 'Enviar'); if (!n || envio || !busca(n.id)) return p?.larga();
+  preparaTrilhas(ult.id); const n = await nomeiaMix('Enviar a música', 'Enviar'); if (!n || envio || !busca(n.id)) return semPressa();
   envio = { ...n, corta: new AbortController() }; $('#enviaNome').textContent = nomeDoArquivo(busca(n.id), n.fim); pintaEnvio(); $('#envia').showModal(); preparaLink(envio);
 };
 
@@ -696,16 +695,17 @@ const APARELHO = matchMedia('(pointer:coarse)').matches ? 'celular' : 'computado
 function pintaPrazo() {
   const m = ult?.veio && (busca(ult.id) || ult), q = $('#prazo'), [p, b] = q.children, feito = m && salvouAgora === m.id; q.hidden = !m || m.ficou && !feito; if (q.hidden) return;
   b.hidden = feito; b.disabled = separando; b.textContent = separando ? `Carregando${atual?.feito ? `: ${Math.round(atual.feito * 100)}%` : ''}` : `Salvar no ${APARELHO}`;
-  p.textContent = feito ? 'Salva. Ela fica em Suas músicas, mesmo depois que o link vencer.' : m.ate > Date.now() ? `Esta música fica só por mais ${diasPara(m.ate)}. Salve para não perder.` : 'O link desta música venceu. Salve para não perder.';
+  p.textContent = feito ? 'Salva. Ela fica em Suas músicas, mesmo depois que o link vencer.' : m.ate > Date.now() ? `${m.demo ? 'Música de demonstração: fica' : 'Esta música fica só'} por mais ${diasPara(m.ate)}. Salve para não perder.` : 'O link desta música venceu. Salve para não perder.';
 }
 $('#prazo button').onclick = () => { navigator.storage.persist?.().catch(() => {}); anota({ ...busca(ult.id), ficou: true }); ult = busca(ult.id); salvouAgora = ult.id; pintaPrazo(); pintaLista(); };
-const venceu = async () => { for (const m of musicas()) if (m.veio && !m.ficou && m.ate < Date.now()) await apaga(m.id); };
+// A demonstração que o ADM trocou ou tirou também sai, se a pessoa não salvou
+const venceu = async () => { const d = le('demo', null); for (const m of musicas()) if (m.veio && !m.ficou && (m.ate < Date.now() || (m.demo && d !== null && m.veio !== d.codigo))) await apaga(m.id); };
 
 /* Receber. O link abre a música que já está no aparelho ou vai buscar as trilhas, já separadas. Elas chegam em pedaços e o primeiro já toca */
 const semCodigo = () => history.replaceState(null, '', location.pathname);
 const mixDoLink = (m, dados) => { const ids = trilhas(dados); const n = (v, a, b, padrao) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : padrao; return { volumes: Object.fromEntries(ids.map(id => [id, n(m?.volumes?.[id], 0, 100, 100)])), fora: ids.filter(id => Array.isArray(m?.fora) && m.fora.includes(id)), isolada: ids.includes(m?.isolada) ? m.isolada : null, semitons: Math.round(n(m?.semitons, -12, 12, 0)), vel: n(m?.vel, .5, 1.5, 1) }; };
 async function chegaDoLink(item) {
-  mudou(item, { estado: 'anda', fase: 'Carregando as trilhas', feito: null, resta: '' }); const { codigo, zip, dados, mix, nuvem } = item.link, ids = trilhas(dados), extra = { veio: codigo, nuvem, ate: nuvem.quando + PRAZO }, w = new Worker('pacote.js', { type: 'module' });
+  mudou(item, { estado: 'anda', fase: 'Carregando as trilhas', feito: null, resta: '' }); const { codigo, zip, dados, mix, nuvem } = item.link, ids = trilhas(dados), extra = { veio: codigo, nuvem, ate: item.link.ate || nuvem.quando + PRAZO, ...item.link.ate && { demo: true } }, w = new Worker('pacote.js', { type: 'module' });
   const grava = (d, passa) => new Promise((ok, nao) => { w.onerror = e => nao(new Error(e.message || 'O ajudante não abriu')); w.onmessage = ({ data: r }) => r.erro ? nao(new Error(r.erro)) : ok(); w.postMessage(d, passa); });
   let total = 0, k = 0, marca, desvio = null, faixas = {};
   try {
@@ -734,7 +734,7 @@ async function recebe(codigo) {
   const dados = confia(paraFora(j.dados), Math.round(j.dados.dura * TAXA) || 1), mix = mixDoLink(j.mix, dados), tem = musicas().find(m => m.veio === codigo || m.nuvem?.id === j.id); alerta('');
   if (tem) try { await ouvir(tem); poeMix(mix); return semCodigo(); } catch (e) { console.warn(e); await apaga(tem.id); }
   if (j.fim && !igual(mix, dados) && !(dados.mixes || []).some(m => m.nome === j.fim)) dados.mixes = [...dados.mixes || [], { nome: j.fim, ...mix }];
-  fila.unshift({ id: crypto.randomUUID(), nome: String(dados.nome || 'Música'), artista: String(dados.artista || ''), nomeou: dados.nomeou, estado: 'espera', abre: true, link: { codigo, zip: j.zip, dados, mix, nuvem: { id: j.id, quando: j.subiu } } }); pintaLista(); andaFila();
+  fila.unshift({ id: crypto.randomUUID(), nome: String(dados.nome || 'Música'), artista: String(dados.artista || ''), nomeou: dados.nomeou, estado: 'espera', abre: true, link: { codigo, zip: j.zip, dados, mix, nuvem: { id: j.id, quando: j.subiu }, ate: j.ate } }); pintaLista(); andaFila();
 }
 
 /* Repetir um trecho: um toque marca o começo, outro marca o fim e já repete, o terceiro desliga */
@@ -750,7 +750,7 @@ function ouveVoz(id, modelo) {
   const m = busca(id); return new Promise((ok, nao) => {
     const w = new Worker('transcreve.js', { type: 'module' }); escrevendo.larga = () => { w.terminate(); nao(new Cancelou()); }; w.onerror = e => { w.terminate(); nao(new Error(e.message || 'O ajudante não abriu')); };
     w.onmessage = ({ data: d }) => { if (d.fase) { if (escrevendo) { escrevendo.etapa = d.fase === 'baixa' ? 0 : 1; escrevendo.feito = d.feito; escrevendo.diz = d.fase === 'baixa' ? `Baixando a inteligência da letra: ${Math.round(d.feito * 100)}%. Só na primeira vez.` : `Ouvindo a voz: ${Math.round(d.feito * 100)}%`; } return contaLetra(); } w.terminate(); d.erro ? nao(new Error(d.erro)) : ok(d.palavras); };
-    w.postMessage({ musica: id, total: Math.round(m.dura * TAXA), modelo });
+    if (self.crossOriginIsolated) escrevendo.pausa = new Int32Array(new SharedArrayBuffer(4)); w.postMessage({ musica: id, total: Math.round(m.dura * TAXA), modelo, pausa: escrevendo.pausa });
   });
 }
 async function confere(id, ouvidas, nome) { // sem internet ou sem versão parecida, fica o que o app ouviu
@@ -836,7 +836,8 @@ function ligaSom() {
   if (navigator.audioSession) navigator.audioSession.type = 'playback'; // no iPhone, toca mesmo no modo silencioso
   ctx = new AudioContext({ sampleRate: TAXA });
   // Três caminhos: os instrumentos, a bateria (que não muda de tom, só de velocidade) e o metrônomo. No fim de cada um, uma espera para os três saírem juntos
-  [mesa, tambor, estalo] = [0, 1, 2].map(() => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(ctx.destination); return g; });
+  geralNo = ctx.createGain(); geralNo.gain.value = forcaGeral(); geralNo.connect(ctx.destination);
+  [mesa, tambor, estalo] = [0, 1, 2].map(() => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(geralNo); return g; });
   for (const id of trilhas()) ganhoDe(id); estalo.gain.value = forcaMetro();
 }
 function ganhoDe(id) { if (!ganhos[id]) { ganhos[id] = ctx.createGain(); ganhos[id].gain.value = volume(id); ganhos[id].connect(saida(id)); } return ganhos[id]; }
