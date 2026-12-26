@@ -3,7 +3,7 @@
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
   const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const CAMINHO = ios
-    ? 'Toque em Compartilhar (no Safari mais novo, fica dentro dos três pontinhos) e depois em Adicionar à Tela de Início. No iPhone, o app instalado começa sem músicas: antes, toque em Salvar nas que estão aqui e, no app, em Abrir música pronta.'
+    ? 'Toque em Compartilhar (no Safari mais novo, fica dentro dos três pontinhos) e depois em Adicionar à Tela de Início. No iPhone, o app instalado começa sem músicas: antes, toque em Salvar nas que estão aqui e, no app, em Abrir música pronta. Com o Google Drive ligado, elas aparecem sozinhas quando você entra.'
     : 'Abra o menu do navegador, nos três pontinhos, e toque em Instalar app ou Adicionar à tela inicial. Se não aparecer, abra este endereço no Chrome.';
   let convite = null; addEventListener('beforeinstallprompt', e => { if (!android) return; e.preventDefault(); convite = e; });
   document.addEventListener('DOMContentLoaded', () => {

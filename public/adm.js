@@ -2,11 +2,12 @@
 import { cria, pede, explica, campo, formulario, duasSenhas, faltam } from './acesso.js';
 import { SemLink } from './envia.js';
 import { prepara, fazLink } from './remessa.js';
+import { abreFaixas } from './cofre.js';
 const $ = s => document.querySelector(s), SITE = location.origin;
 let dados = null, linhas = [], dias = 7, aba = 'painel', busca = '', filtro = 'todos', quemFez = '', oQue = '';
 const ABAS = { painel: 'Painel', pessoas: 'Pessoas', registro: 'Registro', ajustes: 'Ajustes' };
 const TIPO = { adm: 'ADM', usuario: 'Usuário', visitante: 'Visitante' };
-const FEZ = { entrou: 'Entrou', saiu: 'Saiu', recusado: 'Entrada recusada', abriu: 'Abriu o app', separou: 'Separou', ouviu: 'Ouviu', baixou: 'Baixou', letra: 'Gerou a letra', autoral: 'Pôs trilha autoral em', enviou: 'Enviou por link', link: 'Link aberto', demo: 'Abriu a demonstração', senha: 'Mudou a senha', adm: 'Mexeu no ADM', instalou: 'Instalou no celular', estudou: 'Estudou com o vídeo', trouxe: 'Trouxe do portal' };
+const FEZ = { entrou: 'Entrou', saiu: 'Saiu', recusado: 'Entrada recusada', abriu: 'Abriu o app', separou: 'Separou', ouviu: 'Ouviu', baixou: 'Baixou', letra: 'Gerou a letra', autoral: 'Pôs trilha autoral em', enviou: 'Enviou por link', link: 'Link aberto', demo: 'Abriu a demonstração', senha: 'Mudou a senha', adm: 'Mexeu no ADM', instalou: 'Instalou no celular', estudou: 'Estudou com o vídeo', trouxe: 'Trouxe do portal', drive: 'Google Drive' };
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), dia = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const hoje = t => new Date(t).toDateString() === new Date().toDateString(), quando = t => !t ? 'nunca entrou' : hoje(t) ? `hoje, ${hora(t)}` : `${dia(t)}, ${hora(t)}`;
 const venceu = p => p.ate && p.ate < dados.agora, naHora = p => p.ultimo > dados.agora - 24e4 && !p.bloqueada && !venceu(p);
@@ -77,7 +78,7 @@ function escolheMusica(rotulo, vazio, mudou) {
   eu.sobe = async () => { // devolve o link, ou nada se a pessoa desistiu ou deu errado
     const { id } = musica(), meu = corta = new AbortController(), agora = () => guardadas().find(m => m.id === id), minha = () => corta === meu; mudou(' ');
     try {
-      const som = await fazLink({ signal: meu.signal, fim: '', musica: agora, trilhas: () => preparo = prepara(agora()), passo: (t, feito) => { if (!minha()) return; diz.textContent = t; if (feito == null) barra.removeAttribute('value'); else barra.value = feito; }, subiu: nuvem => { const g = guardadas(), m = g.find(m => m.id === id); if (m) { m.nuvem = nuvem; localStorage.setItem('ensaio-musicas', JSON.stringify(g)); } } });
+      const som = await fazLink({ signal: meu.signal, fim: '', musica: agora, trilhas: () => preparo = prepara(agora(), undefined, () => abreFaixas(agora())), passo: (t, feito) => { if (!minha()) return; diz.textContent = t; if (feito == null) barra.removeAttribute('value'); else barra.value = feito; }, subiu: nuvem => { const g = guardadas(), m = g.find(m => m.id === id); if (m) { m.nuvem = nuvem; localStorage.setItem('ensaio-musicas', JSON.stringify(g)); } } });
       if (!minha()) return; prontas.set(id, som); corta = null; mudou(); return som;
     } catch (e) { if (!minha()) return; if (e.name !== 'AbortError') console.warn(e); eu.larga(); mudou(e instanceof SemLink ? e.message : 'Não consegui preparar esta música. Tente de novo.', true); }
   };

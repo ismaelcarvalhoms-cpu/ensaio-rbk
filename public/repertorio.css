@@ -1,21 +1,62 @@
-/* Repertórios: a lista à esquerda e a música em estudo à direita no computador; uma tela por vez no celular */
-#casa{display:block;border-radius:var(--canto)}
-.rep #escolhe h2{margin-top:26px}.rep .voltaRep,.rep #voltar{min-height:44px;font-weight:600;color:var(--suave)}
-.rep .lista .bloco{border:0;padding:16px 0 0;font-size:14px;font-weight:650;color:var(--suave)}.rep .lista [aria-current]{color:var(--forte)}
-.rep #estuda{padding-bottom:30px}.rep #titulo{font-size:26px;letter-spacing:-.03em;overflow-wrap:anywhere;outline:0}.rep #ficha{margin:4px 0 14px}
-#quadro{position:relative;width:100%;aspect-ratio:16/9;min-height:200px;border-radius:0;background:#000}#quadro:empty{display:none}#quadro iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.linhaC{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.linhaC b{flex:0 0 112px;font-size:15px;font-weight:640}.linhaC output{min-width:58px;text-align:center;font-weight:650;font-variant-numeric:tabular-nums}.linhaC #hora{margin-left:auto;min-width:96px;text-align:right}.linhaC .nota{flex:1 0 100%;margin:0}.linhaC .nota:empty{display:none}
-.pil.forte{background:var(--acao);color:var(--sobre);min-width:104px}.pil.ligada{background:var(--brilho);color:var(--forte)}
-.r-video .nota a{color:inherit}#trilhas{margin-top:18px;padding:14px 16px;border-radius:var(--canto);background:var(--painel)}#trilhas .bt{margin-top:10px;min-height:48px;font-size:16px}#trilhas .nota{margin-top:4px}
-.rep .r-lado{margin-top:22px}#folha{margin-top:14px;font-size:17px;line-height:1.5;overflow-wrap:anywhere}#folha .r-parte{margin:18px 0 4px;font-weight:700;color:var(--suave);font-size:14px}#folha .r-ac{color:var(--forte);font-weight:680}#folha .r-soAc,#folha .r-tab{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:15px}#folha .r-vazio{height:12px}
+/* Repertórios. A música aberta usa as mesmas peças da tela principal (.cab, .area, .passo e .toca, no estilo.css); aqui fica só o que é desta tela */
+#casa{display:block;border-radius:var(--canto)}#ouve{outline:0}#nome{outline:0}
+/* O aviso fica no alto, porque nada pode cobrir o vídeo do YouTube */
+.rep #avisa{top:calc(6px + var(--cima));bottom:auto;padding:2px 4px 2px 18px}
+/* A lista */
+.rep .voltaRep{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;color:var(--suave)}.rep #escolhe h2{margin-top:22px}.rep #escolhe .r-topo h2{margin-top:0}
+.r-topo{display:flex;align-items:flex-start;gap:10px;margin-top:8px}.r-topo>div{flex:1}.r-topo h2{font-size:22px;letter-spacing:-.025em;overflow-wrap:anywhere}.rep #escolhe .r-topo .nota{margin-top:3px}
+.r-icone{flex:none;width:44px;height:44px;margin:-8px -8px 0 0;border-radius:50%;display:grid;place-items:center;color:var(--suave)}.rep #escolhe svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.r-ligado{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:10px;padding:0 6px 0 12px;border-radius:var(--canto);background:var(--brilho);font-size:14px;font-weight:600;text-align:left}.r-ligado::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#00966d}.r-ligado.solto::before{background:var(--suave)}.r-ligado span{flex:1}.r-ligado svg{color:var(--forte);margin-right:6px}.r-ligado.anda svg{animation:gira 1s linear infinite}
+.rep .lista{margin-top:10px}.rep .lista .bloco{border:0;margin:0;padding:14px 0 4px;font-size:13px;font-weight:680;color:var(--suave)}
+.rep .lista li:has(.r-mus){padding:0;margin:0 -10px;border-top:0;border-radius:var(--canto)}
+.rep .lista .r-mus{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:0 10px;min-height:56px;padding:7px 10px}.r-mus>i{font-style:normal;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--suave)}
+.r-mus b{font-size:15.5px}.rep .lista .r-mus small{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r-tom{min-width:40px;padding:5px 8px;border-radius:8px;background:var(--botao);text-align:center;font-weight:700;font-size:14px;line-height:1.2}.rep .lista li:has([aria-current]){background:var(--brilho)}[aria-current] :is(b,i){color:var(--forte)}[aria-current] .r-tom{background:var(--acao);color:var(--sobre)}
+.rep .lista .r-rep{display:flex;align-items:center;gap:12px;min-height:60px}.r-rep>span{flex:1}.r-dia{flex:none!important;width:46px;padding:6px 0 7px;border-radius:10px;background:var(--botao);text-align:center;font-weight:720;font-size:18px;line-height:1.05;letter-spacing:-.02em}.r-dia em{display:block;font-style:normal;font-size:11.5px;font-weight:650;letter-spacing:0;color:var(--suave)}.r-dia svg{display:block;margin:5px auto 4px}
+/* O cabeçalho e o vídeo */
+#ficha{gap:4px 8px!important;margin-top:3px}#ficha i{font-style:normal;padding:2px 9px;border-radius:7px;background:var(--botao);color:var(--tinta);font-size:13.5px;font-weight:650}
+#quadro{position:relative;flex:none;width:100%;aspect-ratio:16/9;min-height:200px;background:#000}#quadro:empty{display:none}#quadro iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#video .nota{margin-top:10px}#diz:empty{display:none}#diz .bt{margin-top:10px;min-height:48px;font-size:16px}#fim .nota a{color:inherit}#trilhas{padding:14px 16px;border-radius:var(--canto);background:var(--painel)}#trilhas .bt{margin-top:10px;min-height:46px;font-size:15.5px;background:var(--base);box-shadow:inset 0 0 0 1px var(--risco)}#trilhas .nota{margin-top:4px}
+/* A cifra e as ferramentas dela */
+#ferramentas{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:10px;font-size:16px;line-height:1.45}#ferramentas .passo{flex:1 1 138px;max-width:190px;grid-template-columns:44px minmax(50px,1fr) 44px}#ferramentas .abas{flex:0 0 auto}#tamanho{width:46px;height:46px;padding:0;border-radius:14px;font-weight:700}
+#rolagem.anda{background:var(--acao);color:var(--sobre)}#rolagem.anda :is(output,small){color:inherit}#rola:disabled{opacity:.4}
+.rep #letra #folha{position:relative;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;font-size:var(--letra,18px);line-height:1.5;overflow-wrap:anywhere;padding-right:6px;outline-offset:-3px}#folha::after{content:"";display:block;height:38%}
+#folha .r-parte{width:fit-content;margin:18px 0 6px;padding:2px 10px;border-radius:7px;background:var(--botao);font-weight:680;color:var(--tinta);font-size:max(13px,.76em)}#folha>:first-child{margin-top:2px}#folha .r-ac{color:var(--forte);font-weight:680}#folha .r-soAc{white-space:pre-wrap;word-spacing:.35em}#folha .r-tab{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:.86em}#folha .r-vazio{height:.7em}
 #folha .r-par{display:flex;flex-wrap:wrap;align-items:flex-end;line-height:1.25;margin:2px 0 6px}#folha .r-par span{white-space:pre}#folha .r-par i{display:block;font-style:normal;min-height:1.25em;padding-right:.35em;font-size:.94em}#folha .r-par>span{display:inline-flex}#folha .r-par>span>span{display:block}
+/* O painel de tocar: a linha do metrônomo e do trecho */
+.r-linha{grid-area:l;min-width:0}.semVideo .toca :is(.pos,.passos,.meio,#laco,[data-passos],#recolhe){display:none}.semVideo .toca{grid-template:"l" auto "e" auto/1fr}.semVideo .extras{justify-content:center;padding:6px 0}.semVideo .extra{flex:0 1 110px}
+#ritmo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 8px}#ritmo[hidden]{display:none}#acerta{flex:1 1 104px;padding:0 12px;min-height:46px;background:var(--acao);color:var(--sobre);touch-action:none}#acerta.foi{animation:bateu .18s}#ritmo .passo{flex:0 1 auto}#compasso{min-height:46px;padding:0 12px;font-variant-numeric:tabular-nums}
+.r-fino{display:flex;align-items:center;height:46px;border-radius:14px;background:var(--botao);font-size:13px;font-weight:600;white-space:nowrap}.r-fino button{width:44px;height:46px;font-size:22px}.r-forca{flex:1 1 120px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--suave)}.r-forca input{flex:1}#ritmo .nota{flex:1 0 100%;margin:0;font-size:13.5px}#ritmo .nota:empty{display:none}
+#metro.bate svg{color:var(--acao);transform:scale(1.12)}
+/* As janelas de trazer e conferir */
 .trazer{display:grid;gap:10px;margin-top:16px}.folha .trazer .bt{display:flex;margin:0}.folha .trazer label.bt{color:var(--sobre);font-size:17px}.trazer .doPortal{min-height:44px;color:var(--suave);font-weight:600;font-size:15px}
 .folha textarea{display:block;width:100%;min-height:170px;margin-top:4px;padding:12px 14px;border:1px solid var(--risco);border-radius:12px;background:var(--painel);color:var(--tinta);font:inherit;font-size:16px;resize:vertical}
 .confere{list-style:none;padding:0;margin-top:8px}.confere li{padding:12px 0;border-top:1px solid var(--risco)}.confere input,.folha .cabRep input{display:block;width:100%;min-height:46px;margin-top:6px;padding:0 12px;border:1px solid var(--risco);border-radius:10px;background:var(--painel);color:var(--tinta);font-size:16px}.confere .tira{min-height:40px;margin-top:4px;color:var(--suave);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}.confere .falta{color:var(--erro)}
 .confere .doisC{display:grid;grid-template-columns:1fr 84px;gap:8px}
-@media(max-width:959px){.rep main:has(#estuda:not([hidden])) #escolhe{display:none}.rep #quadro{position:sticky;top:0;z-index:2;margin:0 calc(var(--g)*-1);width:calc(100% + var(--g)*2)}}
-@media(min-width:960px){
-.rep #estuda{grid-area:1/2/4/3;overflow-y:auto;padding:26px 34px 40px}.rep #voltar{display:none}
-.rep .r-palco{display:grid;grid-template-columns:minmax(380px,1.05fr) minmax(300px,1fr);gap:34px;align-items:start}.rep .r-video{position:sticky;top:0}.rep .r-lado{margin-top:0}
-.rep #escolhe .voltaRep{color:var(--ladoSuave)}.rep .lista .bloco{color:var(--ladoSuave)}
+/* Celular: o vídeo no menor tamanho que o YouTube permite (200 x 200), com o nome e as ferramentas ao lado; o resto da tela é da letra. O painel abre e fecha */
+@media(max-width:959px){.rep main:has(#ouve:not([hidden])) :is(#escolhe,header){display:none}
+.rep #ouve.vendo{display:grid;grid-template:"v b t" auto "v f f" minmax(0,1fr) "l l l" minmax(0,1fr) "c c c" auto/calc(clamp(200px,38vw,300px) - var(--g)) 30px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;gap:0 0}.rep #ouve[hidden]{display:none}.rep #ouve :is(.area,#letra){display:contents!important}
+.rep #volta{position:static;grid-area:b;width:auto;min-height:42px;font-size:26px;line-height:1;align-self:center;justify-self:end}.rep #volta span{display:none}.rep .cab{grid-area:t;min-height:44px;margin:0;padding:0 0 0 8px;align-self:center}.rep #nome{font-size:16px;line-height:1.2;letter-spacing:-.015em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.rep #ficha{display:none}
+#video{grid-area:v;margin-left:calc(var(--g)*-1)}#quadro{height:200px;min-height:200px;aspect-ratio:auto}
+#ferramentas{grid-area:f;align-content:space-between;gap:6px;padding:4px 0 0 12px}#ferramentas .abas{flex:1 1 0;padding:3px}#ferramentas .abas button{flex:1 1 0;min-height:36px;padding:0 4px;font-size:14px}#tamanho{order:1;width:42px;height:42px;flex:none;margin-left:auto}#ferramentas .passo{order:2;flex:1 0 100%;max-width:none;height:46px;grid-template-columns:40px minmax(0,1fr) 40px}#ferramentas .passo small{white-space:nowrap}
+.rep #letra #folha{grid-area:l;margin-top:10px;min-height:0;overflow-y:auto}#folha #fim{margin:26px 0 0}
+.rep .toca{grid-area:c;margin-top:0}
+/* Sem vídeo na tela, tudo em uma coluna */
+.rep #ouve.vendo:has(#quadro:empty){grid-template:"b t" auto "v v" auto "f f" auto "l l" minmax(0,1fr) "c c" auto/30px minmax(0,1fr)}#ouve:has(#quadro:empty) #video{margin:0}#ouve:has(#quadro:empty) #ferramentas{padding:10px 0 0}#ouve:has(#quadro:empty) #ferramentas .passo{flex:1 1 130px}
+.rep #avisa{top:auto;bottom:calc(72px + var(--baixo))}
 }
+/* O painel fechado fica com o essencial: tocar, metrônomo e repetir */
+@media(max-width:959px) and (min-height:501px){.rep #recolhe{display:grid!important}#ouve:not(.aberto) #recolhe svg{transform:rotate(180deg)}#ouve:not(.aberto):not(.semVideo) .toca{grid-template:"m e r" auto/auto minmax(0,1fr) auto;padding:4px 10px max(4px,calc(var(--baixo) - 14px))}#ouve:not(.aberto):not(.semVideo) .toca :is(.pos,.passos,.r-linha,#acertos,.so){display:none}#ouve.semVideo #recolhe{display:none!important}#ouve:not(.aberto) .extras{justify-content:space-evenly}#ouve:not(.aberto) .extra{flex:0 1 84px}#ouve:not(.aberto) #recolhe{height:46px}}
+@media(max-width:480px){.r-forca span{display:none}}
+@media(max-width:379px){#ouve:not(:has(#quadro:empty)) #ferramentas .abas button{padding:0 1px;font-size:13px}#ouve:not(:has(#quadro:empty)) #ferramentas .passo{grid-template-columns:32px minmax(0,1fr) 32px}#ferramentas .passo small{font-size:11px}#tamanho{width:38px}}
+/* Celular deitado: o vídeo e as ferramentas de um lado, a letra do outro */
+@media(max-width:959px) and (max-height:500px){.rep #ouve.vendo{grid-template:"b t l" auto "v v l" auto "f f l" minmax(0,1fr) "c c c" auto/30px 270px minmax(0,1fr);gap:0 12px}.rep .cab{min-height:36px;padding:0}.rep #nome{-webkit-line-clamp:1}.rep #volta{min-height:36px}#video{margin:0}#ferramentas{flex-wrap:nowrap;padding:6px 0 0}#ouve:has(#ritmo:not([hidden])) #ferramentas,#ferramentas .abas,#tamanho{display:none}#ferramentas .passo{flex:1 1 0;height:42px;grid-template-columns:34px minmax(0,1fr) 34px}.rep #letra #folha{margin-top:0}#folha #fim{margin:26px 0 0}#ritmo .nota{display:none}#ritmo{padding:2px 0 4px;flex-wrap:nowrap}.rep #avisa{top:auto;bottom:calc(64px + var(--baixo));left:auto;right:12px;transform:none;max-width:calc(100vw - 340px)}}
+@media(min-width:960px){
+.rep #ouve.vendo .area{flex:1 1 0!important;grid-template-columns:minmax(340px,46%) minmax(0,1fr);gap:28px;margin-top:8px}#video{min-height:0;height:100%;overflow-y:auto;scrollbar-width:thin}#video #fim{margin-top:16px}#quadro{border-radius:0}
+.rep #ouve.vendo #letra{grid-area:auto}.rep .voltaRep,.rep .lista .bloco,.r-mus>i,.r-icone,.r-dia em{color:var(--ladoSuave)}.rep .r-tom,.r-dia{background:var(--ladoBotao)}
+.rep .lista li:has([aria-current]){background:var(--ladoAtual);box-shadow:inset 3px 0 0 var(--ladoAcao)}[aria-current] .r-tom{background:var(--ladoAcao);color:var(--ladoSobre)}
+#ritmo{padding:6px 0 10px}#acerta{flex:0 0 auto}.r-forca{flex:0 1 210px}#ritmo .nota{flex:1 1 200px}
+}
+@media(min-width:960px) and (max-width:1239px){.rep .toca{grid-template:"p p p" auto "l l l" auto "t m e" auto/1fr auto 1fr}.rep .extras{justify-content:flex-end}.rep .extra{flex:none;min-width:70px}.rep header{gap:10px;padding-left:18px;padding-right:18px}.rep h1{font-size:19px}}
+@media(hover:hover){.rep .lista li:has(.r-mus):not(:has([aria-current])):hover{background:var(--botao)}.r-icone:hover,.passo>button:hover,.r-fino button:hover{background:color-mix(in srgb,var(--tinta) 7%,transparent);border-radius:14px}}
+@media(hover:hover) and (min-width:960px){.rep .lista li:has(.r-mus):not(:has([aria-current])):hover{background:var(--ladoAtual)}}
