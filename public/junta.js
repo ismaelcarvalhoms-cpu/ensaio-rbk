@@ -2,7 +2,7 @@
 // o que só um mudou, vale; o que os dois mudaram, vale o mais novo, e o outro não se perde: fica em "outra", para a pessoa trocar.
 import { daPessoa } from './revisa.js';
 const FICA = new Set(['id', 'pronta', 'salva', 'nuvem', 'veio', 'ate', 'ficou', 'demo']); // só valem neste aparelho
-const SOZINHO = new Set(['acordes', 'tom', 'semPulso', 'semVoz', 'semPartes', 'levou', 'modo', 'quando', 'nomeou', 'arquivo', 'dura', 'outra']); // o app acha sozinho: a pessoa não perde nada se vier do outro
+const SOZINHO = new Set(['acordes', 'tom', 'semPulso', 'semVoz', 'semPartes', 'partesDe', 'levou', 'modo', 'quando', 'nomeou', 'arquivo', 'dura', 'outra']); // o app acha sozinho: a pessoa não perde nada se vier do outro
 const arruma = x => Array.isArray(x) ? x.map(v => v === undefined ? null : arruma(v)) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => [k, arruma(x[k])])) : x;
 export const texto = x => JSON.stringify(arruma(x)) ?? '', igual = (a, b) => texto(a) === texto(b);
 export const campos = m => Object.fromEntries(Object.entries(m).filter(([k, v]) => !FICA.has(k) && v !== undefined));

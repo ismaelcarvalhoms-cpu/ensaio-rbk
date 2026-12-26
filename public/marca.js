@@ -29,6 +29,6 @@ async function marca({ arqs, trecho, jeito, simples }) {
 // O contorno do som: o mais alto de cada centésimo de segundo, da bateria e da música toda
 async function desenha({ arqs }) {
   const n = (arqs.voz.size - 44) / 4 | 0, C = TAXA / 100, mede = async ids => { const f = new Float32Array(Math.ceil(n / C)); let i = 0; for await (const y of pedacos(arqs, ids, 0, n)) for (const v of y) { const k = i++ / C | 0, a = Math.abs(v); if (a > f[k]) f[k] = a; } return f; };
-  return { bateria: await mede(['bateria']), tudo: await mede(Object.keys(arqs)) };
+  return { bateria: await mede(['bateria']), voz: await mede(['voz']), tudo: await mede(Object.keys(arqs)) };
 }
 if (!self.name.startsWith('em-pthread')) onmessage = async ({ data }) => { try { postMessage(data.desenho ? { desenho: await desenha(data) } : { pulso: await marca(data) }); } catch (e) { postMessage({ erro: String(e?.message || e) }); } };
