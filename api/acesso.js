@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe, leDemo } from './_acesso.js';
 import { loja, naLoja, ficaAte } from './_blob.js';
 import { enderecoPortal, lePortal } from './_portal.js';
+import { larga as largaDrive } from './drive.js';
 const responde = (x, status = 200, cookies = []) => { const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' }); for (const c of cookies) h.append('set-cookie', c); return new Response(JSON.stringify(x), { status, headers: h }); };
 const erro = (e, status = 400, mais = {}) => responde({ erro: e, ...mais }, status);
 const texto = (s, n = 60) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '';
@@ -139,6 +140,7 @@ const adm = {
   async desliga(q, x, { p: chefe }) { const p = await lePessoa(x.id); if (!p) return erro('sumiu', 404); await banco(x.aparelho ? ['HDEL', `a:${p.id}`, x.aparelho] : ['DEL', `a:${p.id}`], ...noRegistro(q, chefe, [['adm', `Desconectou ${x.aparelho ? 'um aparelho' : 'todos os aparelhos'} de ${p.nome}`]])); return responde({ ok: true }); },
   async apaga(q, x, { p: chefe }) {
     const p = await lePessoa(x.id); if (!p) return erro('sumiu', 404); if (p.id === chefe.id) return erro('voce');
+    await largaDrive(p.id).catch(e => console.warn(e));
     await banco(['HDEL', 'pessoas', p.id], ['DEL', `a:${p.id}`], ['HDEL', 'uso', ...['inicio', 'ultimo', 'cidade', 'acessos', 'separou', 'faz', 'suspeita'].map(n => `${p.id}:${n}`)], p.login ? ['HDEL', 'logins', p.login] : ['HDEL', 'visitas', p.codigo], ...noRegistro(q, chefe, [['adm', `Apagou o acesso de ${p.nome}`]])); return responde({ ok: true });
   },
   async perdoa(q, x, { p: chefe }) { await banco(['HDEL', 'banidos', texto(x.aparelho)], ...noRegistro(q, chefe, [['adm', 'Liberou um aparelho banido']])); return responde({ ok: true }); },
