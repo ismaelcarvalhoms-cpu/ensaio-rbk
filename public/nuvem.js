@@ -38,8 +38,8 @@ async function gravaJson(id, meta, dados) {
   return (await google(`${SOBE}${id ? `/${id}` : ''}?uploadType=multipart&fields=${QUER}`, { method: id ? 'PATCH' : 'POST', headers: { 'content-type': `multipart/related; boundary=${lim}` }, body: corpo })).json();
 }
 /* Baixa um arquivo. Se a internet cair no meio, continua de onde parou */
-async function baixa(id, tamanho, sinal) {
-  let em = 0, l = null, quedas = 0; const abre = async () => { const r = await google(`${API}/${id}?alt=media`, { signal: sinal, ...em && { headers: { range: `bytes=${em}-` } } }); if (em && r.status !== 206) throw falha('google', 'O Drive não continuou o download'); l = r.body.getReader(); }; await abre();
+async function baixa(id, tamanho, sinal, em = 0) {
+  let l = null, quedas = 0; const abre = async () => { const r = await google(`${API}/${id}?alt=media`, { signal: sinal, ...em && { headers: { range: `bytes=${em}-` } } }); if (em && r.status !== 206) throw falha('google', 'O Drive não continuou o download'); l = r.body.getReader(); }; await abre();
   return { tamanho, corrente: new ReadableStream({
     async pull(c) { for (;;) try { if (!l) await abre(); const { done, value } = await l.read(); if (!done) { em += value.length; quedas = 0; return c.enqueue(value); } if (em < tamanho) throw new TypeError('caiu'); return c.close(); } catch (e) { l = null; if (sinal?.aborted || e.codigo || ++quedas > 5) return c.error(e.codigo || sinal?.aborted ? e : falha('rede')); await dorme(1000 * quedas); } },
     cancel: r => l?.cancel(r) }) };
@@ -57,7 +57,7 @@ async function sobe(arquivo, meta, { envio, guarda, anda, sinal }) {
   } catch (e) { if (e.codigo !== 'rede' || ++quedas > 5) throw e; confere = !!url; await dorme(1000 * 2 ** Math.min(quedas, 4)); }
 }
 
-/* A sincronia. app: { musicas, busca, anota(música), tira(id), serve(música), comPacote(id, nome, faz(arquivo)), mexida(id), mudou(id, foi aberta agora), pinta(), geral(), poeGeral(x), aparelho } */
+/* A sincronia. app: { musicas, busca, anota(música), tira(id), serve(música), comPacote(id, nome, faz(arquivo)), mexida(id), mudou(id, foi aberta agora), pinta(), geral(), poeGeral(x), conferiu() a cada volta que deu certo, aparelho } */
 export function nuvem(app) {
   const eu = { estado: 'vendo', diz: '', quando: 0, conta: '', subindo: null }; // estado: vendo, desligado (falta o Google no servidor), solto (falta a pessoa ligar), ligado, semrede
   let fichas = new Map(), pasta = '', andando = null, denovo = false, espera = 0, corta = null, erros = 0;
@@ -73,7 +73,7 @@ export function nuvem(app) {
     pasta = arquivos.find(a => a.appProperties.tipo === 'pasta')?.id || (await (await google(`${API}?fields=id`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ensaio RBK', mimeType: 'application/vnd.google-apps.folder', description: 'As músicas do app Ensaio RBK. Não mude nem apague os arquivos por aqui: use o app.', ...props({ tipo: 'pasta' }) }) })).json()).id;
   }
   const enviaAjustes = async (m, f) => {
-    const dados = campos(m), a = await gravaJson(f.aj?.id, { name: `${paraArquivo(nomeDe(m))}.json`, ...f.aj ? {} : { parents: [pasta], ...props({ tipo: 'ajustes', m: f.chave }) } }, { app: 'ensaio-rbk', versao: 1, musica: dados, mexida: app.mexida(m.id) || Date.now(), aparelho: app.aparelho });
+    const dados = campos(m), a = await gravaJson(f.aj?.id, { name: `${paraArquivo(nomeDe(m))}.json`, ...f.aj ? {} : { parents: [pasta], ...props({ tipo: 'ajustes', m: f.chave }) } }, { app: 'ensaio-rbk', versao: 1, musica: dados, mexida: Math.max(app.mexida(m.id) || 0, f.mexida || 0) || Date.now(), aparelho: app.aparelho });
     await grava(m.id, { ...f, aj: { id: a.id, md5: a.md5Checksum }, base: dados });
   };
   // Sobe o som que falta no Drive e tira o das trilhas autorais que a pessoa apagou
@@ -107,7 +107,7 @@ export function nuvem(app) {
     for (const [chave, x] of la) { if (vistas.has(chave) || !x.aj || !x.faixas.som) continue; const j = await leJson(x.aj.id); if (j.versao > 1 || !j.musica?.dura) continue; const d = j.musica;
       const gemea = app.musicas().find(m => app.serve(m) && !fichas.has(m.id) && plano(m.nome) === plano(d.nome) && plano(m.artista) === plano(d.artista) && Math.abs(m.dura - d.dura) < .12);
       if (gemea) { await grava(gemea.id, { chave, faixas: x.faixas }); await recebe(gemea, x, j); continue; }
-      const id = app.busca(chave) ? crypto.randomUUID() : chave; if (!app.chegou({ ...app.confia(campos(d)), id, pronta: true }, x.faixas)) throw falha('lotado'); await grava(id, { chave, aj: { id: x.aj.id, md5: x.aj.md5Checksum }, base: campos(app.busca(id)), faixas: x.faixas }); app.pinta(); }
+      const id = app.busca(chave) ? crypto.randomUUID() : chave; if (!app.chegou({ ...app.confia(campos(d)), id, pronta: true }, x.faixas)) throw falha('lotado'); await grava(id, { chave, mexida: j.mexida, aj: { id: x.aj.id, md5: x.aj.md5Checksum }, base: campos(app.busca(id)), faixas: x.faixas }); app.pinta(); }
     await oGeral(geral);
     // O que mudou aqui
     for (const [id, f] of fichas) { const m = app.busca(id); if (!m || f.fora || !f.aj || !app.serve(m)) continue; const falta = !app.longe(id) && ['som', ...Object.keys(m.minhas || {})].some(n => !f.faixas[n]); if (!falta && igual(campos(m), f.base)) continue; await enviaSom(m); await enviaAjustes(app.busca(id), fichas.get(id)); }
@@ -117,7 +117,7 @@ export function nuvem(app) {
   async function recebe(m, x, j) {
     j ??= await leJson(x.aj.id); if (j.versao > 1 || !j.musica) return; const f = fichas.get(m.id), meu = campos(app.busca(m.id)), deles = campos(app.confia(j.musica)), meuVale = (app.mexida(m.id) || 0) > (j.mexida || 0), { fica, perdeu } = junta(f.base, meu, deles, meuVale);
     if (perdeu) fica.outra = { quando: meuVale ? j.mexida || 0 : app.mexida(m.id) || 0, de: meuVale ? j.aparelho || 'outro aparelho' : app.aparelho, ficou: meuVale ? app.aparelho : j.aparelho || 'outro aparelho', campos: perdeu };
-    const mudou = !igual(fica, meu); if (mudou) app.anota(poe(app.busca(m.id), fica)); await grava(m.id, { ...fichas.get(m.id), aj: { id: x.aj.id, md5: x.aj.md5Checksum }, base: deles, faixas: x.faixas }); if (mudou) app.mudou(m.id);
+    const mudou = !igual(fica, meu); if (mudou) app.anota(poe(app.busca(m.id), fica)); await grava(m.id, { ...fichas.get(m.id), mexida: j.mexida, aj: { id: x.aj.id, md5: x.aj.md5Checksum }, base: deles, faixas: x.faixas }); if (mudou) app.mudou(m.id);
   }
   // A saída L e R e os repertórios, que não são de uma música só
   async function oGeral(a) {
@@ -131,7 +131,7 @@ export function nuvem(app) {
   function vai() {
     clearTimeout(espera); if (eu.estado === 'desligado' || eu.estado === 'solto') return Promise.resolve(); if (andando) { denovo = true; return andando; } corta = new AbortController(); const meu = corta;
     const tranca = faz => navigator.locks ? navigator.locks.request('ensaio-drive', { ifAvailable: true }, faz) : faz(true); return andando = tranca(async t => {
-      if (!t) return; pinta({ mexendo: true }); do { denovo = false; eu.sujo = false; while (await volta()) if (meu.signal.aborted) return; } while (denovo); erros = 0; pinta({ quando: Date.now(), estado: 'ligado', diz: '' });
+      if (!t) return; pinta({ mexendo: true }); do { denovo = false; eu.sujo = false; while (await volta()) if (meu.signal.aborted) return; } while (denovo); erros = 0; pinta({ quando: Date.now(), estado: 'ligado', diz: '' }); app.conferiu();
     }).catch(e => { if (e.name === 'AbortError') return; console.warn(e); if (['desligado', 'solto', 'visitante', 'entrar'].includes(e.codigo)) return pinta({ estado: e.codigo === 'solto' ? 'solto' : 'desligado', diz: '' }); erros++; pinta({ estado: eu.estado === 'vendo' ? 'semrede' : eu.estado, diz: DIZ[e.codigo] || 'Não consegui falar com o Drive agora. Tento de novo sozinho.' }); })
       .finally(() => { andando = null; pinta({ subindo: null, mexendo: false }); if (eu.estado !== 'desligado' && eu.estado !== 'solto') espera = setTimeout(vai, denovo ? 3000 : Math.min(9e5, 6e4 * 2 ** erros)); denovo = false; });
   }
@@ -141,7 +141,8 @@ export function nuvem(app) {
     vai, async comeca() { fichas = await lembradas().catch(() => new Map()); return vai(); }, aconteceu() { eu.sujo = true; if (eu.estado === 'ligado' || eu.estado === 'semrede') cedo(); },
     temSom: m => ['som', ...Object.keys(m.minhas || {})].every(n => pacote(m.id, n)),
     tem: id => { const f = fichas.get(id); return !!f?.aj && !f.fora && !f.apagar; }, bytes: id => Object.values(fichas.get(id)?.faixas || {}).reduce((s, x) => s + x.bytes, 0),
-    async doDrive(id, nome, sinal) { if (!fichas.size) fichas = await lembradas(); const f = pacote(id, nome); return f ? baixa(f.id, f.bytes, sinal) : null; },
+    // antes: { arq, tem }, o pedaço que já está no aparelho e de qual arquivo do Drive ele veio. Devolve também de, onde a corrente começa
+    async doDrive(id, nome, sinal, antes) { if (!fichas.size) fichas = await lembradas(); const f = pacote(id, nome); if (!f) return null; const de = antes?.arq === f.id && antes.tem < f.bytes ? antes.tem : 0; return { ...await baixa(f.id, f.bytes, sinal, de), de, arq: f.id }; },
     async apaga(id) { const f = fichas.get(id); if (f && !f.fora) { await grava(id, { ...f, apagar: true }); cedo(200); } else if (f) await grava(id, null); }, // app.busca(id) já não existe: a ficha com apagar é que lembra
     async liga() { const { para } = await servidor('liga'); location.href = para; },
     async desliga() { corta?.abort(); await andando; await servidor('desliga'); chave = null; pasta = ''; for (const id of [...fichas.keys(), '/conta', '/geral']) await lembra(id, null); fichas = new Map(); pinta({ estado: 'solto', conta: '', diz: '', quando: 0 }); },

@@ -99,7 +99,7 @@ async function conta() {
 addEventListener('pagehide', () => { if (pessoa && fila.length) navigator.sendBeacon?.('/api/acesso', new Blob([JSON.stringify({ acao: 'fez', lista: fila.splice(0, 20), faz: '', casa })], { type: 'application/json' })); });
 addEventListener('appinstalled', () => registra('instalou'));
 
-/* A ordem na abertura. Quem entrou há pouco não espera o servidor: ele confere enquanto o app abre */
+/* A ordem na abertura. Quem entrou há menos de 7 dias não espera o servidor: ele confere enquanto o app abre. Sem internet, abre do mesmo jeito, como as músicas guardadas no celular */
 async function comeca() {
   const link = daMusica(), convite = doConvite(), comSenha = convite.has('visita') || convite.has('login'), velho = le('acesso', null), vale = h => velho && !velho.trocar && (!velho.ate || velho.ate > Date.now()) && Date.now() - velho.conferido < h * 36e5;
   const decide = async e => {
@@ -107,9 +107,9 @@ async function comeca() {
     let ja = false; try { ja = sessionStorage.getItem('ensaio-convidado') === '1' && recebidas(); } catch {}
     if (e.motivo !== 'bloqueada' && !comSenha && ((link && e.link) || ja)) { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} return; } await pedeEntrada(e.motivo);
   };
-  if (vale(12)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); anotaDemo(e); if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
+  if (vale(7 * 24)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); anotaDemo(e); if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
   for (;;) {
-    let e; try { e = await pede('estado'); } catch (x) { if (x.codigo === 'semapi') return abreApp(); if (vale(72)) { pessoa = velho; return abreApp(); } await esperaRede(); $('#entrada')?.remove(); continue; }
+    let e; try { e = await pede('estado'); } catch (x) { if (x.codigo === 'semapi') return abreApp(); await esperaRede(); $('#entrada')?.remove(); continue; }
     anotaDemo(e); await decide(e); abreApp(); return poeRodape();
   }
 }

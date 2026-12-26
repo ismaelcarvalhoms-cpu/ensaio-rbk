@@ -97,24 +97,32 @@ test('a trilha autoral entra no lugar certo da música', async () => {
   assert.ok(Math.abs(r.em - 12.34) < .01, `entrou em ${r.em}`); assert.equal(r.certo, true); assert.equal(encaixe({ todos: M, bateria: M, banda: M }, ouve(new Float32Array(TX * 8)), 0), null);
 });
 
-test('a voz guia conta a entrada e avisa a parte um compasso antes', async () => {
-  const { roteiro, noCompasso } = await import('../public/guia.js'), lista = Array.from({ length: 33 }, (_, i) => [i * .5, +(i % 4 === 0)]), r = roteiro(lista, [[8, 'refrao'], [0, 'intro']]);
-  assert.deepEqual(r.falas, [[-2, 'um'], [-1.5, 'dois'], [-1, 'tres'], [-.5, 'quatro'], [6.5, 'refrao'], [7, 'tres'], [7.5, 'quatro']]); assert.equal(r.antes, 2.35); assert.equal(noCompasso(lista, 8.7), 8);
-  const c = roteiro(lista, [[3, 'verso'], [12, 'final']], 7.9, 14); assert.equal(c.falas[0][0], 6); assert.deepEqual(c.falas.slice(4), [[10.5, 'final'], [11, 'tres'], [11.5, 'quatro']]);
-  const valsa = roteiro(Array.from({ length: 20 }, (_, i) => [4 + i, +(i % 3 === 1)]), []); assert.deepEqual(valsa.falas, [[2, 'um'], [3, 'dois'], [4, 'tres']]); assert.equal(valsa.antes, 0);
-  assert.deepEqual(roteiro([]), { antes: 0, falas: [] });
+test('a voz guia diz o nome e conta o compasso inteiro antes da parte', async () => {
+  const { roteiro, noCompasso } = await import('../public/guia.js'), lista = Array.from({ length: 65 }, (_, i) => [i * .5, +(i % 4 === 0)]), conta = t => ['um', 'dois', 'tres', 'quatro'].map((n, i) => [t - 2 + i * .5, n]), r = roteiro(lista, [[8, 'refrao'], [0, 'intro']]);
+  assert.deepEqual(r.falas, [[-2.5, 'intro'], ...conta(0), [5.5, 'refrao'], ...conta(8)]); assert.equal(r.antes, 2.85); assert.equal(noCompasso(lista, 8.7), 8);
+  const c = roteiro(lista, [[3, 'verso'], [13, 'final']], 7.9, 16); assert.deepEqual(c.falas, [...conta(8), [10.5, 'final'], ...conta(13)]); // corte: o que ficou de fora não fala; no meio do compasso, o aviso vai junto
+  const valsa = roteiro(Array.from({ length: 20 }, (_, i) => [4 + i, +(i % 3 === 1)]), []); assert.deepEqual(valsa.falas, [[2, 'um'], [3, 'dois'], [4, 'tres']]); assert.equal(valsa.antes, 0); assert.deepEqual(roteiro([]), { antes: 0, falas: [] });
+  const de = (p, leva) => roteiro(lista, [p], 0, Infinity, leva).falas.slice(4); assert.deepEqual(de([8, 'verso', 0, 2]), [[6.5, 'verso'], [7, 'um'], [7.5, 'dois']]); assert.deepEqual(de([8, 'verso', 0, -2]), [[6.5, 'verso'], [7, 'tres'], [7.5, 'quatro']]); assert.deepEqual(de([8, 'verso', 0, 0]), [[7.5, 'verso']]); assert.deepEqual(de([8, 'verso', 0, -1]), []);
+  assert.deepEqual(de([8, 'meio', 0, 0], () => .9), [[7, 'meio']]); // nome comprido começa antes
+  assert.deepEqual(roteiro(lista.map(([t, u]) => [t * .6, u]), [[9.6, 'solo']]).falas.slice(4).map(f => [+f[0].toFixed(2), f[1]]), [[6.6, 'solo'], [7.2, 'um'], [7.8, 'dois'], [8.4, 'tres'], [9, 'quatro']]); // música rápida: de dois em dois tempos
+  const curta = roteiro(lista, [[8, 'verso'], [10, 'solo'], [11, 'final']]).falas.filter(f => f[0] >= 8); assert.deepEqual(curta, [[8.5, 'solo'], [9, 'tres'], [9.5, 'quatro'], [10.5, 'final']]); // parte curta: nunca uma fala em cima da outra
 });
 
-test('a voz guia conta para trás a partir da parte, e a pessoa põe a parte onde quiser', async () => {
-  const { roteiro, noTempo, poeParte, PARTES } = await import('../public/guia.js'), { FALAS, FORTE } = await import('../public/falas.js'), lista = Array.from({ length: 65 }, (_, i) => [i * .5, +(i % 4 === 0)]), depois = (l, p) => roteiro(l, p).falas.slice(4);
-  for (const k in FALAS) assert.ok(FORTE[k] >= 0 && FORTE[k] < .35, k); for (const k in PARTES) assert.ok(FALAS[k], k);
-  assert.deepEqual(depois(lista, [[9, 'refrao']]), [[7.5, 'refrao'], [8, 'tres'], [8.5, 'quatro']]); // no meio do compasso, o aviso vai junto
-  assert.deepEqual(depois(lista, [[8, 'intro']]), [[6, 'intro'], [7, 'tres'], [7.5, 'quatro']]); // nome comprido sai um tempo antes
-  assert.deepEqual(depois(lista.map(([t, u]) => [t * .6, u]), [[9.6, 'solo']]), [[7.8, 'solo'], [8.4, 'tres'], [9, 'quatro']]); // música rápida: de dois em dois tempos
-  assert.deepEqual(depois(lista, [[8, 'verso'], [9, 'solo']]), [[6.5, 'verso'], [7, 'tres'], [7.5, 'quatro'], [8, 'solo'], [8.5, 'quatro']]); // parte curta: nunca uma fala em cima da outra
+test('cada nome da voz guia tem som, e a pessoa põe a parte onde quiser', async () => {
+  const { noTempo, poeParte, parteCom, PARTES, MAIS } = await import('../public/guia.js'), a = await import('../public/falas.js'), b = await import('../public/falasmais.js'), lista = Array.from({ length: 65 }, (_, i) => [i * .5, +(i % 4 === 0)]);
+  for (const [nomes, m] of [[PARTES, a], [MAIS, b]]) { for (const k in nomes) assert.ok(m.FALAS[k], k); for (const k in m.FALAS) assert.ok(m.FORTE[k] >= 0 && m.FORTE[k] < .35, k); }
+  assert.deepEqual([parteCom(1, 'a'), parteCom(1, 'a', 1), parteCom(1, 'a', 0, 0), parteCom(1, 'a', 1, 2)], [[1, 'a'], [1, 'a', 1], [1, 'a', 0, 0], [1, 'a', 1, 2]]);
   assert.equal(noTempo(lista, 8.3), 8); assert.equal(noTempo(lista, 9.1), 9); assert.equal(noTempo(lista, 9.7), 10);
-  const p = [[0, 'intro'], [8, 'verso'], [20, 'refrao']]; assert.deepEqual(poeParte(p, 10, 'verso', lista), [[[0, 'intro'], [10, 'verso'], [20, 'refrao']], 1]); // o mesmo nome ali perto vem junto
-  assert.deepEqual(poeParte(p, 8, 'ponte', lista), [[[0, 'intro'], [8, 'ponte'], [20, 'refrao']], 1]); assert.deepEqual(poeParte(p, 28, 'verso', lista)[0].length, 4);
+  const p = [[0, 'intro'], [8, 'verso', 0, 2], [20, 'refrao']]; assert.deepEqual(poeParte(p, 10, 'verso', lista), [[[0, 'intro'], [10, 'verso', 0, 2], [20, 'refrao']], 1]); // o mesmo nome ali perto vem junto, com a contagem que tinha
+  assert.deepEqual(poeParte(p, 8, 'ponte', lista), [[[0, 'intro'], [8, 'ponte', 0, 2], [20, 'refrao']], 1]); assert.deepEqual(poeParte(p, 28, 'verso', lista)[0].length, 4);
+});
+
+test('o que a IA responde é conferido, e sem a chave nada é enviado', async () => {
+  delete process.env.GEMINI_CHAVE; const { leResposta, POST, GET } = await import('../api/partes.js'), l = JSON.stringify({ partes: [{ inicio: '01:02.5', nome: 'refrao' }, { inicio: '00:00.0', nome: 'intro' }, { inicio: '9:00', nome: 'final' }, { inicio: 'x', nome: 'verso' }, { inicio: '00:20', nome: 'inventado' }] });
+  assert.deepEqual(leResposta(l, 200), [[0, 'intro'], [62.5, 'refrao']]); assert.equal(leResposta('nada', 200), null); assert.deepEqual(await GET().json(), { ligado: false });
+  const pede = (origin, corpo = 'x'.repeat(9000)) => POST(new Request('http://x/api/partes?dura=200', { method: 'POST', headers: { host: 'x', origin }, body: corpo })); assert.equal((await pede('http://mau')).status, 403); assert.equal((await pede('http://x')).status, 503);
+  process.env.GEMINI_CHAVE = 'chave-de-teste-chave-de-teste'; const antes = globalThis.fetch, idas = []; globalThis.fetch = async (u, o) => { idas.push([u, o]); return idas.length === 1 ? Response.json({ error: { message: 'cheio' } }, { status: 429 }) : Response.json({ candidates: [{ content: { parts: [{ text: 'pensei', thought: true }, { text: l }] } }] }); };
+  try { const r = await pede('http://x'); assert.equal(r.status, 200); assert.deepEqual((await r.json()).partes, [[0, 'intro'], [62.5, 'refrao']]); assert.equal(idas.length, 2); assert.ok(!idas[0][0].includes('chave-de')); assert.equal(idas[0][1].headers['x-goog-api-key'], 'chave-de-teste-chave-de-teste'); } finally { globalThis.fetch = antes; delete process.env.GEMINI_CHAVE; }
 });
 
 test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => {
@@ -176,5 +184,5 @@ test('a voz guia vai junto quando o metrônomo é corrigido, também com um comp
   const { roteiro, noCompasso } = await import('../public/guia.js');
   const lista = [0, 4, 8, 13, 17, 21].flatMap((a, c, l) => Array.from({ length: (l[c + 1] ?? 25) - a }, (_, k) => [(a + k) * .52, +(k === 0)])); // o terceiro compasso tem 5 tempos
   const alvo = noCompasso(lista, 8), { falas } = roteiro(lista, [[alvo, 'refrao']]), batidas = new Set(lista.map(b => b[0])); assert.equal(alvo, 17 * .52);
-  assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[14 * .52, 'refrao'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
+  assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[12 * .52, 'refrao'], [13 * .52, 'um'], [14 * .52, 'dois'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
 });

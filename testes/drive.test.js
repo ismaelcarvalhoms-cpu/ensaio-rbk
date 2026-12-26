@@ -34,3 +34,6 @@ test('repertórios: a música que aparece duas vezes não se perde na junção',
   const mus = x => [{ id: 'a', titulo: 'A' }, { id: 'b', titulo: 'B' }, { id: 'a', titulo: 'A', ...x }], rep = x => [{ id: '1', nome: 'R', musicas: mus(x) }];
   const [r] = juntaRepertorios(rep(), rep({ sobe: 2 }), rep({ rola: 3 })); assert.deepEqual(r.musicas, mus({ sobe: 2, rola: 3 }));
 });
+test('partes que o app achou sozinho nos dois aparelhos não viram dúvida para a pessoa', () => {
+  const r = junta({}, { partes: [[0, 'verso']], partesDe: '2.1' }, { partes: [[1, 'verso']], partesDe: '3.1' }, true); assert.deepEqual(r.fica.partes, [[1, 'verso']]); assert.equal(r.perdeu, null);
+});
