@@ -1083,7 +1083,7 @@ function segueLetra(t) {
 /* A edição na própria folha fica em editaletra.js */
 const rolagem = caixa => { for (const e of ['wheel', 'touchmove']) caixa.addEventListener(e, () => { mexeu = Date.now(); }, { passive: true }); };
 const folhaViva = editaLetra({ cria, botao, app: {
-  musica: () => ult, nomeAcorde, nota, semTom: n => (n - semitons + 24) % 12, comeca, acaba, tocando: () => tocando, vaiPara: t => vaiPara(t), segura: () => { mexeu = Date.now(); }, rolagem, avisa, fecha: () => fechaEdicao(), tudo: pintaTudo,
+  musica: () => ult, nomeAcorde, nota, semTom: n => (n - semitons + 24) % 12, comeca, acaba, tocando: () => tocando, tocar: () => $('#toca').click(), volta5: () => pula(-5), desenho5: $('#volta5').innerHTML, vaiPara: t => vaiPara(t), segura: () => { mexeu = Date.now(); }, rolagem, avisa, fecha: () => fechaEdicao(), tudo: pintaTudo,
   remarca: () => { linhaAgora = -1; for (const e of document.querySelectorAll('#linhas .on')) e.classList.remove('on'); segueLetra(agora()); },
   guarda(campos, quieto) { const m = busca(ult.id); if (!m) return; anota({ ...m, ...campos, salva: 0 }); ult = busca(ult.id); if (quieto) return; if (campos.acordes) desenhaCifra(); else pintaLetra(); } } });
 function abreEdicao(modo, acorde) { fechaAviso(); corrigindo = true; folhaViva.abre(modo, acorde); pintaLetra(); }
