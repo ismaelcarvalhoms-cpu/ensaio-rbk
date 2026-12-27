@@ -25,7 +25,8 @@ export function junta(base, meu, deles, meuVale) {
     const m = meu[k], d = deles[k]; let v;
     if (igual(m, d)) v = d; else if (k === 'minhas' || k === 'falasMinhas') v = juntaMapa(b[k], m, d, meuVale); else if (k === 'mixes') v = juntaLista(b.mixes, m, d, meuVale, 'nome');
     else if (base && igual(m, b[k])) v = d; else if (base && igual(d, b[k])) v = m;
-    else if (SOZINHO.has(k)) v = d === undefined ? m : d;
+    else if (k === 'acordes' && !meu.minhaCifra !== !deles.minhaCifra) v = meu.minhaCifra ? m : d; // só um corrigiu a cifra à mão
+    else if (SOZINHO.has(k) && !(k === 'acordes' && meu.minhaCifra)) v = d === undefined ? m : d;
     else if (k === 'pulso' && !(daPessoa(m) && daPessoa(d))) v = daPessoa(m) ? m : daPessoa(d) ? d : m && (m.v || 0) > (d?.v || 0) ? m : d || m; // só um corrigiu o metrônomo à mão: é esse. Nenhum corrigiu: o da inteligência mais nova
     else if ((k === 'partes' || k === 'minhasPartes') && !meu.minhasPartes !== !deles.minhasPartes) v = meu.minhasPartes ? m : d; // só um arrumou as partes à mão
     else if (k === 'partes' && !meu.minhasPartes) v = parseFloat(deles.partesDe) > (parseFloat(meu.partesDe) || 0) || m === undefined ? d ?? m : m; // as duas o app achou sozinho: não é escolha da pessoa
