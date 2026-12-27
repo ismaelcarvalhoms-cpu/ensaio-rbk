@@ -125,6 +125,21 @@ test('o que a IA responde é conferido, e sem a chave nada é enviado', async ()
   try { const r = await pede('http://x'); assert.equal(r.status, 200); assert.deepEqual((await r.json()).partes, [[0, 'intro'], [62.5, 'refrao']]); assert.equal(idas.length, 2); assert.ok(!idas[0][0].includes('chave-de')); assert.equal(idas[0][1].headers['x-goog-api-key'], 'chave-de-teste-chave-de-teste'); } finally { globalThis.fetch = antes; delete process.env.GEMINI_CHAVE; }
 });
 
+test('se um modelo da IA demora ou está cheio, o seguinte entra e a pessoa não espera à toa', async () => {
+  const { corre } = await import('../api/partes.js'), antes = globalThis.fetch, bom = () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ partes: [{ inicio: '00:00.0', nome: 'intro' }] }) }] } }] }), ruim = status => () => Response.json({ error: { message: 'x' } }, { status });
+  const preso = o => new Promise((_, nao) => o.signal.addEventListener('abort', () => nao(o.signal.reason))), tempos = { espera: 30, total: 300, pausa: 5 };
+  const roda = async quem => { const idas = [], sinais = []; globalThis.fetch = async (u, o) => { const m = /models\/(.+):/.exec(u)[1]; idas.push(m); sinais.push(o.signal); assert.equal(JSON.parse(o.body).generationConfig.thinkingConfig.thinkingLevel, 'low'); return quem(m, idas.filter(x => x === m).length, o); }; return [await corre('AAAA', 200, tempos), idas, sinais]; };
+  try {
+    let [r, idas, sinais] = await roda((m, n, o) => m === 'gemini-3.8-flash' ? preso(o) : bom()); assert.equal(r.modelo, 'gemini-3.6-flash'); assert.equal(idas.length, 2); assert.ok(sinais[0].aborted); // o primeiro travou: o segundo resolve, e o primeiro é cancelado
+    [r, idas] = await roda(() => bom()); assert.equal(r.modelo, 'gemini-3.8-flash'); assert.equal(idas.length, 1);
+    [r, idas] = await roda(async (m, n, o) => m === 'gemini-3.8-flash' ? (await new Promise(ok => setTimeout(ok, 100)), bom()) : preso(o)); assert.equal(r.modelo, 'gemini-3.8-flash'); // lento, mas chegou antes dos outros
+    [r, idas] = await roda((m, n) => n === 1 ? ruim(503)() : bom()); assert.equal(r.modelo, 'gemini-3.8-flash'); assert.equal(idas.length, 4); // todos cheios: tenta de novo
+    [r, idas] = await roda(ruim(503)); assert.deepEqual(r, { erro: 'ia' }); assert.equal(idas.length, 6);
+    [r, idas] = await roda(ruim(429)); assert.deepEqual(r, { erro: 'limite' }); assert.equal(idas.length, 3); [r, idas] = await roda(ruim(403)); assert.deepEqual(r, { erro: 'chaveruim' }); assert.equal(idas.length, 1);
+    [r, idas] = await roda((m, n, o) => preso(o)); assert.deepEqual(r, { erro: 'demorou' }); assert.equal(idas.length, 3);
+  } finally { globalThis.fetch = antes; }
+});
+
 test('cada trilha sai inteira por um lado, sem vazar para o outro', async () => {
   const { mistura } = await import('../public/mix.js'), total = TX * 3, ids = ['voz', 'baixo'], sai = [[], []], ouve = async (id, de, n) => { const x = new Float32Array(2 * n); for (let i = 0; i < n; i++) { const t = (de + i) / TX; if (t >= 0 && t < 3) x[2 * i + (id === 'voz')] = .4 * Math.sin(2 * Math.PI * (id === 'voz' ? 440 : 110) * t); } return x; };
   const fala = new Float32Array(4410).fill(.5); await mistura({ total, faixas: { voz: 1, baixo: 1 }, so: ['voz', 'baixo'], limpeza: false, semitons: 0, vel: 1, cliques: [[1, 1]], lados: { voz: 1, baixo: 1, metro: -1, guia: -1 }, guia: { sons: { um: fala }, forte: { um: .04 }, falas: [[-1, 'um']], ganho: 1, antes: 1.05 } }, ouve, ids, s => s.forEach((c, i) => sai[i].push(c)));
