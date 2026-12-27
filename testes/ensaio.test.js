@@ -63,6 +63,13 @@ test('a edição da cifra: o acorde cai na palavra tocada, anda para a do lado e
   assert.equal(tiraAcorde(d.acordes, d.i).length, 2); assert.equal(tiraAcorde(d.acordes, 0)[0][1], -1); assert.deepEqual(leAcorde('E4(7/9)/B'), [4, '4(7/9)', 11]);
 });
 
+test('arrastar o acorde: cai onde soltou, antes ou depois do que já estava lá', async () => {
+  const { comCifra, levaAcorde } = await import('../public/letra.js'), l = VERSOS.split('\n').map((v, i) => canta(v, 10 + i * 10).map(([t, , p]) => [t, p])), onde = (ac, i) => comCifra(l, ac).flatMap(x => x.palavras || []).findIndex(p => p.ac.includes(i)), ac = [[0, 0, '', -1], [2, 9, 'm', -1], [10, 7, '', -1], [20, 2, '', -1]], N = l.flat().length;
+  for (let w = 0; w < N; w++) for (const i of [1, 2, 3]) { const junto = ac.findIndex((_, k) => onde(ac, k) === w), r = levaAcorde(l, ac, i, w, junto === i ? -1 : junto); if (w === onde(ac, i)) { assert.equal(r, null); continue; } assert.equal(onde(r.acordes, r.i), w); assert.deepEqual(r.acordes[r.i].slice(1), ac[i].slice(1)); assert.equal(r.acordes.length, 4); assert.ok(r.acordes.every((a, k) => !k || a[0] > r.acordes[k - 1][0])); }
+  const w = onde(ac, 2), antes = levaAcorde(l, ac, 3, w, 2, -1), depois = levaAcorde(l, ac, 3, w, 2, 1); assert.deepEqual([antes.i, depois.i], [2, 3]); assert.equal(onde(depois.acordes, 3), w); assert.equal(onde(antes.acordes, 2), w);
+  let r = levaAcorde(l, ac, 3, -1, 1, 1); assert.equal(r.i, 2); assert.equal(onde(r.acordes, 2), -1); r = levaAcorde(l, ac, 1, -1, 0, 1); assert.equal(r, null); // na linha só de acordes
+});
+
 test('a cifra corrigida à mão vence a que o app achou no outro aparelho', async () => {
   const { junta } = await import('../public/junta.js'), b = { acordes: [[0, 0, 0, -1]] }, minha = { acordes: [[0, 7, '', -1]], minhaCifra: 1 }, app = { acordes: [[0, 2, 0, -1]] }, outra = { acordes: [[0, 4, '', -1]], minhaCifra: 1 };
   for (const vale of [true, false]) { assert.deepEqual(junta(b, minha, app, vale).fica.acordes, minha.acordes); assert.deepEqual(junta(b, app, minha, vale).fica.acordes, minha.acordes); }

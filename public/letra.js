@@ -144,6 +144,19 @@ export function horaDepois(linhas, acordes, i) {
   const t0 = acordes[i][0], w = lugarDe(linhas, acordes, i), prox = acordes[i + 1]?.[1] >= 0 ? acordes[i + 1][0] : 1e9;
   for (const d of [1, .8, .6, .45, .3, .2, .1]) { const t = redonda(t0 + d); if (t > prox - .04) continue; const r = insere(acordes, t, [0, '', -1]); if (lugarDe(linhas, r.acordes, r.i) === w) return t; } return null;
 }
+// O mesmo, logo antes do acorde i
+function horaAntes(linhas, acordes, i) {
+  const t0 = acordes[i][0], w = lugarDe(linhas, acordes, i), ant = acordes[i - 1]?.[1] >= 0 ? acordes[i - 1][0] : -1;
+  for (const d of [1, .8, .6, .45, .3, .2, .1, .05]) { if (t0 - d < 0) continue; const t = redonda(t0 - d); if (t < ant + .04) continue; const r = insere(acordes, t, [0, '', -1]); if (lugarDe(linhas, r.acordes, r.i) === w) return t; } return null;
+}
+/* Arrastar: solta o acorde i na palavra w, ou em uma linha só de acordes (w = -1). junto: o acorde que já está ali, se houver. lado: 1 solta depois dele, -1 antes.
+   Devolve { acordes, i }, ou null se nada muda */
+export function levaAcorde(linhas, acordes, i, w, junto = -1, lado = 1) {
+  const [, ...valor] = acordes[i], era = lugarDe(linhas, acordes, i), resto = acordes.filter((_, k) => k !== i), k = junto > i ? junto - 1 : junto; if (junto === i || (junto < 0 && w === era)) return null;
+  const aoLado = junto < 0 ? null : lado > 0 ? horaDepois(linhas, resto, k) : horaAntes(linhas, resto, k), t = aoLado ?? (w >= 0 ? horaNaPalavra(linhas, resto, w) : null); if (t === null) return null;
+  if (junto >= 0 && w === era && junto === i - lado) return null; // já estava deste lado dele
+  return insere(resto, t, valor);
+}
 // Leva o acorde para a palavra do lado. d: 1 ou -1. Devolve { acordes, i }, ou null se não há para onde ir
 export function moveAcorde(linhas, acordes, i, d, de = 0, ate = 1e9) {
   const W = linhas.flat(), [t, ...valor] = acordes[i], w = lugarDe(linhas, acordes, i), resto = acordes.filter((_, k) => k !== i); let v = w >= 0 ? w + d : d > 0 ? W.findIndex(p => p[0] > t) : W.findLastIndex(p => p[0] < t);
