@@ -525,7 +525,7 @@ async function falaNome(nome, anda) {
 /* Melhorar com IA: a música inteira vai, em MP3 leve, para o api/partes.js. Devolve [[hora, código]] */
 async function pedeIA() {
   const id = ult.id, m = busca(id), d = await comFaixas(id, async () => ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(id), mp3: true })); if (d.erro) throw new Error(d.erro);
-  let r; try { r = await fetch(`/api/partes?dura=${m.dura}`, { method: 'POST', headers: { 'content-type': 'audio/mpeg' }, body: d.mp3, signal: AbortSignal.timeout(130000) }); } catch { throw Object.assign(new Error('rede'), { codigo: 'rede' }); }
+  let r; try { r = await fetch(`/api/partes?dura=${m.dura}`, { method: 'POST', headers: { 'content-type': 'audio/mpeg' }, body: d.mp3, signal: AbortSignal.timeout(130000) }); } catch (e) { const codigo = e?.name === 'TimeoutError' ? 'demorou' : 'rede'; throw Object.assign(new Error(codigo), { codigo }); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.erro || r.status), { codigo: j.erro || (r.status === 404 ? 'semchave' : r.status === 504 ? 'demorou' : 'ia') }); return j.partes;
 }
 async function falasProntas() { try {

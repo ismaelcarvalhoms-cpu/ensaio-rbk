@@ -2,7 +2,7 @@
 // Precisa da variável GEMINI_CHAVE, que fica só no servidor. No plano grátis o Google pode usar o áudio enviado para melhorar os produtos dele: o app avisa a pessoa antes de enviar.
 import { ligado, banco, quem, noRegistro } from './_acesso.js';
 export const maxDuration = 120;
-const MODELOS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'], CASA = 'https://generativelanguage.googleapis.com/v1beta/models/', MAIOR = 4.4e6, POR_DIA = 20; // o mais leve entra quando o limite grátis dos outros acaba
+const MODELOS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'], CASA = 'https://generativelanguage.googleapis.com/v1beta/models/', MAIOR = 4.4e6, POR_DIA = 20; // do melhor para o mais leve
 const chave = () => process.env.GEMINI_CHAVE || '', responde = (x, status = 200) => Response.json(x, { status, headers: { 'cache-control': 'no-store' } }), erro = (e, status = 400) => responde({ erro: e }, status);
 export const NOMES = ['intro', 'verso', 'pre', 'refrao', 'ponte', 'solo', 'instrumental', 'interludio', 'ministra', 'final'];
 const PEDIDO = dura => `Você é músico e arranjador. Ouça a gravação inteira, que tem ${Math.floor(dura / 60)}:${String(Math.floor(dura % 60)).padStart(2, '0')}, e divida a música nas partes que um grupo usaria no ensaio.
@@ -19,18 +19,37 @@ export function leResposta(texto, dura) {
 }
 async function pergunta(modelo, audio, dura, sinal) {
   const r = await fetch(`${CASA}${modelo}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave() }, signal: sinal,
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/mp3', data: audio } }, { text: PEDIDO(dura) }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: FORMA } }) });
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/mp3', data: audio } }, { text: PEDIDO(dura) }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: FORMA, thinkingConfig: { thinkingLevel: 'low' } } }) }); // pensar pouco: o padrão do Gemini é médio e demora mais
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(`Gemini ${modelo} ${r.status}: ${String(j.error?.message || '').slice(0, 200)}`), { status: r.status, motivo: JSON.stringify(j.error?.details || '') });
   return leResposta((j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''), dura);
 }
+/* No plano grátis o Gemini às vezes demora ou recusa por estar cheio. Se um modelo não respondeu em "espera", o seguinte entra junto; se falhou, entra na hora. Vale a primeira resposta boa.
+   Quem falhou por estar cheio (5xx) ganha mais uma chance no fim da fila. Devolve { partes, modelo } ou { erro } */
+export function corre(audio, dura, { espera = 25000, total = 110000, pausa = 3000 } = {}) {
+  return new Promise(ok => {
+    const fila = MODELOS.map(m => [m, false]), para = new AbortController(), relogios = []; let abertos = 0, semCota = 0, acabou = false;
+    const daqui = (ms, faz) => relogios.push(setTimeout(faz, ms)), fim = x => { if (acabou) return; acabou = true; relogios.forEach(clearTimeout); para.abort(); ok(x); };
+    const proximo = async () => {
+      if (acabou) return; if (!fila.length) { if (!abertos) fim({ erro: semCota === MODELOS.length ? 'limite' : 'ia' }); return; }
+      const [modelo, segunda] = fila.shift(); let chamou = false; const chama = () => { if (!chamou) { chamou = true; proximo(); } }; abertos++;
+      if (segunda) await new Promise(vai => daqui(pausa, vai)); const t0 = Date.now(); daqui(espera, chama);
+      try { const partes = await pergunta(modelo, audio, dura, para.signal); if (partes?.length) { if (!acabou) console.log(`Gemini ${modelo}: respondeu em ${Date.now() - t0} ms`); return fim({ partes, modelo }); } }
+      catch (e) {
+        if (acabou) return; console.warn(e.message, `${Date.now() - t0} ms`); if ([401, 403].includes(e.status) || /API_KEY_INVALID/.test(e.motivo)) return fim({ erro: 'chaveruim' });
+        if (e.status === 429) semCota++; if (e.status >= 500 && !segunda) fila.push([modelo, true]);
+      }
+      abertos--; if (abertos) chama(); else { chamou = true; proximo(); }
+    };
+    daqui(total, () => { console.warn('Gemini: ninguém respondeu a tempo'); fim({ erro: 'demorou' }); }); proximo();
+  });
+}
+const STATUS = { limite: 429, demorou: 504 };
 export const GET = () => responde({ ligado: chave().length > 20 });
 export async function POST(q) {
   const origem = q.headers.get('origin'); if (!origem || new URL(origem).host !== q.headers.get('host')) return erro('origem', 403);
   if (chave().length <= 20) return erro('semchave', 503); const dura = +new URL(q.url, 'http://x').searchParams.get('dura'); if (!(dura > 10 && dura < 1300)) return erro('pedido');
   try {
     if (ligado()) { const eu = await quem(q); if (eu.motivo) return erro(eu.motivo, 401); if (eu.p.trocar || eu.p.tipo === 'visitante') return erro('visitante', 403); const k = `ia:${eu.p.id}:${new Date().toISOString().slice(0, 10)}`, [n] = await banco(['INCR', k], ['EXPIRE', k, 86400]); if (n > POR_DIA) return erro('limite', 429); await banco(...noRegistro(q, eu.p, [['ia', 'Melhorou as partes com IA']])); }
-    const som = Buffer.from(await q.arrayBuffer()); if (som.length < 5000) return erro('pedido'); if (som.length > MAIOR) return erro('grande', 413); const audio = som.toString('base64'), sinal = AbortSignal.timeout(110000); let cheio = false;
-    for (const m of MODELOS) try { const partes = await pergunta(m, audio, dura, sinal); if (partes?.length) return responde({ partes, modelo: m }); } catch (e) { console.warn(e.message); if (sinal.aborted) return erro('demorou', 504); if (e.status === 429) cheio = true; if ([401, 403].includes(e.status) || /API_KEY_INVALID/.test(e.motivo)) return erro('chaveruim', 502); }
-    return erro(cheio ? 'limite' : 'ia', cheio ? 429 : 502);
+    const som = Buffer.from(await q.arrayBuffer()); if (som.length < 5000) return erro('pedido'); if (som.length > MAIOR) return erro('grande', 413); const r = await corre(som.toString('base64'), dura); return r.erro ? erro(r.erro, STATUS[r.erro] || 502) : responde(r);
   } catch (e) { console.error(e); return erro('banco', 502); }
 }
