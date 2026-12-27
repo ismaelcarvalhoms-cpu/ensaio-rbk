@@ -31,7 +31,7 @@ export function acompanha(ouvidas, linhas) {
 
 // Palavras sem hora ganham uma entre as vizinhas
 function completa(linha, antes, depois) {
-  const com = linha.map((p, i) => p[0] == null ? -1 : i).filter(i => i >= 0); if (!com.length) { const a = antes + .2, passo = Math.min(.5, Math.max(.05, (depois - a) / (linha.length + 1))); return linha.map((p, i) => [a + i * passo, p[1]]); }
+  const com = linha.map((p, i) => p[0] == null ? -1 : i).filter(i => i >= 0); if (!com.length) { const a = Math.min(antes + .2, Math.max(antes, (antes + depois) / 2)), passo = Math.min(.5, Math.max(.01, (depois - a) / (linha.length + 1))); return linha.map((p, i) => [a + i * passo, p[1]]); }
   return linha.map((p, i) => {
     if (p[0] != null) return p; const a = com.filter(k => k < i).at(-1), b = com.find(k => k > i);
     if (a == null) return [Math.max(antes, linha[b][0] - (b - i) * .3), p[1]]; if (b == null) return [Math.min(depois, linha[a][0] + (i - a) * .3), p[1]]; return [linha[a][0] + (linha[b][0] - linha[a][0]) * (i - a) / (b - a), p[1]];
@@ -92,14 +92,14 @@ export async function naInternet(nome, ouvidas, pega = u => fetch(u)) {
   if (!vistas.size && falhou) throw falhou; return melhor;
 }
 
-// A pessoa corrigiu o texto: as palavras que ficaram guardam a hora, e as novas entram entre as vizinhas
-export function corrige(texto, antiga) {
+// A pessoa corrigiu o texto: as palavras que ficaram guardam a hora, e as novas entram entre as vizinhas. antes e fim: até onde as novas podem ir
+export function corrige(texto, antiga, antes = 0, fim) {
   const linhas = emLinhas(texto), x = linhas.flat(), y = antiga.flat(), n = x.length, m = y.length, D = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), a = x.map(limpo), b = y.map(p => limpo(p[1]));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) D[i][j] = a[i] === b[j] ? D[i + 1][j + 1] + 1 : Math.max(D[i + 1][j], D[i][j + 1]);
   const h = Array(n).fill(null); let ui = -1, uj = -1; const troca = (i, j) => { if (i - ui === j - uj) for (let k = 1; ui + k < i; k++) h[ui + k] = y[uj + k][0]; ui = i; uj = j; }; // mesma quantidade no meio: cada nova fica na hora da que saiu
   for (let i = 0, j = 0; i < n && j < m;) if (a[i] === b[j]) { troca(i, j); h[i++] = y[j++][0]; } else if (D[i + 1][j] >= D[i][j + 1]) i++; else j++;
-  troca(n, m); let k = 0; const com = linhas.map(l => l.map(p => [h[k++], p])), hora = l => l.find(p => p[0] != null)?.[0]; let antes = 0;
-  return arruma(com.map((l, i) => { let depois = null; for (let q = i + 1; q < com.length && depois == null; q++) depois = hora(com[q]); const r = completa(l, antes, depois ?? antes + 4); antes = r.at(-1)[0]; return r; }));
+  troca(n, m); let k = 0; const com = linhas.map(l => l.map(p => [h[k++], p])), hora = l => l.find(p => p[0] != null)?.[0];
+  return arruma(com.map((l, i) => { let depois = null; for (let q = i + 1; q < com.length && depois == null; q++) depois = hora(com[q]); const r = completa(l, antes, depois ?? fim ?? antes + 4); antes = r.at(-1)[0]; return r; }));
 }
 
 /* Onde cai cada acorde: na palavra que está sendo cantada, ou na próxima se ela vem logo. Longe das palavras, vira uma linha só de acordes.
@@ -117,6 +117,37 @@ export function comCifra(linhas, acordes) {
 // "F#m7/C#" vira [6, 'm7', 1]. Vazio ou "-" é sem acorde. Devolve null se não entender
 const NOTAS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export function leAcorde(s) {
-  s = s.trim().replace(/♯/g, '#').replace(/♭/g, 'b'); if (!s || /^[-–]$/.test(s)) return [-1, '', -1]; const m = s.match(/^([A-Ga-g])([#b]?)([^/\s]*)(?:\/([A-Ga-g])([#b]?))?$/); if (!m) return null;
+  s = s.trim().replace(/♯/g, '#').replace(/♭/g, 'b'); if (!s || /^[-–]$/.test(s)) return [-1, '', -1]; const m = s.match(/^([A-Ga-g])([#b]?)((?:\([^()\s]*\)|[^/\s()])*)(?:\/([A-Ga-g])([#b]?))?$/); if (!m) return null;
   const n = (l, a) => (NOTAS[l.toUpperCase()] + (a === '#' ? 1 : a === 'b' ? 11 : 0)) % 12; return [n(m[1], m[2]), m[3], m[4] ? n(m[4], m[5]) : -1];
 }
+
+/* A edição direta na folha: uma frase ou um acorde por vez, sem mexer na hora do resto */
+export const emTexto = l => l.map(p => p[1]).join(' ');
+// Escreve na frase i, ou em uma nova no lugar i. O texto pode virar várias frases, ou nenhuma. Devolve { linhas, n: quantas ficaram no lugar }
+export function trocaFrase(linhas, i, texto, nova = false, fim = 1e9) {
+  const velha = nova ? [] : linhas[i], antes = linhas[i - 1]?.at(-1)[0] ?? 0, depois = linhas[nova ? i : i + 1]?.[0][0] ?? fim; let l = corrige(texto, [velha], antes, Math.max(antes, depois));
+  if (velha.length && l.length && !l.flat().some(p => velha.some(q => limpo(q[1]) === limpo(p[1])))) l = corrige(texto, [velha], Math.max(antes, velha[0][0] - .2), Math.max(antes, depois)); // tudo outro: começa onde a frase começava
+  return { linhas: [...linhas.slice(0, i), ...l, ...linhas.slice(nova ? i : i + 1)], n: l.length };
+}
+const lugarDe = (linhas, acordes, i) => comCifra(linhas, acordes).flatMap(l => l.palavras || []).findIndex(p => p.ac.includes(i)); // a palavra em que o acorde aparece, contando da primeira. -1: em uma linha só de acordes
+export function insere(acordes, t, valor) { // onde a pessoa põe um acorde, deixa de ser um trecho sem acorde
+  const l = acordes.filter(a => a[1] >= 0 || a[0] < t - .3 || a[0] > t + 1), novo = [t, ...valor], i = l.findIndex(a => a[0] > t), k = i < 0 ? l.length : i; return { acordes: [...l.slice(0, k), novo, ...l.slice(k)], i: k };
+}
+const redonda = t => Math.round(Math.max(0, t) * 1000) / 1000;
+// Uma hora que faz o acorde novo cair na palavra w, sem ficar em cima de outro acorde. null: não cabe
+export function horaNaPalavra(linhas, acordes, w) {
+  const p = linhas.flat()[w]; if (!p) return null; const livre = t => acordes.every(a => a[1] < 0 || Math.abs(a[0] - t) > .04);
+  for (const d of [0, -.05, -.1, -.15, -.2, .05, .1, .2, .3, .45, .6, .8, 1, 1.3]) { const t = redonda(p[0] + d); if (!livre(t)) continue; const r = insere(acordes, t, [0, '', -1]); if (lugarDe(linhas, r.acordes, r.i) === w) return t; } return null;
+}
+// Mais um acorde logo depois do acorde i, na mesma palavra ou na mesma linha de acordes
+export function horaDepois(linhas, acordes, i) {
+  const t0 = acordes[i][0], w = lugarDe(linhas, acordes, i), prox = acordes[i + 1]?.[1] >= 0 ? acordes[i + 1][0] : 1e9;
+  for (const d of [1, .8, .6, .45, .3, .2, .1]) { const t = redonda(t0 + d); if (t > prox - .04) continue; const r = insere(acordes, t, [0, '', -1]); if (lugarDe(linhas, r.acordes, r.i) === w) return t; } return null;
+}
+// Leva o acorde para a palavra do lado. d: 1 ou -1. Devolve { acordes, i }, ou null se não há para onde ir
+export function moveAcorde(linhas, acordes, i, d, de = 0, ate = 1e9) {
+  const W = linhas.flat(), [t, ...valor] = acordes[i], w = lugarDe(linhas, acordes, i), resto = acordes.filter((_, k) => k !== i); let v = w >= 0 ? w + d : d > 0 ? W.findIndex(p => p[0] > t) : W.findLastIndex(p => p[0] < t);
+  for (; W[v] && W[v][0] >= de && W[v][0] < ate; v += d) { const h = horaNaPalavra(linhas, resto, v); if (h !== null) return insere(resto, h, valor); } return null;
+}
+// Sem ele, o acorde de antes continua. O primeiro da música vira um trecho sem acorde
+export const tiraAcorde = (acordes, i) => i ? acordes.filter((_, k) => k !== i) : acordes.map((a, k) => k ? a : [a[0], -1, '', -1]);

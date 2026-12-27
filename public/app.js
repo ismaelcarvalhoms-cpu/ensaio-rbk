@@ -16,7 +16,8 @@ import { daPessoa, andamento, tempos } from './revisa.js';
 import { firma, VERSAO } from './compasso.js';
 import { registra, fazendo, convidado, demonstracao } from './acesso.js';
 import { abreMicrofone } from './grava.js';
-import { naInternet, soOuvida, corrige, comCifra, leAcorde } from './letra.js';
+import { naInternet, soOuvida, corrige, comCifra, emTexto } from './letra.js';
+import { editaLetra } from './editaletra.js';
 import { decodifica, desembrulha, pacotesDe, temFaixas, pacote, aperta, solta as soltaFaixas, tiraPacote, abreFaixas, traz, temCofre, metades, esqueceMetades, paraDescidas } from './cofre.js';
 import { nuvem as abreNuvem } from './nuvem.js';
 import { igual as iguais, semLeitura } from './junta.js';
@@ -339,7 +340,7 @@ async function salva(m) {
   } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
 }
 $('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva && !drive?.tem(m.id))) if (!await salva(m)) break; };
-function vaiParaLista() { revisao.fecha(); pausa(); fechaGrava(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); enxugaDepois(); }
+function vaiParaLista() { if (corrigindo) fechaEdicao(); revisao.fecha(); pausa(); fechaGrava(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); enxugaDepois(); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, tambor, estalo, tomNo = null,  ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isoladas = [];
@@ -349,7 +350,7 @@ const MAIS_MINHAS = 6, trilhas = (m = ult) => [...Object.keys(NOMES), ...Object.
 const comeca = () => ult?.corte?.[0] || 0, acaba = () => ult?.corte?.[1] ?? ult?.dura ?? 0, noRelogio = t => minutos(Math.max(0, t - comeca()));
 let pronto = 0, separando = false, espera = false; // pronto: até que amostra dá para tocar. espera: a música alcançou a separação
 async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda está andando
-  guardaNome(); musica = busca(musica.id) || musica; if (!ate && musica.id && !await temFaixas(musica) && (onde(musica.id).longe || drive?.tem(musica.id) || await pacote(musica, 'som'))) return abreGuardada(musica);
+  guardaNome(); if (corrigindo) fechaEdicao(); musica = busca(musica.id) || musica; if (!ate && musica.id && !await temFaixas(musica) && (onde(musica.id).longe || drive?.tem(musica.id) || await pacote(musica, 'som'))) return abreGuardada(musica);
   if (chegando && chegando.id !== musica.id) chegando.para(); await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); if (busca(musica.id)) { guarda('recente', musica.id); usou(musica.id); } // some se o navegador limpou os arquivos
   revisao.fecha(); pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
   const viva = (atual?.id === musica.id && atual.pronto) || (chegando?.id === musica.id && chegando.pronto); // andou mais um pouco enquanto abria
@@ -1032,7 +1033,7 @@ async function fazLetra(id, { modelo = 'leve', nome, denovo } = {}) {
   } catch (e) { if (!(e instanceof Cancelou)) { console.warn(e); aviso = /fetch|network|load|50\d|429/i.test(e.message) ? 'O download falhou. Confira a internet e tente de novo.' : /memory|alloc/i.test(e.message) ? 'Faltou memória neste aparelho. Gere a letra pelo computador.' : 'Não consegui gerar a letra. Tente de novo.'; } return false; } finally { escrevendo = null; pintaLista(); if (ult) pintaLetra(); if (deu && !(aba === 'letra' && ult?.id === id && !$('#ouve').hidden)) avisa(ult?.id === id ? 'A letra ficou pronta' : `A letra de "${busca(id)?.nome}" ficou pronta`, 'Ver a letra', async () => { const m = busca(id); if (!m) return; try { if (ult?.id !== id || $('#ouve').hidden) await ouvir(m); poeAba('letra'); } catch (e) { console.warn(e); } }, 15000); }
 }
 // A letra é gerada, mostra quanto falta e aparece pronta no mesmo lugar: a aba Letra e cifra
-function poeAba(a) { aba = a; if (a === 'letra') revisao.fecha(); if (a === 'trilhas') corrigindo = false; pintaLetra(); naHora = -1; if (ult) segueCifra(agora()); if (a === 'letra') scrollTo(0, 0); } // a fileira de acordes não rola enquanto está escondida
+function poeAba(a) { aba = a; if (a === 'letra') revisao.fecha(); if (a === 'trilhas' && corrigindo) { folhaViva.sai(); corrigindo = false; } pintaLetra(); naHora = -1; if (ult) segueCifra(agora()); if (a === 'letra') scrollTo(0, 0); } // a fileira de acordes não rola enquanto está escondida
 $('#abaTrilhas').onclick = () => poeAba('trilhas'); $('#abaLetra').onclick = () => poeAba('letra');
 const ETAPAS = ['Baixar a inteligência da letra', 'Ouvir a voz separada', 'Conferir a letra na internet'];
 function contaLetra() {
@@ -1042,7 +1043,7 @@ function contaLetra() {
     const [n, , q, barra] = d.children, foi = i < e.etapa, vai = i === e.etapa; d.className = foi ? 'foi' : vai ? 'vai' : ''; n.textContent = foi ? '✓' : i + 1; q.textContent = foi ? 'Pronto' : vai ? pct : ''; if (vai && pct) barra.value = e.feito; else barra.removeAttribute('value');
   });
 }
-$('#corrige').onclick = () => { corrigindo = !corrigindo; pintaLetra(); };
+$('#corrige').onclick = () => abreEdicao();
 function pintaEspera(s) { // ainda sem letra: o que vai acontecer aqui, ou quanto falta
   const e = escrevendo, meu = e?.id === ult.id, c = cria('div', '', 'conta'), botao = cria('button', '', 'bt');
   if (meu) {
@@ -1060,37 +1061,40 @@ function pintaEspera(s) { // ainda sem letra: o que vai acontecer aqui, ou quant
 $('#todasLetras').onclick = async () => { for (const m of musicas().filter(m => !m.letra && !m.semVoz)) if (!await fazLetra(m.id)) break; };
 const comoFoi = l => l.fonte === 'sua' ? 'Letra corrigida por você.' : l.fonte === 'internet' ? l.votos > 1 ? `Letra confirmada: ${l.votos} versões na internet iguais e parecidas com o que o app ouviu.` : `Só uma versão na internet se parece com a gravação${l.artista ? `, de ${l.artista}` : ''}. Confira de ouvido.` : l.semRede ? 'Não consegui consultar a internet. Esta é a letra que o app ouviu e pode ter erros.' : 'Não achei esta letra na internet. Esta é a que o app ouviu e pode ter erros.';
 function pintaLetra() {
-  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra'; linhaAgora = -1; if (!pronta) corrigindo = false; contaLetra();
+  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra'; linhaAgora = -1; if (!pronta && corrigindo) { corrigindo = false; folhaViva.sai(); } contaLetra(); $('#ouve').classList.toggle('editando', ve && corrigindo);
   $('#ouve').classList.toggle('vendo', ve); $('#ouve').classList.toggle('lendo', ve && pronta); $('#abaTrilhas').setAttribute('aria-pressed', !ve); $('#abaLetra').setAttribute('aria-pressed', ve);
-  $('#corrige').hidden = !ve || !pronta; $('#corrige').setAttribute('aria-pressed', corrigindo); $('#corrige').lastChild.textContent = corrigindo ? 'Fechar' : 'Corrigir'; $('#corrige').setAttribute('aria-label', corrigindo ? 'Fechar a correção' : 'Corrigir a letra'); s.classList.toggle('escreve', corrigindo);
-  if (!ve) return s.replaceChildren(); if (!pronta) return pintaEspera(s); if (corrigindo) return pintaCorrecao(s, L);
-  const caixa = cria('div', '', 'linhas'), ac = ult.acordes || []; caixa.id = 'linhas'; for (const e of ['wheel', 'touchmove']) caixa.addEventListener(e, () => { mexeu = Date.now(); }, { passive: true });
-  const acorde = i => { const b = cria('button', nomeAcorde(ac[i]), 'ac'); b.setAttribute('aria-label', `Corrigir acorde ${b.textContent}`); b.onclick = e => { e.stopPropagation(); corrigeAcorde(i, b.closest('.verso')); }; return b; };
+  $('#corrige').hidden = !ve || !pronta || corrigindo;
+  if (!ve) return s.replaceChildren(); if (!pronta) return pintaEspera(s); if (corrigindo) return folhaViva.pinta(s);
+  const caixa = cria('div', '', 'linhas'), ac = ult.acordes || []; caixa.id = 'linhas'; rolagem(caixa);
+  const acorde = i => { const b = cria('button', nomeAcorde(ac[i]), 'ac'); b.setAttribute('aria-label', `Trocar o acorde ${b.textContent}`); b.onclick = e => { e.stopPropagation(); mexeu = Date.now(); abreEdicao('cifra', i); }; return b; };
   const versos = comCifra(L.linhas, ac); for (const [i, l] of versos.entries()) {
     if (l.t >= acaba() || (versos[i + 1]?.t ?? ult.dura) <= comeca()) continue; // ficou fora do corte
-    const d = cria('div', '', 'verso'); d.dataset.t = l.t; d.onclick = e => { if (!e.target.closest('form')) vaiPara(Math.max(0, l.t - .3)); };
+    const d = cria('div', '', 'verso'); d.dataset.t = l.t; d.onclick = () => vaiPara(Math.max(0, l.t - .3));
     if (l.palavras) for (const w of l.palavras) { const p = cria('span', '', 'pal'), c = cria('span', '', 'acs'); c.append(...w.ac.map(acorde)); p.append(c, cria('span', w.p)); d.append(p, ' '); } else { d.classList.add('so'); d.append(...l.ac.map(acorde)); }
     caixa.append(d);
   }
-  caixa.append(cria('p', `${comoFoi(L)} Toque em uma frase para ir até ela, ou em um acorde para corrigir.`, 'nota')); s.replaceChildren(caixa); segueLetra(agora());
+  caixa.append(cria('p', `${comoFoi(L)} Toque em uma frase para ir até ela, ou em um acorde para trocar. O lápis edita a letra e a cifra.`, 'nota')); s.replaceChildren(caixa); segueLetra(agora());
 }
 function segueLetra(t) {
   const c = $('#linhas'); if (!c) return; const V = c.querySelectorAll('.verso'); let k = -1; while (k + 1 < V.length && +V[k + 1].dataset.t <= t + .15) k++;
   if (k === linhaAgora) return; V[linhaAgora]?.classList.remove('on'); V[k]?.classList.add('on'); linhaAgora = k;
-  if (Date.now() - mexeu > 4000 && !c.querySelector('form')) c.scrollTo({ top: k < 0 ? 0 : V[k].offsetTop - (V[k - 1]?.offsetHeight || 0) - (V[k - 2]?.offsetHeight || 0) - 2, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  if (Date.now() - mexeu > 4000 && !folhaViva.ocupado()) c.scrollTo({ top: k < 0 ? 0 : V[k].offsetTop - (V[k - 1]?.offsetHeight || 0) - (V[k - 2]?.offsetHeight || 0) - 2, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
-function corrigeAcorde(i, verso) {
-  $('#linhas form')?.remove(); const eu = nomeAcorde(ult.acordes[i]), igual = ult.acordes.filter(a => nomeAcorde(a) === eu).length, f = cria('form', '', 'troca'), n = cria('input'), so = cria('button', igual > 1 ? 'Trocar só este' : 'Trocar'), todos = cria('button', `Trocar os ${igual} iguais`), sai = cria('button', 'Fechar'), diz = cria('small');
-  n.value = eu; n.setAttribute('aria-label', 'Acorde certo'); n.autocapitalize = 'characters'; n.spellcheck = false; todos.type = sai.type = 'button'; todos.hidden = igual < 2; sai.onclick = () => f.remove();
-  const troca = todas => { const x = leAcorde(n.value); if (!x) { diz.textContent = 'Não entendi. Escreva como G, F#m7 ou C/E.'; return; } const v = [x[0] < 0 ? -1 : (x[0] - semitons + 24) % 12, x[1], x[2] < 0 ? -1 : (x[2] - semitons + 24) % 12]; const acordes = ult.acordes.map((a, k) => k === i || (todas && nomeAcorde(a) === eu) ? [a[0], ...v] : a); anota({ ...busca(ult.id), acordes, salva: 0 }); ult = busca(ult.id); desenhaCifra(); };
-  f.onsubmit = e => { e.preventDefault(); troca(false); }; todos.onclick = () => troca(true); f.append(n, so, todos, sai, diz); verso.after(f); n.focus(); n.select();
-}
-function pintaCorrecao(s, L) {
-  const id = ult.id, t = cria('textarea'), nome = cria('input'), acha = cria('button', 'Buscar de novo'), bem = cria('button', 'Ouvir com mais cuidado'), ok = cria('button', 'Salvar a letra', 'bt'), r1 = cria('label', 'Uma frase por linha'), r2 = cria('label', 'Nome da música, para buscar na internet'), linha = cria('div', '', 'busca');
-  t.value = L.linhas.map(l => l.map(p => p[1]).join(' ')).join('\n'); nome.value = L.titulo || (semNome(ult) ? '' : doisNomes(ult)); r1.append(t); r2.append(nome); linha.append(r2, acha);
-  ok.onclick = () => { const linhas = corrige(t.value, L.linhas); corrigindo = false; if (!linhas.length) return poeLetra(id, { letra: undefined }); poeLetra(id, { letra: { ...L, linhas, fonte: t.value.trim() === L.linhas.map(l => l.map(p => p[1]).join(' ')).join('\n') ? L.fonte : 'sua' } }); };
-  acha.onclick = () => { corrigindo = false; fazLetra(id, { denovo: true, nome: nome.value }); }; bem.onclick = () => { corrigindo = false; fazLetra(id, { modelo: 'cuidado', nome: nome.value }); };
-  s.replaceChildren(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
+/* A edição na própria folha fica em editaletra.js */
+const rolagem = caixa => { for (const e of ['wheel', 'touchmove']) caixa.addEventListener(e, () => { mexeu = Date.now(); }, { passive: true }); };
+const folhaViva = editaLetra({ cria, botao, app: {
+  musica: () => ult, nomeAcorde, nota, semTom: n => (n - semitons + 24) % 12, comeca, acaba, tocando: () => tocando, vaiPara: t => vaiPara(t), segura: () => { mexeu = Date.now(); }, rolagem, avisa, fecha: () => fechaEdicao(), tudo: pintaTudo,
+  remarca: () => { linhaAgora = -1; for (const e of document.querySelectorAll('#linhas .on')) e.classList.remove('on'); segueLetra(agora()); },
+  guarda(campos, quieto) { const m = busca(ult.id); if (!m) return; anota({ ...m, ...campos, salva: 0 }); ult = busca(ult.id); if (quieto) return; if (campos.acordes) desenhaCifra(); else pintaLetra(); } } });
+function abreEdicao(modo, acorde) { fechaAviso(); corrigindo = true; folhaViva.abre(modo, acorde); pintaLetra(); }
+function fechaEdicao() { folhaViva.sai(); corrigindo = false; pintaLetra(); }
+// A letra inteira em um texto só, para colar de outro lugar, e as outras formas de achar a letra
+function pintaTudo(s, grava) {
+  const id = ult.id, L = ult.letra, t = cria('textarea'), nome = cria('input'), acha = cria('button', 'Buscar'), bem = cria('button', 'Ouvir com mais cuidado', 'pil'), ok = cria('button', 'Salvar a letra', 'bt'), r1 = cria('label', 'A letra inteira, uma frase por linha'), r2 = cria('label', 'Buscar de novo na internet, pelo nome'), linha = cria('div', '', 'busca'), antes = L.linhas.map(emTexto).join('\n');
+  t.value = antes; nome.value = L.titulo || (semNome(ult) ? '' : doisNomes(ult)); r1.append(t); r2.append(nome); linha.append(r2, acha);
+  ok.onclick = () => t.value.trim() === antes ? abreEdicao('letra') : grava(corrige(t.value, L.linhas, 0, ult.dura));
+  acha.onclick = () => { fechaEdicao(); fazLetra(id, { denovo: true, nome: nome.value }); }; bem.onclick = () => { fechaEdicao(); fazLetra(id, { modelo: 'cuidado', nome: nome.value }); };
+  s.append(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
 }
 function vaiPara(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
   $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); }
@@ -1317,7 +1321,7 @@ async function trazParaCa(ids) {
 }
 $('#trazTodas').onclick = async () => { trazendoTodas = true; navigator.storage.persist?.().catch(() => {}); try { await trazParaCa(musicas().filter(m => onde(m.id).longe).map(m => m.id)); } finally { trazendoTodas = false; pintaLista(); } };
 // Mudada em dois aparelhos ao mesmo tempo: fica a mais nova, e a outra espera aqui
-const CAMPO = { volumes: 'volumes', destaque: 'destaque', jeito: 'tom, velocidade e trilhas ligadas', partes: 'partes', falasMinhas: 'nomes da voz guia', extras: 'ganho extra', letra: 'letra', pulso: 'metrônomo', corte: 'corte', nome: 'nome', artista: 'artista', mixes: 'mixagens', minhas: 'trilhas autorais' };
+const CAMPO = { volumes: 'volumes', destaque: 'destaque', jeito: 'tom, velocidade e trilhas ligadas', partes: 'partes', falasMinhas: 'nomes da voz guia', extras: 'ganho extra', letra: 'letra', acordes: 'cifra', pulso: 'metrônomo', corte: 'corte', nome: 'nome', artista: 'artista', mixes: 'mixagens', minhas: 'trilhas autorais' };
 function pintaOutra() {
   const m = ult && busca(ult.id), o = m?.outra, q = $('#outra'); q.hidden = !o?.campos; if (q.hidden) return; const [p, usa, fecha] = q.children, quais = [...new Set(Object.keys(o.campos).map(k => CAMPO[k]).filter(Boolean))], de = x => ({ celular: 'do celular', computador: 'do computador' })[x] || 'do outro aparelho';
   p.textContent = `Você mudou esta música em dois aparelhos (${emLista(quais) || 'ajustes'}). ${o.de === o.ficou ? 'Ficou a versão mais nova' : `Ficou a ${de(o.ficou)}`}.`; usa.onclick = () => { const n = busca(m.id), campos = {}, x = { ...n }; for (const k in o.campos) { campos[k] = n[k] ?? null; if (o.campos[k] === null) delete x[k]; else x[k] = o.campos[k]; } anota({ ...x, outra: { ...o, de: o.ficou, ficou: o.de, campos } }); ouvir(busca(m.id)).catch(e => console.warn(e)); };

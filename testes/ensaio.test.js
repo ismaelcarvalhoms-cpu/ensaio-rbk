@@ -46,6 +46,29 @@ test('a letra: corrigir guarda as horas, e cada acorde cai na sua palavra', asyn
   assert.deepEqual(leAcorde('F#m7/C#'), [6, 'm7', 1]); assert.deepEqual(leAcorde('Bb'), [10, '', -1]); assert.equal(leAcorde('H'), null);
 });
 
+test('a edição na folha: mexer em uma frase não muda a hora das outras', async () => {
+  const { trocaFrase, emTexto } = await import('../public/letra.js'), l = VERSOS.split('\n').map((v, i) => canta(v, 10 + i * 10).map(([t, , p]) => [t, p]));
+  let r = trocaFrase(l, 1, 'Levo na bolsa uma canção antiga'); assert.equal(r.n, 1); assert.deepEqual(r.linhas[1].map(p => p[0]), l[1].map(p => p[0])); assert.equal(r.linhas[0], l[0]); assert.equal(r.linhas[2], l[2]);
+  r = trocaFrase(l, 1, 'Levo no bolso\numa canção antiga'); assert.equal(r.n, 2); assert.equal(r.linhas.length, 5); assert.equal(r.linhas[2][0][0], l[1][3][0]);
+  r = trocaFrase(l, 3, 'Guardo o silêncio dessa casa amiga hoje', false, 60); assert.ok(r.linhas[3].at(-1)[0] > l[3].at(-1)[0]); // a última frase cresce para a frente
+  r = trocaFrase(l, 1, 'Outra coisa'); assert.ok(Math.abs(r.linhas[1][0][0] - l[1][0][0]) < .3); r = trocaFrase(l, 1, ' '); assert.equal(r.n, 0); assert.equal(r.linhas.length, 3);
+  r = trocaFrase(l, 1, 'Frase que faltou', true); assert.equal(r.linhas.length, 5); assert.equal(emTexto(r.linhas[1]), 'Frase que faltou'); const h = r.linhas.flat().map(p => p[0]); assert.deepEqual(h, [...h].sort((a, b) => a - b));
+});
+
+test('a edição da cifra: o acorde cai na palavra tocada, anda para a do lado e sai', async () => {
+  const { comCifra, insere, horaNaPalavra, horaDepois, moveAcorde, tiraAcorde, leAcorde } = await import('../public/letra.js'), l = VERSOS.split('\n').map((v, i) => canta(v, 10 + i * 10).map(([t, , p]) => [t, p])), onde = (ac, i) => comCifra(l, ac).flatMap(x => x.palavras || []).findIndex(p => p.ac.includes(i));
+  const N = l.flat().length; for (let w = 0; w < N; w++) { const t = horaNaPalavra(l, [[0, -1, '', -1]], w), r = insere([[0, -1, '', -1]], t, [7, '', -1]); assert.equal(onde(r.acordes, r.i), w); }
+  let r = insere([[0, 0, '', -1]], horaNaPalavra(l, [], 0), [7, 'm', -1]); for (let w = 1; w < N; w++) { r = moveAcorde(l, r.acordes, r.i, 1); assert.equal(onde(r.acordes, r.i), w); assert.deepEqual(r.acordes[r.i].slice(1), [7, 'm', -1]); } assert.equal(moveAcorde(l, r.acordes, r.i, 1), null); r = moveAcorde(l, r.acordes, r.i, -1); assert.equal(onde(r.acordes, r.i), N - 2);
+  const t = horaDepois(l, r.acordes, r.i); assert.ok(t > r.acordes[r.i][0]); const d = insere(r.acordes, t, [2, '', -1]); assert.equal(onde(d.acordes, d.i), N - 2);
+  assert.equal(tiraAcorde(d.acordes, d.i).length, 2); assert.equal(tiraAcorde(d.acordes, 0)[0][1], -1); assert.deepEqual(leAcorde('E4(7/9)/B'), [4, '4(7/9)', 11]);
+});
+
+test('a cifra corrigida à mão vence a que o app achou no outro aparelho', async () => {
+  const { junta } = await import('../public/junta.js'), b = { acordes: [[0, 0, 0, -1]] }, minha = { acordes: [[0, 7, '', -1]], minhaCifra: 1 }, app = { acordes: [[0, 2, 0, -1]] }, outra = { acordes: [[0, 4, '', -1]], minhaCifra: 1 };
+  for (const vale of [true, false]) { assert.deepEqual(junta(b, minha, app, vale).fica.acordes, minha.acordes); assert.deepEqual(junta(b, app, minha, vale).fica.acordes, minha.acordes); }
+  const r = junta(b, minha, outra, true); assert.deepEqual([r.fica.acordes, r.perdeu.acordes], [minha.acordes, outra.acordes]);
+});
+
 test('baixar mixado: volumes, tom, velocidade e metrônomo saem no lugar certo', async () => {
   const { mistura } = await import('../public/mix.js'), total = TX * 8, ids = ['voz', 'bateria', 'baixo'];
   const som = { voz: t => .2 * Math.sin(2 * Math.PI * 440 * t), bateria: t => .5 * Math.sin(2 * Math.PI * 180 * t) * Math.exp(-(t % 1) * 40), baixo: t => .3 * Math.sin(2 * Math.PI * 110 * t) };
