@@ -4,6 +4,8 @@ import { leLista, leLinha, idVideo } from '../public/lista.js';
 import { lePortal, enderecoPortal, assinaPortal } from '../api/_portal.js';
 import { lerCifra, tomDaCifra } from '../public/cifrada.js';
 import { junta, tirou } from '../public/ligado.js';
+import { folhaDoTexto, espelha, soLetra, desliza } from '../public/folhatexto.js';
+import { limitador } from '../public/limite.js';
 import { grade, marcaUm, reta } from '../public/ritmo.js';
 
 test('a lista colada vira repertório com nome, tom, cantor e vídeo', () => {
@@ -62,4 +64,30 @@ test('sincar: das batidas saem o BPM e o tempo 1, mesmo com a mão um pouco fora
   assert.equal(mede(bate(120.4, 9), 0, 86).bpm, 120); assert.equal(mede(bate(120, 3), 0, 0), null); assert.equal(mede([0, .5, 1.3, 1.6, 2.5], 0, 0), null); // poucas, ou soltas
   const falta = bate(100, 9); falta.splice(4, 1); assert.equal(mede(falta, 0, 0).bpm, 100); // pulou uma
   const o = Array.from({ length: 30 }, (_, i) => 60 + i * 60 / 85.6), m = mede(o, 12, 86, .0025); assert.equal(m.bpm, 85.6); assert.ok(Math.abs(m.um - o[12]) < .02); assert.equal(mede(o.map((x, i) => 60 + i * 60 / 86.05), 0, 0, .0025).bpm, 86); // ouvindo, a medida é mais fina
+});
+
+/* A edição da letra e da cifra juntas */
+const CIFRA = '[Tom G]\n[Intro] G  D/F#\n\n[Verso]\nG        D/F#      Em7\nCaminho cedo pela estrada fria\n      C          G\nLevo no bolso uma canção';
+const folhaDe = (texto, para) => { const x = { texto }; x.f = folhaDoTexto({ texto: () => x.texto, tons: () => ({ de: tomDaCifra(x.texto), para: para || tomDaCifra(x.texto) }), guarda: t => { x.texto = t; }, estado: () => x.texto, volta: t => { x.texto = t; }, trocou: (a, b) => { x.trocou = [a, b]; } }); return x; };
+test('editar a cifra: só a linha mexida muda, e o acorde entra no tom em que o texto foi escrito', () => {
+  const x = folhaDe(CIFRA, 'A'), { f } = x; assert.deepEqual(f.acordes().map(a => a.nome), ['A', 'E/G#', 'A', 'E/G#', 'F#m7', 'D', 'A']);
+  const linha = f.cifra().find(l => l.palavras?.[0].p === 'Levo'), id = f.poe({ alvo: linha.palavras[2].alvo }, 'E'); assert.equal(f.nome(id), 'E'); assert.deepEqual(x.texto.split('\n').slice(0, 6), CIFRA.split('\n').slice(0, 6));
+  assert.deepEqual(folhaDe(x.texto).f.cifra().find(l => l.palavras?.[0].p === 'Levo').palavras.map(p => p.ac.map(a => a.nome).join()), ['', 'C', 'D', '', 'G']); f.volta(CIFRA); assert.equal(x.texto, CIFRA); assert.equal(f.valida('xis'), null);
+});
+test('editar a letra: os acordes seguem as palavras, ao trocar, dividir e juntar', () => {
+  const x = folhaDe(CIFRA), { f } = x, i = f.frases().find(l => l.texto?.startsWith('Caminho')).i, onde = () => folhaDe(x.texto).f.cifra().flatMap(l => l.palavras || []).filter(p => p.ac.length).map(p => `${p.ac.map(a => a.nome)}:${p.p}`).slice(0, 3);
+  f.troca(i, 'O caminho cedo pela estrada fria'); assert.deepEqual(onde(), ['G:caminho', 'D/F#:cedo', 'Em7:estrada']); assert.deepEqual(x.trocou, ['Caminho cedo pela estrada fria', 'O caminho cedo pela estrada fria']);
+  assert.equal(f.troca(i, 'O caminho cedo\npela estrada fria'), 2); assert.deepEqual(onde(), ['G:caminho', 'D/F#:cedo', 'Em7:estrada']); f.junta(i, i + 1); assert.equal(f.texto(i), 'O caminho cedo pela estrada fria'); assert.equal(f.acordes().length, 7);
+});
+test('a mudança vai para o texto só da letra, e as marcas da rolagem andam com as linhas', () => {
+  assert.equal(soLetra(CIFRA), 'Caminho cedo pela estrada fria\nLevo no bolso uma canção'); assert.equal(espelha('Levo no bolso\noutra\nlevo no bolso', 'Levo no bolso', 'Levo na mão'), 'Levo na mão\noutra\nLevo na mão');
+  assert.deepEqual(desliza(['a', 'b', 'c'], ['a', 'x', 'y', 'b', 'c'])([[1, 0], [5, 1], [9, 2]]), [[1, 0], [5, 3], [9, 4]]); assert.deepEqual(desliza(['a', 'b'], ['a', 'z'])([[1, 1]]), [[1, 1]]);
+});
+test('o portal trocou a cifra de uma música editada aqui: a edição e os acertos ficam', () => {
+  const p = c => ({ nome: 'R', data: '', musicas: [{ id: 'a', titulo: 'A', cifra: c, letra: 'l' }] }), r = { nome: '', data: '', musicas: [] }; junta(r, p('G\num')); r.musicas = r.musicas.map(m => ({ ...m, minhaCifra: 'D\num', marcas: { c: [[1, 0]] } }));
+  const avisos = junta(r, p('A\num')); assert.match(avisos.join(), /sua edição/); assert.equal(r.musicas[0].minhaCifra, 'D\num'); assert.equal(r.musicas[0].cifra, 'A\num'); assert.ok(r.musicas[0].marcas);
+});
+test('o limitador do ganho não deixa passar do máximo e não mexe no que está abaixo dele', () => {
+  const T = 44100, seno = g => Float32Array.from({ length: 128 * 400 }, (_, i) => g * Math.sin(2 * Math.PI * 220 * i / T)), roda = x => { const l = limitador(T); for (let i = 0; i < x.length; i += 128) l([x.subarray(i, i + 128)]); return x; }, n = Math.round(T * .005);
+  const alto = roda(seno(3.5)); assert.ok(alto.every(v => Math.abs(v) <= .971)); const era = seno(.9), baixo = roda(seno(.9)); for (let i = n; i < era.length; i += 97) assert.ok(Math.abs(baixo[i] - era[i - n]) < 1e-5);
 });
