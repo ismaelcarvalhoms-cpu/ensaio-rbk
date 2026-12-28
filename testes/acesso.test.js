@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DIA, ligado, embaralha, confere, senhaNova, limpaSenha, prazo, foraDoRestrito, podeUsar, diaDe } from '../api/_acesso.js';
+import { DIA, ligado, embaralha, confere, senhaNova, limpaSenha, prazo, foraDoRestrito, podeUsar, diaDe, ABERTURAS, aberturaDe } from '../api/_acesso.js';
 import { POST } from '../api/acesso.js';
 
 test('a senha fica embaralhada, e só a certa confere', async () => {
@@ -16,4 +16,15 @@ test('sem o banco ligado, o app continua aberto', async () => {
   assert.equal(ligado(), false); assert.deepEqual(await podeUsar(new Request('http://x/')), { livre: true, linkLivre: true });
   const pede = (x, o = 'http://x') => POST(new Request('http://x/api/acesso', { method: 'POST', headers: { host: 'x', origin: o }, body: JSON.stringify(x) }));
   assert.equal((await (await pede({ acao: 'estado' })).json()).exige, false); assert.equal((await pede({ acao: 'painel' })).status, 503); assert.equal((await pede({ acao: 'estado' }, 'http://mau')).status, 403);
+});
+test('a abertura escolhida no ADM existe no app, e sem escolha vale a contagem com som', async () => {
+  assert.deepEqual(aberturaDe(null), { qual: 'contagem', som: true }); assert.deepEqual(aberturaDe({ abertura: 'ligou', somAbertura: false }), { qual: 'ligou', som: false }); assert.equal(aberturaDe({ abertura: '</script>' }).qual, 'contagem');
+  const { readFileSync } = await import('node:fs'), t = readFileSync(new URL('../public/abertura.js', import.meta.url), 'utf8').split('\n{\n')[0], app = new Function(`${t};return aberturaRBK`)(); assert.deepEqual(Object.keys(app.TODAS).sort(), [...ABERTURAS].sort()); assert.equal(app.escolhida({ qual: 'toString' }).qual, 'contagem');
+});
+test('a página do link leva a abertura escolhida, e não trava se o banco falhar', async () => {
+  const { GET } = await import('../api/m.js'), antes = globalThis.fetch; process.env.DATABASE_URL = 'postgres://u:s@ep.teste.neon.tech/d'; const pega = async () => (await GET(new Request('https://x/api/m?c=AAAAAAAAAAAA', { headers: { host: 'x' } }))).text();
+  try {
+    globalThis.fetch = async () => Response.json({ results: [{ rows: [[JSON.stringify({ exige: true, abertura: 'separacao', somAbertura: false })]] }] }); assert.ok((await pega()).includes(`localStorage.setItem('ensaio-abertura','{"qual":"separacao","som":false}')`));
+    globalThis.fetch = async () => { throw new Error('fora'); }; const p = await pega(); assert.ok(!p.includes('ensaio-abertura')); assert.ok(p.includes('location.replace('));
+  } finally { globalThis.fetch = antes; delete process.env.DATABASE_URL; }
 });

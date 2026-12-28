@@ -44,6 +44,10 @@ export const lePessoa = async id => { const [t] = await banco(['HGET', 'pessoas'
 export const gravaPessoa = p => banco(['HSET', 'pessoas', p.id, JSON.stringify(p)]);
 export const leConfig = async () => { const [t] = await banco(['GET', 'config']); return t ? JSON.parse(t) : null; }; // nulo: ainda não existe ADM, e o app fica aberto
 
+// A abertura do app, escolhida no ADM: { qual, som }. O desenho e o som de cada uma ficam em public/abertura.js
+export const ABERTURAS = ['contagem', 'separacao', 'ligou'];
+export const aberturaDe = c => ({ qual: ABERTURAS.includes(c?.abertura) ? c.abertura : ABERTURAS[0], som: c?.somAbertura !== false });
+
 // A música de demonstração: { codigo, id, titulo, ate }. Quem entra vê enquanto ela estiver no prazo
 export const leDemo = async () => { if (!ligado()) return null; const [t] = await banco(['GET', 'demo']), d = t && JSON.parse(t); return d && d.ate > Date.now() ? d : null; };
 
