@@ -25,6 +25,6 @@ test('a página do link leva a abertura escolhida, e não trava se o banco falha
   const { GET } = await import('../api/m.js'), antes = globalThis.fetch; process.env.DATABASE_URL = 'postgres://u:s@ep.teste.neon.tech/d'; const pega = async () => (await GET(new Request('https://x/api/m?c=AAAAAAAAAAAA', { headers: { host: 'x' } }))).text();
   try {
     globalThis.fetch = async () => Response.json({ results: [{ rows: [[JSON.stringify({ exige: true, abertura: 'separacao', somAbertura: false })]] }] }); assert.ok((await pega()).includes(`localStorage.setItem('ensaio-abertura','{"qual":"separacao","som":false}')`));
-    globalThis.fetch = async () => { throw new Error('fora'); }; const p = await pega(); assert.ok(!p.includes('ensaio-abertura')); assert.ok(p.includes('location.replace('));
+    globalThis.fetch = async () => { throw new Error('fora'); }; const p = await pega(); assert.ok(!p.includes('ensaio-abertura')); assert.ok(p.includes('location.replace(')); assert.ok(p.includes('visibility:hidden;animation:demorou 0s 5s forwards'));
   } finally { globalThis.fetch = antes; delete process.env.DATABASE_URL; }
 });

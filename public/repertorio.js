@@ -122,7 +122,7 @@ async function abreVideo(m) {
   $('#quadro').replaceChildren(cria('div')); if (largo.matches) $('#diz').textContent = 'Abrindo o vídeo'; try { await chamaApi(); } catch { if (vale()) semPlayer('O player do YouTube não abriu aqui. ', m); return; } if (!vale()) return;
   const alvo = cria('div'); $('#quadro').replaceChildren(alvo); const demora = setTimeout(() => { if (vale() && $('#ouve').classList.contains('semVideo')) semPlayer('O player do YouTube não abriu aqui. ', m); }, 15000);
   player = new YT.Player(alvo, { width: '100%', height: '100%', videoId: m.video, playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: {
-    onReady() { clearTimeout(demora); if (!vale()) return; $('#diz').textContent = ''; temVideo(true); trocaRitmo(); if (!m.titulo) { m.titulo = String(player.getVideoData?.().title || '').slice(0, 90); if (m.titulo) { guarda(); cabeca(m); pinta(); } } laco = m.laco ? { ...m.laco } : {}; pintaLaco(); pintaVel(); pintaRola(); relogio = setInterval(anda, 100); },
+    onReady() { clearTimeout(demora); if (!vale()) return; $('#noYoutube').href = linkVideo(m.video); $('#diz').textContent = ''; temVideo(true); trocaRitmo(); if (!m.titulo) { m.titulo = String(player.getVideoData?.().title || '').slice(0, 90); if (m.titulo) { guarda(); cabeca(m); pinta(); } } laco = m.laco ? { ...m.laco } : {}; pintaLaco(); pintaVel(); pintaRola(); relogio = setInterval(anda, 100); },
     onStateChange(e) { if (!vale()) return; botaoToca(e.data === YT.PlayerState.PLAYING); if (e.data === YT.PlayerState.PLAYING) entraNoVideo(); else if (!ritmo.solto()) ritmo.zera(); pintaRitmo(); }, onPlaybackRateChange() { if (vale()) pintaVel(); },
     onError(e) { clearTimeout(demora); if (vale()) semPlayer([101, 150, 153].includes(e.data) ? 'O dono deste vídeo não deixa tocar fora do YouTube. ' : 'Este vídeo não abriu. Ele pode ter saído do ar. ', m); }
   } });
@@ -143,6 +143,8 @@ function pintaLaco() {
 }
 const guardaLaco = () => { pintaLaco(); if (!musica) return; if (laco.b != null) musica.laco = { ...laco }; else delete musica.laco; guarda(); };
 $('#toca').onclick = () => { ritmo.ligado() && ritmo.acorda(); player?.getPlayerState?.() === 1 ? player.pauseVideo() : player?.playVideo?.(); };
+// O link é refeito a cada toque, com o segundo em que a música está; o vídeo daqui para, para não soarem os dois
+{ const b = $('#noYoutube'), poe = () => { b.href = linkVideo(musica?.video, agora()); }; b.onpointerdown = b.onfocus = b.oncontextmenu = poe; b.onclick = () => { poe(); player?.pauseVideo?.(); }; }
 $('#volta5').onclick = () => vaiPara(agora() - 5); $('#avanca5').onclick = () => vaiPara(agora() + 5);
 $('#laco').onclick = () => { const t = agora(); if (laco.a == null) laco = { a: t }; else if (laco.b != null) laco = {}; else if (t - laco.a > 1) { laco.b = t; vaiPara(laco.a); } else laco = { a: t }; guardaLaco(); };
 const passoVel = s => { const l = player?.getAvailablePlaybackRates?.() || [1], v = player?.getPlaybackRate?.() || 1, n = l[Math.max(0, Math.min(l.length - 1, l.indexOf(v) + s))]; player?.setPlaybackRate?.(n); };
