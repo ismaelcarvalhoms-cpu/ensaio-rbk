@@ -82,7 +82,7 @@ const aberturaRBK = (() => {
 
   /* A prévia, na área de ADM: a mesma abertura, na tela toda. Tocar nela fecha */
   function mostra(qual, som) {
-    document.querySelector('.previa')?.remove(); const f = document.createElement('div'), tela = document.createElement('canvas'); f.className = 'abre previa'; f.append(tela); document.body.append(f); const a = anima(tela, qual); let ctx = null;
+    document.querySelector('.previa')?.remove(); const f = document.createElement('div'), tela = document.createElement('canvas'); f.className = 'telaAbre previa'; f.append(tela); document.body.append(f); const a = anima(tela, qual); let ctx = null;
     const fecha = () => { clearTimeout(relogio); a.para(); f.remove(); ctx?.close().catch(() => {}); }, relogio = setTimeout(fecha, 3600); f.onclick = fecha;
     if (som) try { ctx = ligaSom(); const c = ctx; c.resume().then(() => { if (!f.isConnected) return; a.deNovo(.03); TODAS[qual].toca(c, c.destination, c.currentTime + .03); }).catch(e => console.warn(e)); } catch (e) { console.warn(e); }
   }
