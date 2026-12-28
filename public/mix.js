@@ -2,19 +2,12 @@
 // Vai em pedaços, da leitura ao MP3, para uma música longa não encher a memória do celular.
 import { createEncoder } from './pecas/mp3.mjs';
 import { leNoTempo, cabecalhoWav } from './faixa.js';
-import { modula } from './tom.js';
+import { muda } from './tom.js';
+export { muda };
 import { limpa, reforco, sobeJunto } from './limpa.js';
 import { matriz } from './lado.js';
 const TAXA = 44100, B = TAXA * 4;
 
-/* Devolve uma função que recebe [esq, dir] e dá o som no tom e na velocidade pedidos, já sem o atraso da peça */
-export async function muda(semitons, vel) {
-  const m = await modula(2), le = 2 ** (semitons / 12); m.ajusta(le / vel, le); let fora = Math.round(m.atraso);
-  return som => {
-    const sai = [[], []]; for (let i = 0; i < som[0].length; i += 1024) { const n = Math.min(1024, som[0].length - i); m.poe(som.map(x => x.subarray(i, i + n)), n); const p = m.pronto, l = [new Float32Array(p), new Float32Array(p)]; m.tira(l, p); const pula = Math.min(fora, p); fora -= pula; l.forEach((x, c) => sai[c].push(x.subarray(pula))); }
-    return sai.map(l => { const y = new Float32Array(l.reduce((s, p) => s + p.length, 0)); let k = 0; for (const p of l) { y.set(p, k); k += p.length; } return y; });
-  };
-}
 const soma = (a, b) => a.map((x, c) => { const y = new Float32Array(Math.max(x.length, b[c].length)); y.set(x); b[c].forEach((v, i) => { y[i] += v; }); return y; });
 
 /* faixas: { baixo: volume de 0 a 1 }, só as que tocam. so: [as isoladas]. cru: uma faixa para outro programa, no volume dela. cliques: [[hora, tempo forte]], no volume clica.
