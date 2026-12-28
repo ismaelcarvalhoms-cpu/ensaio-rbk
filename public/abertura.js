@@ -1,7 +1,7 @@
 /* As aberturas do app: o E se monta e a música começa junto. O ADM escolhe qual vale para todo mundo e se ela tem som; a escolha fica anotada no aparelho (ensaio-abertura), porque a
    abertura não pode esperar a internet. Quem chega por um link recebe a escolha da página do link (api/m.js).
-   O celular pode barrar o som de uma página recém-aberta, e o iPhone sempre barra: a abertura então passa em silêncio, tocar na tela
-   durante ela recomeça com som, e o primeiro toque logo depois solta o som. Os sons são gerados aqui, por conta, sem gravação de ninguém. Tudo se monta em 1,8 segundo */
+   Os sons são gerados aqui, por conta, sem gravação de ninguém. Tudo se monta em 1,8 segundo */
+const VERSAO = 34; // a versão do app, mostrada ao tocar no ícone do canto. Sobe junto com cada entrega
 const aberturaRBK = (() => {
   const COR = ['#fff', '#fff', '#ffd23f', '#8fd3ff'], CONTA = [.05, .33, .61, .89], ENTRA = 1.17;
 
@@ -33,8 +33,8 @@ const aberturaRBK = (() => {
 
   const TODAS = {
     contagem: { nome: 'Contagem', diz: '1, 2, 3, 4 nas baquetas, e a banda entra.',
-      toca(ctx, saida, t0, atrasado) {
-        const m = ctx.createGain(); m.gain.value = .62; m.connect(saida); const o = partida(ctx, m, 1.8, .4, .4), t = t0 + (atrasado ? 0 : ENTRA); if (!atrasado) CONTA.forEach((em, i) => baqueta(ctx, o, t0 + em, i ? .95 : 1.25, i ? 1900 : 2500)); // atrasado: só a banda, sem contar
+      toca(ctx, saida, t0) {
+        const m = ctx.createGain(); m.gain.value = .62; m.connect(saida); const o = partida(ctx, m, 1.8, .4, .4), t = t0 + ENTRA; CONTA.forEach((em, i) => baqueta(ctx, o, t0 + em, i ? .95 : 1.25, i ? 1900 : 2500));
         bumbo(ctx, o, t, .8); for (const [hz, f, l] of [[82.41, .3, 0], [164.81, .2, -.3], [246.94, .17, .3], [329.63, .17, -.15], [415.3, .17, .15], [493.88, .13, -.4], [739.99, .09, .4]]) nota(ctx, o, hz, t, f, 5, l, [[1, 1], [2, .45], [3, .22], [4, .12], [5, .06]]);
       },
       desenha(x, t, letra) {
@@ -74,19 +74,24 @@ const aberturaRBK = (() => {
       const w = tela.clientWidth, h = tela.clientHeight, d = Math.min(3, devicePixelRatio || 1), s = Math.min(w / 540, h / 760, 1.15); if (tela.width !== Math.round(w * d) || tela.height !== Math.round(h * d)) { tela.width = Math.round(w * d); tela.height = Math.round(h * d); }
       x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, tela.width, tela.height); x.setTransform(d * s, 0, 0, d * s, d * (w / 2 - 270 * s), d * (h * .43 - 425 * s)); if (s > 0) TODAS[qual].desenha(x, parado ? 9 : Math.max(0, (performance.now() - zero) / 1000), letra, w / s); vez = requestAnimationFrame(quadro);
     };
-    quadro(); return { deNovo: (falta = 0) => { zero = performance.now() + falta * 1000; }, para: () => cancelAnimationFrame(vez) };
+    quadro(); return { deNovo: (falta = 0) => { zero = performance.now() + falta * 1000; }, pronto: () => { zero = -1e7; }, para: () => cancelAnimationFrame(vez) };
   }
   function ligaSom() { if (navigator.audioSession) navigator.audioSession.type = 'playback'; return new AudioContext(); } // no iPhone, soa mesmo no modo silencioso
-  const soa = (ctx, qual, atrasado) => { TODAS[qual].toca(ctx, ctx.destination, ctx.currentTime + .03, atrasado); setTimeout(() => ctx.close().catch(() => {}), 7000); };
+  const soa = (ctx, qual) => { TODAS[qual].toca(ctx, ctx.destination, ctx.currentTime + .03); setTimeout(() => ctx.close().catch(() => {}), 7000); };
   const escolhida = c => ({ qual: Object.hasOwn(TODAS, c?.qual ?? '') ? c.qual : 'contagem', som: c?.som !== false });
 
-  /* A prévia, na área de ADM: a mesma abertura, na tela toda. Tocar nela fecha */
-  function mostra(qual, som) {
-    document.querySelector('.previa')?.remove(); const f = document.createElement('div'), tela = document.createElement('canvas'); f.className = 'telaAbre previa'; f.append(tela); document.body.append(f); const a = anima(tela, qual); let ctx = null;
-    const fecha = () => { clearTimeout(relogio); a.para(); f.remove(); ctx?.close().catch(() => {}); }, relogio = setTimeout(fecha, 3600); f.onclick = fecha;
-    if (som) try { ctx = ligaSom(); const c = ctx; c.resume().then(() => { if (!f.isConnected) return; a.deNovo(.03); TODAS[qual].toca(c, c.destination, c.currentTime + .03); }).catch(e => console.warn(e)); } catch (e) { console.warn(e); }
+  const salva = () => { try { return escolhida(JSON.parse(localStorage.getItem('ensaio-abertura'))); } catch { return escolhida(); } };
+  /* A abertura outra vez, na tela toda. Tocar nela fecha. Na área de ADM é a prévia e sai sozinha; pelo ícone do app (fica), termina parada, com a versão, até a pessoa tocar */
+  function mostra(qual, som, fica = false) {
+    document.querySelector('.previa')?.remove(); const f = document.createElement('div'), tela = document.createElement('canvas'), antes = document.activeElement; f.className = 'telaAbre previa'; f.append(tela); let ctx = null, sai = null;
+    if (fica) { const p = document.createElement('p'), v = document.createElement('b'), d = document.createElement('small'); p.className = 'versao'; v.textContent = `Versão ${VERSAO}`; d.textContent = 'Toque para voltar ao app'; p.append(v, d); f.append(p); f.tabIndex = -1; f.setAttribute('role', 'dialog'); f.setAttribute('aria-label', `Ensaio RBK, versão ${VERSAO}. Toque para voltar ao app`); }
+    document.body.append(f); const a = anima(tela, qual), relogio = fica ? 0 : setTimeout(() => fecha(), 3600);
+    const fecha = () => { clearTimeout(relogio); a.para(); f.remove(); if (fica) antes?.focus?.({ preventScroll: true }); if (ctx) { const c = ctx; sai.gain.setTargetAtTime(0, c.currentTime, .04); setTimeout(() => c.close().catch(() => {}), 250); ctx = null; } };
+    f.onclick = fecha; f.onkeydown = e => { if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); fecha(); } }; if (fica) f.focus({ preventScroll: true });
+    // Dentro do toque, sem esperar resposta: é assim que o iPhone deixa soar
+    if (som) try { ctx = ligaSom(); ctx.resume().catch(() => {}); sai = ctx.createGain(); sai.connect(ctx.destination); a.deNovo(.03); TODAS[qual].toca(ctx, sai, ctx.currentTime + .03); } catch (e) { console.warn(e); }
   }
-  return { TODAS, anima, ligaSom, soa, escolhida, mostra };
+  return { TODAS, anima, ligaSom, soa, escolhida, salva, mostra };
 })();
 
 {
@@ -96,18 +101,22 @@ const aberturaRBK = (() => {
   const link = new URLSearchParams(location.search).get('m') || ''; let vista = null; try { vista = sessionStorage.getItem('ensaio-abriu-aqui'); sessionStorage.setItem('ensaio-abriu-aqui', link || vista || '-'); } catch {}
   if (tela && vista !== null && (!link || link === vista)) abre.remove();
   else if (tela) {
-    let salva; try { salva = JSON.parse(localStorage.getItem('ensaio-abertura')); } catch {}
-    const { qual, som } = aberturaRBK.escolhida(salva), a = aberturaRBK.anima(tela, qual); let ctx = null, soou = false;
-    new MutationObserver((_, o) => { if (!abre.isConnected) { a.para(); o.disconnect(); } }).observe(abre.parentNode, { childList: true });
-    if (som) {
-      const soa = () => { if (soou) return; soou = true; const viva = abre.isConnected; if (viva) { a.deNovo(.03); for (const x of abre.getAnimations()) { x.cancel(); x.play(); } } aberturaRBK.soa(ctx, qual, !viva); }; // recomeça o desenho junto com o som
-      const tenta = () => { try { ctx ||= aberturaRBK.ligaSom(); ctx.resume().then(soa).catch(e => console.warn(e)); } catch (e) { console.warn(e); } };
-      const larga = () => { removeEventListener('click', toque, true); removeEventListener('keydown', toque, true); if (!soou) ctx?.close().catch(() => {}); soou = true; };
-      const toque = e => {
-        if (soou) { larga(); if (abre.contains(e.target)) abre.remove(); return; } // já soou: tocar na abertura pula
-        const b = document.querySelector('#toca'); if (!abre.isConnected && (b?.contains(e.target) || b?.dataset.estado === 'Pausar')) return larga(); tenta(); // nunca por cima da música
-      };
-      tenta(); addEventListener('click', toque, true); addEventListener('keydown', toque, true); setTimeout(larga, 15000);
-    } else abre.addEventListener('click', () => abre.remove());
+    const { qual, som } = aberturaRBK.salva(), a = aberturaRBK.anima(tela, qual); let fase = 'toca';
+    new MutationObserver((_, o) => { if (!abre.isConnected) { a.para(); removeEventListener('keydown', tecla, true); o.disconnect(); } }).observe(abre.parentNode, { childList: true });
+    /* Com som, a abertura pergunta ao aparelho se pode soar já. Pode: desenho e som começam juntos. Não pode, como no iPhone: o E fica parado até a pessoa tocar, e aí começam os dois.
+       O som do toque nasce em um AudioContext novo, dentro do toque, porque o que foi barrado ao abrir pode nunca responder */
+    const comeca = c => { fase = 'toca'; delete abre.dataset.espera; abre.removeAttribute('role'); abre.setAttribute('aria-hidden', 'true'); a.deNovo(.03); if (c) aberturaRBK.soa(c, qual); };
+    const toque = () => { if (fase === 'toca') return abre.remove(); let c = null; try { c = aberturaRBK.ligaSom(); c.resume().catch(() => {}); } catch (e) { console.warn(e); } comeca(c); };
+    const tecla = e => { if (fase !== 'espera' || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); toque(); };
+    abre.addEventListener('click', toque); addEventListener('keydown', tecla, true);
+    if (som) try {
+      const c = aberturaRBK.ligaSom(); fase = 'pergunta'; abre.dataset.espera = 'pergunta';
+      c.resume().then(() => { if (fase !== 'toca' && abre.isConnected && c.state === 'running') comeca(c); }).catch(() => {});
+      setTimeout(() => { if (fase !== 'pergunta') return; fase = 'espera'; a.pronto(); abre.dataset.espera = 'toque'; abre.removeAttribute('aria-hidden'); abre.setAttribute('role', 'button'); abre.setAttribute('aria-label', 'Ensaio RBK. Toque para entrar'); }, 300);
+    } catch (e) { console.warn(e); comeca(null); }
   }
+  // O ícone do canto. A música que estiver tocando para antes; com o microfone aberto, a abertura passa muda para não entrar na gravação
+  document.addEventListener('DOMContentLoaded', () => {
+    const b = document.querySelector('#verAbertura'); if (b) b.onclick = () => { const t = document.querySelector('#toca'), { qual, som } = aberturaRBK.salva(), mic = !!document.querySelector('.gravador'); if (!mic && t?.dataset.estado === 'Pausar') t.click(); aberturaRBK.mostra(qual, som && !mic, true); };
+  });
 }
