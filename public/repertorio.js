@@ -3,7 +3,9 @@
 // Esta página fica fora do index.html porque a proteção que acelera a separação (COEP) bloqueia o player.
 import { cria, pede, explica, campo, formulario, convidado, temPortal, registra } from './acesso.js';
 import { leLista, dosArquivos, idVideo, linkVideo } from './lista.js';
-import { lerCifra, tomDaCifra } from './cifrada.js';
+import { lerCifra, tomDaCifra, temMarcaDeTom } from './cifrada.js';
+import { editaLetra } from './editaletra.js';
+import { folhaDoTexto, espelha, soLetra, desliza } from './folhatexto.js';
 import { junta, tirou } from './ligado.js';
 import { metronomo, marcaUm, mede, grade } from './ritmo.js';
 import { ouveMusica } from './sinca.js';
@@ -22,7 +24,7 @@ const separada = m => { const t = plano(m.titulo); return t.length > 2 && le('en
 
 const icone = d => { const s = cria('span'); s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return s.firstChild; };
 const GIRA = 'M19.500 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5', LAPIS = 'm5 19 .8-4L16.500 4.300a1.700 1.700 0 0 1 2.400 0l.8.8a1.700 1.700 0 0 1 0 2.400L9 18.200zM14.500 6.500l3 3', NOTA = 'M9 18V5l10-2v13M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0ZM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0Z';
-let sumir = 0; const avisa = t => { const a = $('#avisa'); a.children[0].textContent = t; a.hidden = false; clearTimeout(sumir); sumir = setTimeout(() => { a.hidden = true; }, 8000); }; $('#avisa button').onclick = () => { $('#avisa').hidden = true; };
+let sumir = 0; const avisa = (t, acao = '', faz, tempo = 8000) => { const a = $('#avisa'), [diz, b] = a.children; diz.textContent = t; b.textContent = acao; b.hidden = !acao; b.onclick = () => { a.hidden = true; faz(); }; a.hidden = false; clearTimeout(sumir); sumir = setTimeout(() => { a.hidden = true; }, tempo); }; $('#avisa [aria-label]').onclick = () => { $('#avisa').hidden = true; };
 
 /* A lista */
 function pinta() {
@@ -210,20 +212,22 @@ const meioTom = t => { const m = /^([A-G])([#b]?)/.exec(t || ''); return m ? ({ 
 const menor = t => /^[A-G][#b]?m(?!aj)/.test(t || ''), tomEm = (t, n) => NOTAS[(meioTom(t) + n + 120) % 12] + (menor(t) ? 'm' : '');
 const linhasDaCifra = (texto, de, para) => lerCifra(texto, de, para).flatMap(l => { const c = l.k === 'acordes' && /^\s*\[([^\]]+)\]\s*(\S.*)$/.exec(l.t); return c ? [{ k: 'parte', t: c[1] }, { k: 'acordes', t: c[2] }] : [l]; });
 function pintaTexto() { rota = null; desenhaTexto(); poeFim(); }
+// A edição da pessoa fica em minhaCifra e minhaLetra, só no Ensaio RBK. O que veio do portal continua guardado como veio
+const cifraDe = m => m.minhaCifra ?? m.cifra ?? '', letraDe = m => m.minhaLetra ?? m.letra ?? '';
 function desenhaTexto() {
-  const m = musica, temC = !!m.cifra, temL = !!m.letra; if (!temC) qual = 'letra'; else if (!temL) qual = 'cifra';
+  const m = musica, cifra = cifraDe(m), letra = letraDe(m), temC = !!cifra, temL = !!letra; if (!temC) qual = 'letra'; else if (!temL) qual = 'cifra';
   $('#qual').hidden = !(temC && temL); $('#verCifra').setAttribute('aria-pressed', qual === 'cifra'); $('#verLetra').setAttribute('aria-pressed', qual === 'letra'); const f = $('#folha'), vendo = temC && qual === 'cifra'; $('#tons').hidden = !vendo; $('#rolagem').hidden = $('#tamanho').hidden = !temC && !temL; if (!temC && !temL) paraRola();
-  if (!temC && !temL) { f.replaceChildren(cria('p', 'Esta música veio sem cifra e sem letra.', 'nota')); return; }
-  if (!vendo) { f.replaceChildren(...m.letra.split('\n').map(l => cria('div', l.trim(), l.trim() ? '' : 'r-vazio'))); return; }
-  const de = tomDaCifra(m.cifra), para = de ? tomEm(de, meios) : ''; const anda = meios - inicio; $('#tom').textContent = meioTom(m.tom) >= 0 ? tomEm(m.tom, anda) : para || 'Original'; $('#tomDiz').textContent = anda ? `Tom ${anda > 0 ? '+' : '−'}${Math.abs(anda)}` : 'Tom'; $('#original').setAttribute('aria-pressed', !anda); const dito = meioTom(m.tom) >= 0 ? tomEm(m.tom, anda) : para, lado = n => Math.abs(anda + n) > 11 ? null : dito ? tomEm(dito, n) : n < 0 ? '−' : '+'; vizinho($('#desce'), lado(-1), `Descer meio tom${dito ? `, para ${lado(-1)}` : ''}`); vizinho($('#sobe'), lado(1), `Subir meio tom${dito ? `, para ${lado(1)}` : ''}`);
-  f.replaceChildren(...linhasDaCifra(m.cifra, de, meios ? para : de).map(l => {
+  if (!temC && !temL) { f.replaceChildren(cria('p', 'Esta música veio sem cifra e sem letra.', 'nota'), botao('Escrever ou colar a cifra', () => abreEdicao(), 'bt claro')); return; }
+  if (!vendo) { f.replaceChildren(...letra.split('\n').map(l => cria('div', l.trim(), l.trim() ? '' : 'r-vazio'))); return; }
+  const de = tomDaCifra(cifra), para = de ? tomEm(de, meios) : ''; const anda = meios - inicio; $('#tom').textContent = meioTom(m.tom) >= 0 ? tomEm(m.tom, anda) : para || 'Original'; $('#tomDiz').textContent = anda ? `Tom ${anda > 0 ? '+' : '−'}${Math.abs(anda)}` : 'Tom'; $('#original').setAttribute('aria-pressed', !anda); const dito = meioTom(m.tom) >= 0 ? tomEm(m.tom, anda) : para, lado = n => Math.abs(anda + n) > 11 ? null : dito ? tomEm(dito, n) : n < 0 ? '−' : '+'; vizinho($('#desce'), lado(-1), `Descer meio tom${dito ? `, para ${lado(-1)}` : ''}`); vizinho($('#sobe'), lado(1), `Subir meio tom${dito ? `, para ${lado(1)}` : ''}`);
+  f.replaceChildren(...linhasDaCifra(cifra, de, meios ? para : de).map(l => {
     if (l.k === 'vazio') return cria('div', '', 'r-vazio'); if (l.k === 'parte') return cria('div', l.t, 'r-parte'); if (l.k !== 'par') return cria('div', l.t, l.k === 'acordes' ? 'r-soAc r-ac' : l.k === 'tab' ? 'r-tab' : '');
     const d = cria('div', '', 'r-par'); d.append(...l.p.map(p => { const s = cria('span'); s.append(...p.map(([a, t]) => { const x = cria('span'); x.append(cria('i', a, 'r-ac'), t || ' '); return x; })); return s; })); return d;
   }));
 }
 const mostra = q => { qual = q; pintaTexto(); $('#folha').scrollTop = 0; altura = null; }; $('#verCifra').onclick = () => mostra('cifra'); $('#verLetra').onclick = () => mostra('letra');
 const sobe = n => { const a = Math.max(-11, Math.min(11, n)); meios = inicio + a; if (a) musica.sobe = a; else delete musica.sobe; guarda(); pintaTexto(); }; $('#desce').onclick = () => sobe(meios - inicio - 1); $('#sobe').onclick = () => sobe(meios - inicio + 1); $('#original').onclick = () => sobe(0);
-const TAMANHOS = [15, 18, 21, 25]; let tamanho = le('ensaio-letra-repertorio', 1); const poeTamanho = () => $('#folha').style.setProperty('--letra', `${TAMANHOS[tamanho] || 18}px`); poeTamanho();
+const TAMANHOS = [15, 18, 21, 25]; let tamanho = le('ensaio-letra-repertorio', 1); const poeTamanho = () => $('#letra').style.setProperty('--letra', `${TAMANHOS[tamanho] || 18}px`); poeTamanho();
 $('#tamanho').onclick = () => { const f = $('#folha'), parte = f.scrollTop / f.scrollHeight; tamanho = (tamanho + 1) % 4; poeTamanho(); f.scrollTop = parte * f.scrollHeight; altura = null; try { localStorage.setItem('ensaio-letra-repertorio', tamanho); } catch {} };
 // No computador, o quadro das trilhas fica embaixo do vídeo; no celular, no fim do texto
 const largo = matchMedia('(min-width:960px)'), quadroFim = $('#fim'), poeFim = () => (largo.matches ? $('#video') : $('#folha')).append(quadroFim); largo.onchange = poeFim;
@@ -231,7 +235,7 @@ const largo = matchMedia('(min-width:960px)'), quadroFim = $('#fim'), poeFim = (
 /* A cifra anda no tempo da música: a linha na tela depende do ponto do vídeo, então ela para, volta e muda de velocidade junto com ele (anda.js).
    Sem o vídeo tocando, anda pelo BPM. Quem mexe no texto tem um tempo para olhar, e ela volta sozinha para o ponto da música. O acerto é pelo toque na linha cantada ou pelos botões de alinhar */
 let rolando = 0, luz = null, rota = null, altura = null, junto = false, livre = 0, mexeu = 0, dedoNoTexto = false; // altura: onde a rolagem deixou o texto; junto: seguindo o vídeo; livre: o relógio de quem está sem vídeo
-const ANDA = 1, LINHA = .3, ESPERA = 6000, velRola = () => musica?.anda || ANDA, vista = () => musica.cifra && qual === 'cifra' ? 'c' : 'l'; // LINHA: a altura da tela em que a leitura fica
+const ANDA = 1, LINHA = .3, ESPERA = 6000, velRola = () => musica?.anda || ANDA, vista = () => cifraDe(musica) && qual === 'cifra' ? 'c' : 'l'; // LINHA: a altura da tela em que a leitura fica
 const linhasDaFolha = () => [...$('#folha').children].filter(x => x !== quadroFim), temTexto = x => !/r-(parte|vazio|soAc|tab)/.test(x.className);
 function pegaRota() {
   if (rota) return rota; const l = linhasDaFolha(), d = player?.getDuration?.() || 0, cheias = l.map(x => /r-(parte|vazio)/.test(x.className) ? '' : 'x'), tempos = d ? musica.tempos?.[vista()] : null;
@@ -241,8 +245,8 @@ const topoDa = n => { const { l } = pegaRota(), i = Math.max(0, Math.min(l.lengt
 function linhaNaTela() { const { l } = pegaRota(), f = $('#folha'), y = f.scrollTop + f.clientHeight * LINHA; let i = l.findLastIndex(x => x.offsetTop <= y); i = Math.max(0, i); const a = l[i].offsetTop, b = l[i + 1]?.offsetTop ?? a + l[i].offsetHeight; return i + Math.max(0, Math.min(.99, (y - a) / (b - a || 1))); }
 // Os tempos da letra desta gravação, uma vez por música. Se não achar, as linhas dividem a música por igual
 const ESCOLHA = 2; /* muda quando a escolha da gravação melhora, e as músicas procuram de novo */ let procurando = null; async function procuraTempos(d) {
-  const m = musica; if (!m || procurando === m || m.tempos?.v === ESCOLHA || !m.titulo || !(m.cifra || m.letra)) return; procurando = m; rota = null;
-  try { const todas = await gravacoes(m), texto = l => l.map(x => x.k === 'par' ? x.p.map(p => p.map(q => q[1]).join('')).join('') : x.k === 'letra' ? x.t : ''), acha = l => escolheTempos(l, todas, d) || undefined; if (!reps.some(r => r.musicas.includes(m))) return; const c = m.cifra ? acha(texto(linhasDaCifra(m.cifra))) : undefined, l = m.letra ? acha(m.letra.split('\n').map(x => x.trim())) : undefined; m.tempos = { v: ESCOLHA, ...c && { c }, ...l && { l } }; guarda(); if (m === musica) rota = null; } catch (e) { console.warn(e); } // sem internet: tenta na próxima vez
+  const m = musica; if (!m || procurando === m || m.tempos?.v === ESCOLHA || !m.titulo || !(cifraDe(m) || letraDe(m))) return; procurando = m; rota = null;
+  try { const todas = await gravacoes(m), cifra = cifraDe(m), letra = letraDe(m), texto = l => l.map(x => x.k === 'par' ? x.p.map(p => p.map(q => q[1]).join('')).join('') : x.k === 'letra' ? x.t : ''), acha = l => escolheTempos(l, todas, d) || undefined; if (!reps.some(r => r.musicas.includes(m))) return; if (cifra !== cifraDe(m) || letra !== letraDe(m)) { procurando = null; return; } const c = cifra ? acha(texto(linhasDaCifra(cifra))) : undefined, l = letra ? acha(letra.split('\n').map(x => x.trim())) : undefined; m.tempos = { v: ESCOLHA, ...c && { c }, ...l && { l } }; guarda(); if (m === musica) rota = null; } catch (e) { console.warn(e); } // sem internet: tenta na próxima vez
 }
 const numero = v => `${String(Math.round(v * 100) / 100).replace('.', ',')}×`;
 function pintaRola() {
@@ -282,18 +286,72 @@ $('#rolaForca').oninput = e => poeVel(+e.target.value); $('#rolaForca').onchange
 { const b = $('#rola'); let x0 = null, v0 = 1, puxou = false; b.onpointerdown = e => { if (e.button) return; x0 = e.clientX; v0 = velRola(); puxou = false; }; b.onpointermove = e => { if (x0 === null) return; const d = e.clientX - x0; if (!puxou && Math.abs(d) < 8) return; if (!puxou) b.setPointerCapture(e.pointerId); puxou = true; poeVel(v0 + d / b.clientWidth); }; b.onpointerup = b.onpointercancel = () => { x0 = null; if (puxou) guarda(); };
   b.onclick = () => { if (puxou) { puxou = false; return; } if (rolando) paraRola(); else rola(); }; }
 
+/* A edição da letra e da cifra juntas, na mesma visão em que a música aparece (editaletra.js). Vale só no Ensaio RBK: nada vai para o portal.
+   Mexe na cifra e leva a mudança para a letra. A mesma música em outro repertório, com o mesmo texto do portal, fica igual */
+const CAMPOS = ['minhaCifra', 'minhaLetra', 'marcas', 'tempos'], poeCampos = (m, x) => { for (const k of CAMPOS) if (k in x) { if (x[k] === undefined) delete m[k]; else m[k] = x[k]; } };
+const outrasDela = m => m.id ? reps.flatMap(r => r.musicas).filter(x => x !== m && x.id === m.id && (x.cifra || '') === (m.cifra || '') && (x.letra || '') === (m.letra || '')) : [], editada = m => m.minhaCifra !== undefined || m.minhaLetra !== undefined;
+function herda(m) { if (editada(m)) return; const x = outrasDela(m).find(editada); if (!x) return; const { minhaCifra, minhaLetra } = x; mudaTexto(m, { minhaCifra, minhaLetra }); guarda(); }
+const linhasDe = m => ({ c: cifraDe(m) ? linhasDaCifra(cifraDe(m)).map(l => JSON.stringify(l)) : [], l: letraDe(m).split('\n').map(x => x.trim()) });
+// Troca o texto. O que estava marcado linha por linha anda junto quando entram ou saem linhas
+function mudaTexto(m, x) {
+  const antes = linhasDe(m); poeCampos(m, x); const depois = linhasDe(m); for (const k of ['c', 'l']) { const anda = desliza(antes[k], depois[k]); if (m.marcas?.[k]) m.marcas = { ...m.marcas, [k]: anda(m.marcas[k]) }; if (m.tempos?.[k]) m.tempos = { ...m.tempos, [k]: anda(m.tempos[k]) }; } rota = null;
+}
+let folhaAberta = null, tinhaCifra = false; const editando = () => editor.aberta(), noVideo = () => comVideo() && [1, 2].includes(player?.getPlayerState?.());
+function folhaDela() {
+  const m = musica, temC = !!cifraDe(m); let texto = cifraDe(m) || letraDe(m); const tom = tomDaCifra(texto) || (meioTom(m.tom) >= 0 ? /^[A-G][#b]?m?/.exec(m.tom)[0] : ''); if (tom && !temMarcaDeTom(texto)) texto = `[Tom ${tom}]\n${texto}`; // sem a marca, o tom sairia do primeiro acorde, que pode mudar
+  const inteiro = texto, igual = temC && soLetra(texto).toLowerCase() === soLetra(letraDe(m)).toLowerCase(), comParte = /^\s*\[/m.test(letraDe(m)), semMarca = t => t.replace(/^\[Tom [^\]]*\]\n/, '');
+  let avisou = false; const grava = x => { mudaTexto(m, x); for (const o of outrasDela(m)) mudaTexto(o, { minhaCifra: m.minhaCifra, minhaLetra: m.minhaLetra }); if (!guarda() && !avisou) { avisou = true; avisa('Este aparelho está sem espaço. A edição pode se perder ao fechar.'); } };
+  const temAcordes = t => lerCifra(semMarca(t)).some(l => l.k === 'par' || l.k === 'acordes'), F = folhaDoTexto({
+    texto: () => texto, tons() { const de = tomDaCifra(texto); return { de, para: de && meios ? tomEm(de, meios) : de }; },
+    guarda(t) {
+      texto = t; const volta = t === inteiro, vazia = !semMarca(t).trim(); if (vazia) return grava({ minhaCifra: m.cifra ? '' : undefined, minhaLetra: m.letra ? '' : undefined });
+      if (!temC && !temAcordes(t)) return grava({ minhaCifra: undefined, minhaLetra: volta || semMarca(t) === m.letra ? undefined : semMarca(t) });
+      grava({ minhaCifra: semMarca(t) === m.cifra || t === m.cifra ? undefined : t, ...(igual && letraDe(m) || !temC) && { minhaLetra: volta && !m.minhaLetra ? undefined : soLetra(t, !temC || comParte) } });
+    },
+    trocou(antes, depois) { if (temC && !igual && letraDe(m)) { const l = espelha(letraDe(m), antes, depois); if (l !== letraDe(m)) grava({ minhaLetra: l }); } },
+    estado: () => ({ texto, ...Object.fromEntries(CAMPOS.map(k => [k, m[k]])) }), volta(s) { texto = s.texto; poeCampos(m, s); for (const o of outrasDela(m)) mudaTexto(o, { minhaCifra: s.minhaCifra, minhaLetra: s.minhaLetra }); rota = null; guarda(); },
+  }); return F;
+}
+// Em que segundo do vídeo a linha i da folha é cantada: o contrário de anda.js, já com os acertos da pessoa
+function horaDaLinha(i) {
+  const d = player?.getDuration?.() || 0, v = cifraDe(musica) ? 'c' : 'l'; if (!d) return null; let n = 0; const cheias = []; let alvo = 0;
+  for (const l of folhaAberta.cifra()) { if (l.i === i) alvo = n + (l.so && l.pre ? 1 : 0); if (l.so && l.pre) cheias.push(''); cheias.push(l.palavras || l.so || l.tipo === 'tab' ? 'x' : ''); n = cheias.length; }
+  const r = caminho(cheias, d, musica.tempos?.[v]); if (!r) return null; let t = 0; while (t < d && onde(r, t, musica.marcas?.[v]) < alvo - .01) t += .25; return Math.max(0, t - (musica.adianta || 0));
+}
+const sabeTempo = () => { const v = cifraDe(musica) ? 'c' : 'l'; return !!(musica.tempos?.[v] || musica.marcas?.[v]?.length); };
+const editor = editaLetra({ cria, botao: (t, classe, f, diz) => { const b = cria('button', t, classe, { type: 'button' }); b.onclick = f; if (diz) b.setAttribute('aria-label', diz); return b; }, app: {
+  agora: () => null, mudo: () => !comVideo(), tocando: () => player?.getPlayerState?.() === 1, tocar: () => $('#toca').click(), volta5: () => $('#volta5').click(), desenho5: $('#volta5').innerHTML, segura() {}, rolagem() {}, remarca() {}, avisa, horaDe: horaDaLinha,
+  vaiPara: t => { if (noVideo()) vaiPara(t); }, tocaDe(t) { if (!comVideo()) return; vaiPara(t); if (player?.getPlayerState?.() !== 1) player?.playVideo?.(); },
+  nota: () => `${!comVideo() ? 'Toque na frase para mudar a letra e os acordes.' : `Toque na frase para ouvir${sabeTempo() ? '' : ' perto daquele trecho'}. Toque de novo para mudar a letra.`} Segure o acorde para arrastar. Muda só aqui, não no portal.`,
+  pinta: () => editor.pinta($('#edicao')), fecha: () => fechaEdicao(true), tudo: textoInteiro, dizTudo: 'O texto inteiro' } });
+function abreEdicao() {
+  if (!musica || editando()) return; paraRola(); largaSinca(); tinhaCifra = !!cifraDe(musica); folhaAberta = folhaDela(); $('#ouve').classList.add('editaRep'); $('#edicao').hidden = false; $('#avisa').hidden = true; editor.abre(folhaAberta, { tudo: !cifraDe(musica) && !letraDe(musica) }); editor.pinta($('#edicao'));
+}
+function fechaEdicao(pedida) {
+  if (!editando()) return; editor.sai(); folhaAberta = null; $('#ouve').classList.remove('editaRep'); $('#edicao').hidden = true; $('#edicao').replaceChildren(); if (!tinhaCifra) qual = 'cifra'; acertaTom(musica); pintaTexto(); altura = null; if (pedida) $('#corrige').focus({ preventScroll: true });
+}
+$('#corrige').onclick = () => abreEdicao();
+// O texto inteiro de uma vez, para colar de outro lugar, e a volta ao que veio do portal
+function textoInteiro(s, pronto) {
+  const F = folhaAberta, m = musica, l = cria('label', 'Os acordes ficam na linha de cima da letra'), t = cria('textarea', '', '', { value: F.bruto(), spellcheck: false, wrap: 'off', placeholder: 'G        D\nEscreva ou cole aqui' }), antes = t.value; l.append(t);
+  s.append(l, botao('Salvar', () => pronto(t.value === antes ? null : () => F.todo(t.value.replace(/\s+$/, '')))));
+  if (editada(m)) s.append(botao(m.id ? 'Voltar ao que está no portal' : 'Voltar ao original', () => { const F0 = folhaAberta, e = F0.estado(); mudaTexto(m, { minhaCifra: undefined, minhaLetra: undefined }); for (const o of outrasDela(m)) mudaTexto(o, { minhaCifra: undefined, minhaLetra: undefined }); guarda(); fechaEdicao(true); avisa('A sua edição saiu', 'Desfazer', () => { if (editando()) fechaEdicao(); F0.volta(e); if (musica === m) { acertaTom(m); pintaTexto(); } }, 15000); }, 'pil'));
+  if (!cifraDe(m) && !letraDe(m)) t.focus();
+}
+
 /* Uma música em estudo */
 function cabeca(m) { $('#nome').textContent = m.titulo || 'Música sem nome'; $('#ficha').replaceChildren(...m.artista ? [cria('span', m.artista)] : [], ...m.tom ? [cria('i', `Tom ${m.tom}`)] : [], ...m.bpm ? [cria('i', `${String(m.bpm).replace('.', ',')} BPM`)] : []); }
 function pintaTrilhas(m) {
   const s = separada(m), e = $('#trilhas'); e.replaceChildren(cria('b', s ? 'Os instrumentos desta música já estão separados' : 'Quer ouvir cada instrumento?'), cria('p', s ? 'Abra para abaixar a voz, isolar um instrumento e mudar o tom do som.' : 'Abaixar a voz ou isolar um instrumento só funciona com o arquivo da música, em MP3 ou outro formato. O YouTube não permite fazer isso com o vídeo.', 'nota'), cria('a', s ? 'Abrir as trilhas' : 'Separar com o meu arquivo', 'bt claro', { href: s ? `./#abre=${encodeURIComponent(s.id)}` : './' }));
 }
-const acertaTom = m => { const de = m.cifra ? tomDaCifra(m.cifra) : ''; inicio = m.tom && de && meioTom(m.tom) >= 0 ? ((meioTom(m.tom) + (menor(m.tom) ? 3 : 0) - meioTom(de) - (menor(de) ? 3 : 0) + 18) % 12) - 6 : 0; meios = inicio + (m.sobe || 0); }; // a cifra já abre no tom do repertório
+const acertaTom = m => { const cifra = cifraDe(m), de = cifra ? tomDaCifra(cifra) : ''; inicio = m.tom && de && meioTom(m.tom) >= 0 ? ((meioTom(m.tom) + (menor(m.tom) ? 3 : 0) - meioTom(de) - (menor(de) ? 3 : 0) + 18) % 12) - 6 : 0; meios = inicio + (m.sobe || 0); }; // a cifra já abre no tom do repertório
 function estuda(m) {
-  paraRola(); largaSinca(); ritmo.desliga(); opcoes(false); musica = m; passos = []; if (Object.values(m.marcas || {}).flat().some(x => !Number.isInteger(x[1]))) { delete m.marcas; guarda(); } /* sobra do antigo "Seguir daqui", que marcava sem a pessoa querer */ acertaTom(m); qual = 'cifra'; $('#ouve').hidden = false; $('#folha').scrollTop = 0; cabeca(m); pintaTexto(); pintaTrilhas(m); pinta(); scrollTo(0, 0); $('#video').scrollTop = 0; $('#nome').focus({ preventScroll: true }); registra('estudou', [m.titulo, m.artista].filter(Boolean).join(' - ')); abreVideo(m); pintaRitmo(); pintaRola();
+  fechaEdicao(); herda(m); paraRola(); largaSinca(); ritmo.desliga(); opcoes(false); musica = m; passos = []; if (Object.values(m.marcas || {}).flat().some(x => !Number.isInteger(x[1]))) { delete m.marcas; guarda(); } /* sobra do antigo "Seguir daqui", que marcava sem a pessoa querer */ acertaTom(m); qual = 'cifra'; $('#ouve').hidden = false; $('#folha').scrollTop = 0; cabeca(m); pintaTexto(); pintaTrilhas(m); pinta(); scrollTo(0, 0); $('#video').scrollTop = 0; $('#nome').focus({ preventScroll: true }); registra('estudou', [m.titulo, m.artista].filter(Boolean).join(' - ')); abreVideo(m); pintaRitmo(); pintaRola();
+  if ((cifraDe(m) || letraDe(m)) && !le('ensaio-viu-lapis', 0)) { try { localStorage.setItem('ensaio-viu-lapis', 1); } catch {} avisa('Novo: o lápis ao lado do nome edita a letra e a cifra.'); }
 }
 // O portal mudou a música que está aberta. O vídeo só troca se nada estiver tocando
-let videoNaTela = ''; function refaz() { const m = musica, y = $('#folha').scrollTop; acertaTom(m); cabeca(m); pintaTexto(); $('#folha').scrollTop = y; poeRitmo(); pintaRitmo(); if (m.video !== videoNaTela && player?.getPlayerState?.() !== 1) abreVideo(m); }
-function fechaMusica() { paraRola(); largaSinca(); ritmo.desliga(); largaVideo(); musica = null; $('#ouve').hidden = true; }
+let videoNaTela = ''; function refaz() { if (editando()) return cabeca(musica); const m = musica, y = $('#folha').scrollTop; acertaTom(m); cabeca(m); pintaTexto(); $('#folha').scrollTop = y; poeRitmo(); pintaRitmo(); if (m.video !== videoNaTela && player?.getPlayerState?.() !== 1) abreVideo(m); }
+function fechaMusica() { fechaEdicao(); paraRola(); largaSinca(); ritmo.desliga(); largaVideo(); musica = null; $('#ouve').hidden = true; }
 $('#volta').onclick = () => { fechaMusica(); pinta(); };
 addEventListener('keydown', e => { if (!musica || !player || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,textarea,summary,dialog,#folha')) return; if (e.key === ' ') { e.preventDefault(); $('#toca').click(); } if (e.key === 'ArrowLeft') vaiPara(agora() - 5); if (e.key === 'ArrowRight') vaiPara(agora() + 5); });
 pinta(); document.documentElement.dataset.pronto = '1';

@@ -22,7 +22,7 @@
   <section id="escolhe" aria-label="Repertórios"></section>
   <section id="ouve" class="vendo" aria-label="Música" hidden>
     <button id="volta" aria-label="Voltar ao repertório">‹<span> Repertório</span></button>
-    <div class="cab"><div class="quem"><h2 id="nome" tabindex="-1"></h2><p id="ficha"></p></div></div>
+    <div class="cab"><div class="quem"><h2 id="nome" tabindex="-1"></h2><p id="ficha"></p></div><button id="corrige" class="pil" aria-label="Editar a letra e a cifra" title="Editar a letra e a cifra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 .8-4L16.5 4.3a1.7 1.7 0 0 1 2.4 0l.8.8a1.7 1.7 0 0 1 0 2.4L9 18.2zM14.5 6.5l3 3"/></svg><span>Editar</span></button></div>
     <div class="area">
       <div id="video"><div id="quadro"></div><div id="diz" class="nota" role="status"></div>
         <div id="fim"><div id="trilhas"></div><p class="nota">O vídeo toca no player do YouTube e segue os <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Termos do YouTube</a> e a <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Política de Privacidade do Google</a>.</p></div>
@@ -36,6 +36,7 @@
         </div>
         <div id="folha" tabindex="0" role="region" aria-label="Texto da música"></div>
         <button id="pad" hidden><b id="padDiz"></b><small>Comece no tempo 1. Pare de bater quando estiver certo.</small></button>
+        <div id="edicao" hidden></div>
         <div id="alinha" role="group" aria-label="Alinhar a marcação com a música" hidden><button id="atrasa" title="A marcação está na frente da música">‹ Atrasar</button><p id="alinhaDiz" role="status"></p><button id="desfaz" aria-label="Desfazer o acerto" title="Desfazer o acerto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></svg></button><button id="adianta" title="A marcação está atrás da música">Adiantar ›</button></div>
       </section>
     </div>
@@ -68,7 +69,7 @@
 
   <footer><p class="feito"><span>Ferramenta da</span> <i class="mascote" aria-hidden="true"></i> <b class="imc"><i>i</i>Moisés-Conecta</b></p><p><b>RBK</b>: <span lang="en">Results, Business, Knowledge</span></p><p>Resultados, negócios e conhecimento</p></footer>
 </main>
-<div id="avisa" role="status" hidden><span></span><button aria-label="Fechar o aviso">×</button></div>
+<div id="avisa" role="status" hidden><span></span><button hidden></button><button aria-label="Fechar o aviso">×</button></div>
 <script type="module" src="repertorio.js"></script>
 </body>
 </html>

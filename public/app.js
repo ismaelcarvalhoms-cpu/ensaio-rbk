@@ -18,6 +18,7 @@ import { registra, fazendo, convidado, demonstracao } from './acesso.js';
 import { abreMicrofone } from './grava.js';
 import { naInternet, soOuvida, corrige, comCifra, emTexto } from './letra.js';
 import { editaLetra } from './editaletra.js';
+import { folhaDaMusica } from './folhamusica.js';
 import { decodifica, desembrulha, pacotesDe, temFaixas, pacote, aperta, solta as soltaFaixas, tiraPacote, abreFaixas, traz, temCofre, metades, esqueceMetades, paraDescidas } from './cofre.js';
 import { nuvem as abreNuvem } from './nuvem.js';
 import { igual as iguais, semLeitura } from './junta.js';
@@ -433,20 +434,29 @@ function fazLinhas() {
   $('#faixas').classList.toggle('separando', separando); if (gravando && gravando.id !== ult.id) fechaGrava(); $('#faixas').replaceChildren(...l, linhaAdiciona(), ...gravando ? [linhaGrava()] : []); linhasMarca(); pintaRevisa(); pintaSaida();
 }
 function refazLinhas() { fazLinhas(); pintaOndas(); isola(isoladas); pintaAjuste(); }
-/* O ganho extra de cada trilha: passa do volume da gravação, para destacar um instrumento no ensaio. Cada toque soma 3 dB; depois do 12, desliga */
+/* O ganho de cada trilha e da música inteira, em dB: soma ao volume, para destacar um instrumento ou acertar uma gravação baixa ou alta. O botão abre ali mesmo com o menos e o mais; tocar no número volta a zero */
+const emDb = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} dB`, GANHO = 12;
 function botaoGanho(id) {
-  const nome = MARCAS[id]?.nome || nomeDe(id), b = botao('', 'ganho', () => { extras[id] = ((extras[id] || 0) + 3) % 15; if (!extras[id]) delete extras[id]; pinta(); if (ctx) volumes(); contaMix(); const m = busca(ult.id); if (m) { anota({ ...m, extras: Object.keys(extras).length ? { ...extras } : undefined }); ult = busca(ult.id); } });
-  const pinta = () => { const v = extras[id] || 0; b.textContent = v ? `+${v} dB` : 'Ganho'; b.setAttribute('aria-pressed', !!v); b.setAttribute('aria-label', `Ganho extra: ${nome}, ${v ? `${v} decibéis a mais` : 'desligado'}`); b.title = v ? 'Tocar soma 3 dB; depois do 12, desliga' : 'Dar um ganho além do volume'; }; pinta(); return b;
+  const nome = id === 'geral' ? 'Música' : MARCAS[id]?.nome || nomeDe(id), g = cria('div', '', 'ganho'); let fecha = 0, segura = 0, mudou = false;
+  const abre = sim => { clearTimeout(fecha); g.classList.toggle('abre', sim); if (sim) fecha = setTimeout(() => abre(false), 6000); pinta(); };
+  const guardaGanho = () => { if (!mudou) return; mudou = false; contaMix(); const m = busca(ult.id); if (m) { anota({ ...m, extras: Object.keys(extras).length ? { ...extras } : undefined }); ult = busca(ult.id); } };
+  const poe = v => { v = Math.max(-GANHO, Math.min(GANHO, v)); if (v === (extras[id] || 0)) return; if (v) extras[id] = v; else delete extras[id]; mudou = true; abre(true); if (ctx) volumes(); };
+  const passo = (texto, d, diz) => { const b = botao(texto, '', e => { if (!e.detail) { poe((extras[id] || 0) + d); guardaGanho(); } }, `${diz} 1 decibel: ${nome}`), solta = () => { clearTimeout(segura); segura = 0; guardaGanho(); }; // segurar repete
+    b.onpointerdown = e => { if (e.button) return; solta(); const vai = espera => { poe((extras[id] || 0) + d); segura = setTimeout(() => vai(110), espera); }; vai(450); }; b.onpointerup = b.onpointerleave = b.onpointercancel = solta; b.oncontextmenu = e => e.preventDefault(); return b; };
+  const valor = botao('', 'valor', () => { if (!g.classList.contains('abre')) return abre(true); poe(0); guardaGanho(); }), menos = passo('−', -1, 'Diminuir'), mais = passo('+', 1, 'Aumentar');
+  const pinta = () => { const v = extras[id] || 0, aberto = g.classList.contains('abre'); valor.textContent = v || aberto ? emDb(v) : 'Ganho'; g.classList.toggle('vale', !!v); valor.setAttribute('aria-expanded', aberto); valor.setAttribute('aria-label', `Ganho: ${nome}, ${v ? `${Math.abs(v)} decibéis ${v > 0 ? 'a mais' : 'a menos'}` : 'zero'}`); valor.title = aberto ? 'Voltar a zero' : id === 'geral' ? 'Aumentar ou diminuir a música inteira' : 'Aumentar ou diminuir esta trilha'; menos.disabled = v <= -GANHO; mais.disabled = v >= GANHO; };
+  g.append(menos, valor, mais); pinta(); return g;
 }
-// Com ganho ligado, um limitador no fim segura os picos para o som não rasgar
-let limite = null; function protege() {
-  if (!geralNo || gravando?.fase === 'grava') return; const quer = Object.values(extras).some(v => v); if (quer === !!limite) return; geralNo.disconnect();
-  if (!quer) { limite = null; geralNo.connect(ctx.destination); return; } const c = ctx.createDynamicsCompressor(), g = ctx.createGain(); c.threshold.value = -4; c.knee.value = 0; c.ratio.value = 20; c.attack.value = .002; c.release.value = .12; g.gain.value = .8; geralNo.connect(c); c.connect(g); g.connect(ctx.destination); limite = c;
+// Com ganho para cima, um limitador no fim segura só os picos que passariam do máximo, para o som não rasgar (limite.js). Para baixo, nada entra no caminho
+let limite = null, pecaLimite = null; async function protege() {
+  const quer = () => gravando?.fase !== 'grava' && Object.values(extras).some(v => v > 0); if (!geralNo || gravando?.fase === 'grava' || quer() === !!limite) return;
+  if (!quer()) { limite.disconnect(); limite = null; geralNo.disconnect(); geralNo.connect(ctx.destination); return; } if (!await (pecaLimite ||= ctx.audioWorklet.addModule('limite.js').then(() => true, e => { console.warn(e); return false; })) || limite || !quer()) return;
+  limite = new AudioWorkletNode(ctx, 'limite', { outputChannelCount: [2] }); geralNo.disconnect(); geralNo.connect(limite); limite.connect(ctx.destination);
 }
 function fazLinha(id) {
   const nome = nomeDe(id); const li = document.createElement('li'), onda = document.createElement('div'), b = document.createElement('b'), so = document.createElement('button'), liga = document.createElement('button'), baixa = document.createElement('a');
   b.textContent = nome; liga.className = 'som'; liga.title = 'Ligar ou desligar'; liga.innerHTML = ICONE_SOM; liga.setAttribute('aria-pressed', 'true'); liga.setAttribute('aria-label', `Som: ${nome}`);
-  so.className = 'isola'; so.innerHTML = icone('M4 14v-2a8 8 0 0 1 16 0v2M5 14h.5a2 2 0 0 1 2 2v2.5a2 2 0 0 1-4 0V16A2 2 0 0 1 5 14ZM18.5 14h.5a2 2 0 0 1 1.5 2v2.5a2 2 0 0 1-4 0V16a2 2 0 0 1 2-2Z') + 'Isolar'; so.setAttribute('aria-label', `Isolar: ${nome}`); so.onclick = () => isola(isoladas.includes(id) ? isoladas.filter(x => x !== id) : [...isoladas, id]);
+  so.className = 'isola fone'; so.title = 'Isolar'; so.innerHTML = icone('M4 14v-2a8 8 0 0 1 16 0v2M5 14h.5a2 2 0 0 1 2 2v2.5a2 2 0 0 1-4 0V16A2 2 0 0 1 5 14ZM18.5 14h.5a2 2 0 0 1 1.5 2v2.5a2 2 0 0 1-4 0V16a2 2 0 0 1 2-2Z'); so.setAttribute('aria-label', `Isolar: ${nome}`); so.onclick = () => isola(isoladas.includes(id) ? isoladas.filter(x => x !== id) : [...isoladas, id]);
   liga.onclick = () => { if (isoladas.length) for (const x of trilhas()) ligadas[x] = isoladas.includes(x); ligadas[id] = !ligadas[id]; isola([]); };
   const vol = document.createElement('input'); vol.type = 'range'; vol.className = 'volume'; vol.max = 100; vol.value = niveis[id] ?? 100; vol.setAttribute('aria-label', `Volume: ${nome}`); vol.title = 'Volume'; vol.style.setProperty('--pos', `${vol.value}%`);
   vol.oninput = () => { niveis[id] = +vol.value; if (destaque) destaque.antes[id] = id === destaque.id ? niveis[id] : Math.min(100, niveis[id] * 2); vol.style.setProperty('--pos', `${vol.value}%`); volumes(); };
@@ -577,7 +587,7 @@ function abreCorte(sim) {
   pintaOndas();
 }
 // O volume geral é só de quem ouve: vale para todas as músicas neste aparelho e não muda o que se baixa ou envia
-let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; const forcaGeral = () => calado ? 0 : (alto / 100) ** 2;
+let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; const forcaGeral = () => calado ? 0 : (alto / 100) ** 2 * extra('geral');
 function volumeGeral() {
   const liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), pinta = () => { liga.setAttribute('aria-pressed', !calado); geral.classList.toggle('muda', calado); vol.style.setProperty('--pos', `${alto}%`); geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); };
   liga.type = 'button'; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', 'Som: Música'); liga.onclick = () => { calado = !calado; pinta(); };
@@ -586,7 +596,7 @@ function volumeGeral() {
 function linhaGeral() {
   geral = cria('li', '', 'geral'); const onda = cria('div', '', 'onda'), abre = botao('Cortar', 'isola corta', () => abreCorte(!cortando)); geral.dataset.id = 'geral'; abre.setAttribute('aria-expanded', !!cortando); if (cortando) abre.textContent = 'Pronto';
   onda.onclick = e => { if (e.target.closest('.alca')) return; const q = onda.getBoundingClientRect(), f = (e.clientX - q.left) / q.width; vaiPara(f * (mostraAte() - mostraDe()) + mostraDe()); };
-  geral.append(cria('b', 'Música'), onda); volumeGeral(); geral.append(botaoSaida(), abre); if (!cortando) return geral; geral.classList.add('aberta');
+  geral.append(cria('b', 'Música'), onda); volumeGeral(); geral.append(botaoSaida(), botaoGanho('geral'), abre); if (!cortando) return geral; geral.classList.add('aberta');
   const quadro = cria('div', '', 'pontas'); [['Começo', 0], ['Fim', 1]].forEach(([nome, k]) => {
     const alca = cria('div', '', 'alca'); alca.tabIndex = 0; alca.dataset.k = k; alca.setAttribute('role', 'slider'); alca.setAttribute('aria-label', nome); alca.setAttribute('aria-valuemin', 0); alca.setAttribute('aria-valuemax', Math.round(ult.dura));
     alca.onpointerdown = e => { e.preventDefault(); alca.setPointerCapture(e.pointerId); alca.onpointermove = m => { const q = onda.getBoundingClientRect(); ponta(k, (m.clientX - q.left) / q.width * ult.dura, false); }; alca.onpointerup = alca.onpointercancel = () => { alca.onpointermove = alca.onpointerup = alca.onpointercancel = null; poeCorte(k); }; };
@@ -837,7 +847,7 @@ const curto = id => NOMES[id]?.toLowerCase() || nomeDe(id), comClique = () => cl
 function resumoMix(x, m = ult) {
   const t = [], so = soEssas(x); if (so.length) t.push(`só ${emLista(so.map(curto))}`); else for (const id in NOMES) if (x.fora.includes(id) || !x.volumes[id]) t.push(`sem ${curto(id)}`); else if (x.volumes[id] < 100) t.push(`${curto(id)} ${x.volumes[id]}%`);
   if (!so.length) for (const id in m.minhas || {}) { const v = x.volumes[id] ?? 100; if (v && !x.fora.includes(id)) t.push(`com ${nomeDe(id, m)}${v < 100 ? ` ${v}%` : ''}`); }
-  if (x.extras) for (const id in x.extras) if (NOMES[id] || m.minhas?.[id]) t.push(`${curto(id)} +${x.extras[id]} dB`); if (x.semitons) t.push(`tom ${x.semitons > 0 ? '+' : '−'}${Math.abs(x.semitons)}`); if (x.vel !== 1) t.push(`velocidade ${Math.round(x.vel * 100)}%`); if (comClique()) t.push('com metrônomo'); if (comGuia()) t.push('com voz guia'); const r = t.join(', '); return r ? r[0].toUpperCase() + r.slice(1) : 'Igual à gravação';
+  if (x.extras) for (const id in x.extras) if (NOMES[id] || m.minhas?.[id]) t.push(`${curto(id)} ${emDb(x.extras[id])}`); if (x.semitons) t.push(`tom ${x.semitons > 0 ? '+' : '−'}${Math.abs(x.semitons)}`); if (x.vel !== 1) t.push(`velocidade ${Math.round(x.vel * 100)}%`); if (comClique()) t.push('com metrônomo'); if (comGuia()) t.push('com voz guia'); const r = t.join(', '); return r ? r[0].toUpperCase() + r.slice(1) : 'Igual à gravação';
 }
 function nomeMix(x) {
   const so = soEssas(x); if (so.length > 3) return `Mixagem ${(ult.mixes?.length || 0) + 1}`; if (so.length) return `Só ${emLista(so.map(curto))}`; const v = trilhas().map(id => [x.fora.includes(id) ? 0 : x.volumes[id] ?? 100, id]).sort((a, b) => b[0] - a[0]), mudas = v.filter(a => !a[0] && NOMES[a[1]]), com = v.filter(a => a[0] && !NOMES[a[1]]);
@@ -1054,6 +1064,7 @@ function pintaEspera(s) { // ainda sem letra: o que vai acontecer aqui, ou quant
     botao.textContent = ult.semVoz ? 'Tentar de novo' : 'Gerar letra com cifra'; botao.disabled = separando || !!e; botao.onclick = () => fazLetra(ult.id);
     c.append(cria('h2', ult.semVoz ? 'Não ouvi ninguém cantando' : 'A letra com cifra aparece aqui'), cria('p', 'O app ouve a voz, confere a letra na internet e põe cada acorde em cima da palavra certa. Você pode tocar a música enquanto isso.'));
     if (aviso) { const p = cria('p', aviso, 'falhou'); p.setAttribute('role', 'alert'); c.append(p); }
+    if (temAcorde() && !separando) c.append(botaoEditar('bt claro'));
     c.append(botao, cria('p', separando ? 'Dá para gerar quando a separação terminar.' : e ? `Gerando agora a de "${e.nome}". Depois dela, dá para gerar esta.` : 'Na primeira vez, baixa 250 MB. Use o Wi-Fi.', 'nota'));
   }
   s.replaceChildren(c); contaLetra();
@@ -1061,19 +1072,19 @@ function pintaEspera(s) { // ainda sem letra: o que vai acontecer aqui, ou quant
 $('#todasLetras').onclick = async () => { for (const m of musicas().filter(m => !m.letra && !m.semVoz)) if (!await fazLetra(m.id)) break; };
 const comoFoi = l => l.fonte === 'sua' ? 'Letra corrigida por você.' : l.fonte === 'internet' ? l.votos > 1 ? `Letra confirmada: ${l.votos} versões na internet iguais e parecidas com o que o app ouviu.` : `Só uma versão na internet se parece com a gravação${l.artista ? `, de ${l.artista}` : ''}. Confira de ouvido.` : l.semRede ? 'Não consegui consultar a internet. Esta é a letra que o app ouviu e pode ter erros.' : 'Não achei esta letra na internet. Esta é a que o app ouviu e pode ter erros.';
 function pintaLetra() {
-  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra'; linhaAgora = -1; if (!pronta && corrigindo) { corrigindo = false; folhaViva.sai(); } contaLetra(); $('#ouve').classList.toggle('editando', ve && corrigindo);
+  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra'; linhaAgora = -1; if (!podeEditar() && corrigindo) { corrigindo = false; folhaViva.sai(); } contaLetra(); $('#ouve').classList.toggle('editando', ve && corrigindo);
   $('#ouve').classList.toggle('vendo', ve); $('#ouve').classList.toggle('lendo', ve && pronta); $('#abaTrilhas').setAttribute('aria-pressed', !ve); $('#abaLetra').setAttribute('aria-pressed', ve);
-  $('#corrige').hidden = !ve || !pronta || corrigindo;
-  if (!ve) return s.replaceChildren(); if (!pronta) return pintaEspera(s); if (corrigindo) return folhaViva.pinta(s);
+  $('#corrige').hidden = !ve || !podeEditar() || corrigindo; $('#editaCifra').hidden = !podeEditar(); $('#editaCifra').textContent = L ? 'Editar a letra e a cifra' : 'Editar a cifra';
+  if (!ve) return s.replaceChildren(); if (corrigindo) return folhaViva.pinta(s); if (!pronta) return pintaEspera(s);
   const caixa = cria('div', '', 'linhas'), ac = ult.acordes || []; caixa.id = 'linhas'; rolagem(caixa);
-  const acorde = i => { const b = cria('button', nomeAcorde(ac[i]), 'ac'); b.setAttribute('aria-label', `Trocar o acorde ${b.textContent}`); b.onclick = e => { e.stopPropagation(); mexeu = Date.now(); abreEdicao('cifra', i); }; return b; };
+  const acorde = i => { const b = cria('button', nomeAcorde(ac[i]), 'ac'); b.setAttribute('aria-label', `Trocar o acorde ${b.textContent}`); b.onclick = e => { e.stopPropagation(); mexeu = Date.now(); abreEdicao(i); }; return b; };
   const versos = comCifra(L.linhas, ac); for (const [i, l] of versos.entries()) {
     if (l.t >= acaba() || (versos[i + 1]?.t ?? ult.dura) <= comeca()) continue; // ficou fora do corte
     const d = cria('div', '', 'verso'); d.dataset.t = l.t; d.onclick = () => vaiPara(Math.max(0, l.t - .3));
     if (l.palavras) for (const w of l.palavras) { const p = cria('span', '', 'pal'), c = cria('span', '', 'acs'); c.append(...w.ac.map(acorde)); p.append(c, cria('span', w.p)); d.append(p, ' '); } else { d.classList.add('so'); d.append(...l.ac.map(acorde)); }
     caixa.append(d);
   }
-  caixa.append(cria('p', `${comoFoi(L)} Toque em uma frase para ir até ela, ou em um acorde para trocar. O lápis edita a letra e a cifra.`, 'nota')); s.replaceChildren(caixa); segueLetra(agora());
+  caixa.append(cria('p', `${comoFoi(L)} Toque em uma frase para ir até ela, ou em um acorde para trocar. O lápis edita a letra e a cifra juntas.`, 'nota')); s.replaceChildren(caixa); segueLetra(agora());
 }
 function segueLetra(t) {
   const c = $('#linhas'); if (!c) return; const V = c.querySelectorAll('.verso'); let k = -1; while (k + 1 < V.length && +V[k + 1].dataset.t <= t + .15) k++;
@@ -1082,17 +1093,21 @@ function segueLetra(t) {
 }
 /* A edição na própria folha fica em editaletra.js */
 const rolagem = caixa => { for (const e of ['wheel', 'touchmove']) caixa.addEventListener(e, () => { mexeu = Date.now(); }, { passive: true }); };
+const temAcorde = () => !!ult?.acordes?.some(a => a[1] >= 0), podeEditar = () => (!!ult.letra || temAcorde()) && (!separando || !!ult.veio) && escrevendo?.id !== ult.id; // sem letra, dá para editar só a cifra
+const botaoEditar = classe => botao('Editar a cifra', classe, () => { poeAba('letra'); abreEdicao(); });
 const folhaViva = editaLetra({ cria, botao, app: {
-  musica: () => ult, nomeAcorde, nota, semTom: n => (n - semitons + 24) % 12, comeca, acaba, tocando: () => tocando, tocar: () => $('#toca').click(), volta5: () => pula(-5), desenho5: $('#volta5').innerHTML, vaiPara: t => vaiPara(t), segura: () => { mexeu = Date.now(); }, rolagem, avisa, fecha: () => fechaEdicao(), tudo: pintaTudo,
-  remarca: () => { linhaAgora = -1; for (const e of document.querySelectorAll('#linhas .on')) e.classList.remove('on'); segueLetra(agora()); },
-  guarda(campos, quieto) { const m = busca(ult.id); if (!m) return; anota({ ...m, ...campos, salva: 0 }); ult = busca(ult.id); if (quieto) return; if (campos.acordes) desenhaCifra(); else pintaLetra(); } } });
-function abreEdicao(modo, acorde) { fechaAviso(); corrigindo = true; folhaViva.abre(modo, acorde); pintaLetra(); }
-function fechaEdicao() { folhaViva.sai(); corrigindo = false; pintaLetra(); }
+  agora: () => agora(), tocando: () => tocando, tocar: () => $('#toca').click(), tocaDe: t => { vaiPara(t); if (!tocando && !espera) $('#toca').click(); }, volta5: () => pula(-5), desenho5: $('#volta5').innerHTML, vaiPara: t => vaiPara(t), segura: () => { mexeu = Date.now(); }, rolagem, avisa, fecha: () => fechaEdicao(), tudo: pintaTudo, dizTudo: 'Letra inteira e busca na internet', pinta: () => pintaLetra(),
+  nota: () => !ult.letra ? 'Toque em um acorde para trocar, ou segure e arraste. Para ter a letra junto, toque em Pronto e gere a letra com cifra.' : 'Toque na frase para ouvir. Toque de novo para mudar a letra. Segure o acorde para arrastar.',
+  remarca: () => { linhaAgora = -1; for (const e of document.querySelectorAll('#linhas .on')) e.classList.remove('on'); segueLetra(agora()); } } });
+const minhaFolha = () => folhaDaMusica({ musica: () => ult, nomeAcorde, nota, semTom: n => (n - semitons + 24) % 12, comeca, acaba, guarda(campos) { const m = busca(ult.id); if (!m) return; anota({ ...m, ...campos, salva: 0 }); ult = busca(ult.id); } });
+function abreEdicao(acorde) { fechaAviso(); corrigindo = true; folhaViva.abre(minhaFolha(), { id: acorde }); pintaLetra(); }
+function fechaEdicao() { folhaViva.sai(); corrigindo = false; if (ult.acordes) desenhaCifra(); else pintaLetra(); }
+$('#editaCifra').onclick = () => { poeAba('letra'); abreEdicao(); };
 // A letra inteira em um texto só, para colar de outro lugar, e as outras formas de achar a letra
-function pintaTudo(s, grava) {
+function pintaTudo(s, pronto) {
   const id = ult.id, L = ult.letra, t = cria('textarea'), nome = cria('input'), acha = cria('button', 'Buscar'), bem = cria('button', 'Ouvir com mais cuidado', 'pil'), ok = cria('button', 'Salvar a letra', 'bt'), r1 = cria('label', 'A letra inteira, uma frase por linha'), r2 = cria('label', 'Buscar de novo na internet, pelo nome'), linha = cria('div', '', 'busca'), antes = L.linhas.map(emTexto).join('\n');
   t.value = antes; nome.value = L.titulo || (semNome(ult) ? '' : doisNomes(ult)); r1.append(t); r2.append(nome); linha.append(r2, acha);
-  ok.onclick = () => t.value.trim() === antes ? abreEdicao('letra') : grava(corrige(t.value, L.linhas, 0, ult.dura));
+  ok.onclick = () => { const M = minhaFolha(), linhas = t.value.trim() === antes ? null : corrige(t.value, L.linhas, 0, ult.dura); pronto(linhas && (() => linhas.length ? M.todas(linhas) : M.apaga())); };
   acha.onclick = () => { fechaEdicao(); fazLetra(id, { denovo: true, nome: nome.value }); }; bem.onclick = () => { fechaEdicao(); fazLetra(id, { modelo: 'cuidado', nome: nome.value }); };
   s.append(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
 }
@@ -1144,7 +1159,7 @@ const pede = x => new Promise(ok => { if (!faxina) return ok({ erro: 'sem limpez
 let niveis = {}, destaque = null; let extras = {}; const extra = id => 10 ** ((extras[id] || 0) / 20), nivel = id => (niveis[id] ?? 100) / 100; // o volume que a pessoa escolheu para cada faixa, guardado com a música
 const reforcoAgora = () => isoladas.every(id => NOMES[id] && reforcos[id]) ? sobeJunto(isoladas.map(id => reforcos[id])) : 1;
 const volume = id => id === 'metro' ? forcaMetro() : id === 'guia' ? forcaGuia() : (isoladas.length ? isoladas.includes(id) && !limpo?.nos[id] ? reforcoAgora() : 0 : ligadas[id] ? 1 : 0) * nivel(id) ** 2 * extra(id);
-function volumes(quando = ctx?.currentTime) { const poe = (g, v) => { g.gain.cancelScheduledValues(quando); g.gain.setTargetAtTime(v, quando, .015); }; for (const id in ganhos) poe(ganhos[id], volume(id)); for (const id in limpo?.nos) poe(limpo.nos[id], reforcoAgora() * nivel(id) ** 2 * extra(id)); protege(); }
+function volumes(quando = ctx?.currentTime) { const poe = (g, v) => { g.gain.cancelScheduledValues(quando); g.gain.setTargetAtTime(v, quando, .015); }; for (const id in ganhos) poe(ganhos[id], volume(id)); for (const id in limpo?.nos) poe(limpo.nos[id], reforcoAgora() * nivel(id) ** 2 * extra(id)); if (geralNo) poe(geralNo, forcaGeral()); protege(); }
 function largaLimpo() { if (!limpo) return; const l = limpo; limpo = null; for (const no of Object.values(l.nos)) { no.gain.cancelScheduledValues(ctx.currentTime); no.gain.setTargetAtTime(0, ctx.currentTime, .015); } setTimeout(() => { for (const s of l.sons) { try { s.stop(); } catch {} } l.solta(); }, 150); }
 function isola(ids) {
   largaLimpo(); isoladas = [...ids]; // sempre uma lista nova: é por ela que a limpeza sabe se ainda vale
