@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leLista, leLinha, idVideo } from '../public/lista.js';
+import { leLista, leLinha, idVideo, linkVideo } from '../public/lista.js';
 import { lePortal, enderecoPortal, assinaPortal } from '../api/_portal.js';
 import { lerCifra, tomDaCifra } from '../public/cifrada.js';
 import { junta, tirou } from '../public/ligado.js';
@@ -24,6 +24,7 @@ test('do portal saem as músicas com os atributos, e nenhum nome de pessoa', asy
   } finally { globalThis.fetch = antes; }
   assert.equal(enderecoPortal('meu.pages.dev/x?y'), 'https://meu.pages.dev'); for (const s of ['http://a.dev', 'localhost', '127.0.0.1', '[::1]', 'https://a.dev:8080', 'x.internal']) assert.equal(enderecoPortal(s), '', s);
 });
+test('Abrir no YouTube leva o segundo em que a música está', () => { assert.equal(linkVideo('abcdefghijk', 83.7), 'https://youtu.be/abcdefghijk?t=83'); assert.equal(linkVideo('abcdefghijk', .4), 'https://youtu.be/abcdefghijk'); assert.equal(linkVideo('', 9), ''); });
 test('a cifra do portal muda de tom', () => { const c = '[Intro] E  B4\n\nE       B4\nDeus amou o mundo'; assert.equal(tomDaCifra(c), 'E'); assert.ok(JSON.stringify(lerCifra(c, 'E', 'F')).includes('C4')); });
 
 test('o repertório ligado segue o portal, e o acerto daqui vale até o portal mudar o mesmo item', () => {

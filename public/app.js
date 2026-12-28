@@ -926,9 +926,11 @@ let envio = null; // { id, mix, fim, corta, feito, falhou, link, ate }
 const diasPara = t => { const d = Math.max(1, Math.ceil((t - Date.now()) / DIA)); return d === 1 ? '1 dia' : `${d} dias`; }, diaMes = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 function pintaEnvio(diz = '') {
   const { link, falhou, feito, ate } = envio; $('#enviaTitulo').textContent = link ? 'Tudo pronto' : falhou ? 'Não deu para enviar' : 'Preparando o envio';
-  $('#enviaDiz').textContent = diz || (link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou} Se quiser mandar só o áudio, use Baixar.` : 'Preparando as trilhas');
-  $('#enviaCard').hidden = $('#enviaZap').hidden = !link; $('#enviaSobre').hidden = !!link; $('#enviaGif').hidden = !link || !cardGif; if (link) { $('#enviaZap').href = `https://wa.me/?text=${encodeURIComponent(convite(envio))}`; $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); }
-  $('#enviaVai').hidden = link ? !navigator.share : !falhou; $('#enviaVai').classList.toggle('claro', !!link); $('#enviaVai').textContent = link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
+  const comGif = !!link && !!cardGif && !envio.recusou, soLink = !!link && (!comGif || noPc.matches); // no computador, o WhatsApp Web só recebe o link
+  $('#enviaDiz').textContent = diz || (comGif ? `Vão juntos o card animado, a mensagem e o link, que vale até ${diaMes(ate)}.` : link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou} Se quiser mandar só o áudio, use Baixar.` : 'Preparando as trilhas');
+  $('#enviaCard').hidden = !link; $('#enviaZap').hidden = !soLink; $('#enviaSobre').hidden = !!link; $('#enviaZap').classList.toggle('claro', comGif); $('#enviaVai')[comGif ? 'after' : 'before']($('#enviaZap')); $('#enviaZap').textContent = comGif ? 'Usar o WhatsApp Web, só com o link' : 'Enviar pelo WhatsApp';
+  if (link) { $('#enviaZap').href = `https://wa.me/?text=${encodeURIComponent(convite(envio))}`; $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); const img = $('#enviaCard img'), src = comGif ? cardGif.url : 'marca/capa-pistas.jpg'; if (img.getAttribute('src') !== src) img.src = src; }
+  $('#enviaVai').hidden = link ? !navigator.share : !falhou; $('#enviaVai').classList.toggle('claro', !!link && !comGif); $('#enviaVai').textContent = comGif ? 'Enviar' : link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
   $('#enviaAnda').hidden = !!link || !!falhou; if (feito == null) $('#enviaAnda').removeAttribute('value'); else $('#enviaAnda').value = feito;
 }
 /* As trilhas são preparadas em silêncio, com poucos ajudantes, assim que a música abre. No toque em Enviar, se ainda faltar, entram todos e a letra espera.
@@ -947,12 +949,12 @@ function preparaTrilhas(id, quieto = false) {
 // Desistiu de enviar: o que falta continua sem pressa, e o próximo Enviar já encontra pronto
 const semPressa = () => { preparo?.usa(1); seguraLetra(false); };
 async function preparaLink(e) {
-  const { id, mix, fim } = e; e.falhou = '';
+  const { id, mix, fim } = e; e.falhou = ''; const gif = pegaGif().catch(x => console.warn(x)); // vem junto com as trilhas, para o botão já nascer certo
   try {
     Object.assign(e, await fazLink({ mix, fim, signal: e.corta.signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id),
       subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { e.feito = feito; if (envio === e) pintaEnvio(diz); } }));
   } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink ? x.message : 'Não consegui preparar as trilhas.'; }
-  if (envio !== e) return; pintaEnvio(); if (e.link) pegaGif().then(() => { if (envio === e) pintaEnvio(); }).catch(x => console.warn(x));
+  if (e.link) await Promise.race([gif, new Promise(ok => setTimeout(ok, 6000))]); if (envio === e) pintaEnvio();
 }
 // A mensagem que a pessoa recebe. O símbolo acompanha o instrumento que está na frente; o asterisco é o negrito do WhatsApp
 const SIMBOLO = { voz: '🎤', bateria: '🥁', baixo: '🎸', guitarra: '🎸', piano: '🎹' };
@@ -961,20 +963,18 @@ function convite({ id, mix, fim, link, ate }) {
   const som = [semNome(m) || !nome ? '' : `*${nome}*`, m.artista].filter(Boolean).join(' - ') + (fim ? ` (${fim})` : '');
   return `${SIMBOLO[frente] || '🎵'} Curta esse som que eu preparei para você no app Ensaio RBK!\n\n${som.trim() ? `🎶 ${som.trim()}\n\n` : ''}🎧 Toque para ouvir cada instrumento separado:\n${link}\n\n⏳ Disponível até ${diaMes(ate)}. Salve no seu celular!`;
 }
-/* Quem monta o card do link é o WhatsApp de quem envia, enquanto a mensagem está aberta para escrever. Pela janela de compartilhar do iPhone o texto
-   sai sem passar por ali e chega sem card; por isso o WhatsApp tem o seu próprio botão, que abre a conversa com a mensagem já escrita */
-function mandaLink() {
-  const e = envio;
-  navigator.share({ text: convite(e) }).then(() => { if (envio === e) $('#envia').close(); }, x => { if (x.name === 'AbortError') return; console.warn(x); if (envio === e) pintaEnvio('Não consegui abrir o envio. Toque de novo.'); });
-}
-/* O card em GIF, mudo e em repetição, leva a mensagem de legenda. Em vídeo ele chegava com botão de play. O arquivo precisa estar pronto antes do toque, senão o navegador recusa.
-   Só aparece onde dá para mandar arquivo */
-let cardGif = null;
+/* O envio leva sempre o card em GIF, mudo e em repetição, com a mensagem de legenda. O arquivo precisa estar pronto antes do toque, senão o navegador recusa.
+   Onde não dá para mandar arquivo, vai só o link. Aí quem monta o card é o WhatsApp de quem envia, enquanto a mensagem está aberta para escrever; pela janela de compartilhar
+   do iPhone o texto sai sem passar por ali e chega sem card, e por isso o WhatsApp tem o seu próprio botão, que abre a conversa com a mensagem já escrita */
+let cardGif = null; const noPc = matchMedia('(hover:hover) and (pointer:fine)');
 async function pegaGif() {
-  if (cardGif || !navigator.canShare) return; const { GIF } = await import('./cardgif.js'), f = new File([Uint8Array.from(atob(GIF), c => c.charCodeAt(0))], 'Ensaio RBK.gif', { type: 'image/gif' }); if (navigator.canShare({ files: [f], text: 'x' })) cardGif = f;
+  if (cardGif || !navigator.canShare) return; const { GIF } = await import('./cardgif.js'), f = new File([Uint8Array.from(atob(GIF), c => c.charCodeAt(0))], 'Ensaio RBK.gif', { type: 'image/gif' }); if (!cardGif && navigator.canShare({ files: [f], text: 'x' })) cardGif = Object.assign(f, { url: URL.createObjectURL(f) });
 }
-$('#enviaGif').onclick = () => navigator.share({ files: [cardGif], text: convite(envio) }).catch(x => { if (x.name === 'AbortError') return; console.warn(x); if (envio) pintaEnvio('Não consegui abrir o envio do card animado. Use Enviar pelo WhatsApp.'); });
-$('#enviaVai').onclick = () => envio.link ? mandaLink() : preparaLink(envio);
+function manda() {
+  const e = envio, comGif = !!cardGif && !e.recusou;
+  navigator.share({ ...comGif && { files: [cardGif] }, text: convite(e) }).then(() => { if (envio === e) $('#envia').close(); }, x => { if (x.name === 'AbortError') return; console.warn(x); if (envio !== e) return; if (comGif) e.recusou = true; pintaEnvio(comGif ? 'Este aparelho não deixou mandar o card animado. Envie só com o link.' : 'Não consegui abrir o envio. Toque de novo.'); });
+}
+$('#enviaVai').onclick = () => envio.link ? manda() : preparaLink(envio);
 $('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; semPressa(); };
 $('#mandaMix').onclick = async () => {
   preparaTrilhas(ult.id); const n = await nomeiaMix('Enviar a música', 'Enviar'); if (!n || envio || !busca(n.id)) return semPressa();
