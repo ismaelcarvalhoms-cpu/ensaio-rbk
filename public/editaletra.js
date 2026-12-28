@@ -1,85 +1,94 @@
-// A edição da letra e da cifra na própria folha. Em Letra, tocar na frase abre a escrita ali mesmo; em Cifra, tocar na palavra põe um acorde, tocar no acorde troca, e segurar e arrastar leva para outro lugar.
-// Tudo se guarda na hora, e a seta desfaz. Só a tela; as contas da hora de cada palavra e de cada acorde ficam em letra.js.
-import { emTexto, trocaFrase, comCifra, insere, horaNaPalavra, horaDepois, moveAcorde, levaAcorde, tiraAcorde, leAcorde, limpo } from './letra.js';
-import { TIPOS } from './acordes.js';
-const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, DESFAZ = icone('M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4'), LIXO = icone('M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5'), MAIS = icone('M5 12h.01M12 12h.01M19 12h.01'), VAI = { '-1': icone('m14 6-6 6 6 6'), 1: icone('m10 6 6 6-6 6') };
-const FEITIOS = ['', 'm', '7', 'm7', '7M', '4', '9', '°', 'm7(b5)'], tipoDe = a => typeof a[2] === 'string' ? a[2] : TIPOS[a[2]][0];
+// A edição da letra e da cifra juntas, na própria folha, com a cara que ela já tem. Tocar na frase toca aquele trecho e mostra onde dá para mexer; tocar de novo abre a escrita ali mesmo.
+// Tocar em um acorde troca, segurar e arrastar leva para outro lugar, e o + em cima da palavra põe um novo.
+// Tudo se guarda na hora, e as setas desfazem e refazem. Aqui fica só a tela. Quem lê e grava é a folha: folhamusica.js nas músicas separadas, folhatexto.js nas do repertório.
+import { leAcorde, limpo } from './letra.js';
+const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, DESFAZ = icone('M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4'), REFAZ = icone('m16 5 4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h4'), DENOVO = icone('M4.500 12a7.500 7.500 0 1 0 2.200-5.300L4.500 9M4.500 4v5h5'), LIXO = icone('M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5'), MAIS = icone('M5 12h.01M12 12h.01M19 12h.01'), VAI = { '-1': icone('m14 6-6 6 6 6'), 1: icone('m10 6 6 6-6 6') };
+const FEITIOS = ['', 'm', '7', 'm7', '7M', '4', '9', '°', 'm7(b5)'];
 
-/* app: o que a edição usa do app.js. musica(): a que está aberta. guarda(campos, quieto): grava nela e, sem quieto, pinta a tela de novo. tudo(s): a tela com a letra inteira, a busca e a escuta com cuidado */
+/* app: o que a edição usa da página. pinta(): pinta a tela de novo. tudo(s, pronto): a tela com o texto inteiro; pronto(mudança) grava e volta para a folha. dizTudo: o nome dela.
+   horaDe(i): o segundo da linha, onde a folha não sabe. tocaDe(t): toca dali. mudo(): não há o que tocar. nota(): a frase do alto. agora(): o segundo da música, ou null onde a cifra não tem hora */
 export function editaLetra({ cria, botao, app }) {
-  let modo = '', frase = null, sel = null, volta = [], outro = false, erro = '', caixa = null, folha = null, painel = null, desfaz = null, espera = 0, primeira = 0, leva = null, soltou = 0;
-  // frase: { i, nova, texto: como estava, campo, linha }. sel: { a: o acorde, era, eram } ou { t: a hora do que vai entrar, titulo }
-  const linhas = () => app.musica().letra?.linhas || [], acordes = () => app.musica().acordes || [], nome = a => app.nomeAcorde(a), fim = () => app.musica().dura;
+  let M = null, modo = '', frase = null, sel = null, volta = [], frente = [], outro = false, erro = '', caixa = null, folha = null, painel = null, viva = -1, setas = [], espera = 0, leva = null, soltou = 0;
+  // viva: a linha tocada por último, a única com os + e os botões. frase: { i, nova, titulo, texto: como estava, campo, linha }. sel: { id: o acorde, era } ou { onde: { alvo }, { depois } ou { t }, titulo }
   const icon = (svg, diz, faz, classe = '') => { const b = botao('', classe, faz, diz); b.innerHTML = svg; b.title = diz; return b; };
   const segura = b => { b.onmousedown = e => e.preventDefault(); return b; }; // tocar aqui não fecha o teclado
-  function grava(campos, quieto) {
-    const { letra, acordes: ac, minhaCifra } = app.musica(); volta.push({ letra, ...'acordes' in campos && { acordes: ac, minhaCifra } }); if (volta.length > 60) volta.shift(); if (desfaz) desfaz.disabled = false; app.guarda(campos, quieto);
-  }
-  const gravaLinhas = (l, quieto) => grava({ letra: { ...app.musica().letra, linhas: l, fonte: 'sua' } }, quieto), gravaAcordes = l => grava({ acordes: l, minhaCifra: 1 });
-  function apagouTudo() { const { letra } = app.musica(); modo = ''; volta = []; app.guarda({ letra: undefined }); app.avisa('A letra foi apagada', 'Desfazer', () => app.guarda({ letra }), 15000); }
+  const pintaSetas = () => { if (setas[0]) { setas[0].disabled = !volta.length; setas[1].disabled = !frente.length; } };
+  // Uma mudança que dá para desfazer. A folha devolve null ou false quando nada muda
+  function faz(op) { const s = M.estado(), r = op(); if (r === null || r === false) return r; volta.push(s); if (volta.length > 60) volta.shift(); frente = []; pintaSetas(); return r; }
+  function anda1(de, para) { fechaFrase(); const s = de.pop(); if (!s) return repinta(); para.push(M.estado()); sel = null; M.volta(s); app.pinta(); }
+  function apagouTudo() { const s = M.estado(), f = M; frase = null; faz(() => M.apaga()); app.avisa('A letra foi apagada', 'Desfazer', () => { f.volta(s); app.pinta(); }, 15000); app.pinta(); }
 
   /* A escrita de uma frase */
-  // Guarda o que está escrito, sem fechar. Devolve quantas linhas da letra ficaram no lugar desta
+  const escrito = () => { const t = frase.campo.value.trim(); return frase.titulo && t ? `[${t.replace(/[[\]]/g, '')}]` : t; };
+  // Guarda o que está escrito, sem fechar. Devolve quantas linhas ficaram no lugar desta
   function guardaFrase() {
-    const { i, nova, campo } = frase, agora = campo.value; if (nova ? !agora.trim() : agora.trim() === emTexto(linhas()[i] || [])) return +!nova;
-    const r = trocaFrase(linhas(), i, agora, nova, fim()); if (r.n) { gravaLinhas(r.linhas, true); frase.nova = false; } else if (r.linhas.length) gravaLinhas(r.linhas, true); else { frase = null; apagouTudo(); } return r.n;
+    const { i, nova, campo } = frase; if (nova ? !campo.value.trim() : campo.value.trim() === M.texto(i)) return +!nova; let n = 0;
+    faz(() => { n = M.troca(i, escrito(), nova); return n >= 0 && null !== n; }); if (n < 0) { apagouTudo(); return 0; } if (n) frase.nova = frase.titulo = false; return n;
   }
   function fechaFrase() {
     clearTimeout(espera); if (!frase) return 1; const { i, texto } = frase, n = guardaFrase(); if (!frase) return 0; const nova = frase.nova; frase = null; if (n !== 1 || nova || !texto) return n;
-    const chave = l => limpo(emTexto(l)), era = limpo(texto), agora = emTexto(linhas()[i]); if (chave(linhas()[i]) === era && agora === texto) return n; const iguais = linhas().filter((l, k) => k !== i && chave(l) === era && emTexto(l) !== agora).length;
-    if (iguais) app.avisa(iguais > 1 ? `Há mais ${iguais} frases iguais` : 'Há outra frase igual', 'Mudar também', () => { fechaFrase(); let l = linhas(); for (let k = 0; k < l.length; k++) if (chave(l[k]) === era) l = trocaFrase(l, k, agora, false, fim()).linhas; gravaLinhas(l); }, 12000);
+    const era = limpo(texto), agora = M.texto(i); if (agora === texto) return n; const iguais = () => M.frases().filter(f => !f.tipo && f.i !== i && limpo(f.texto) === era && f.texto !== agora), q = iguais().length;
+    if (q) app.avisa(q > 1 ? `Há mais ${q} frases iguais` : 'Há outra frase igual', 'Mudar também', () => { if (!modo) return; fechaFrase(); faz(() => { for (const f of iguais()) M.troca(f.i, agora); }); repinta(); }, 12000);
     return n;
   }
-  function abreFrase(i, em, nova = false) {
-    if (modo !== 'letra') return; sel = null; const l = linhas()[i]; if (!nova && !l) return; const texto = nova ? '' : emTexto(l); frase = { i, nova, texto, campo: null }; repinta();
-    const { campo, linha } = frase; app.segura(); caixa.scrollTo({ top: Math.max(0, linha.offsetTop - 70) }); campo.focus({ preventScroll: true }); const c = em ?? texto.length; campo.setSelectionRange(c, c); if (!nova && !app.tocando()) app.vaiPara(Math.max(0, l[0][0] - .3));
+  function abreFrase(i, em, nova = false, titulo = false) {
+    if (modo !== 'folha') return; sel = null; viva = i; const texto = nova ? '' : M.texto(i); if (!nova && !texto) return repinta(); frase = { i, nova, titulo, texto, campo: null }; repinta();
+    const { campo } = frase; app.segura(); mostraFrase(); campo.focus({ preventScroll: true }); const c = em ?? texto.length; campo.setSelectionRange(c, c); const t = nova ? undefined : M.hora(i); if (t !== undefined && !app.tocando()) app.vaiPara(Math.max(0, t - .3));
   }
-  const cresce = c => { c.style.height = 'auto'; c.style.height = `${c.scrollHeight}px`; };
+  const cresce = c => { c.style.height = 'auto'; c.style.height = `${c.scrollHeight}px`; }, mostraFrase = () => caixa.scrollTo({ top: Math.max(0, frase.linha.offsetTop - 70) });
   // Enter, ou um texto colado com várias linhas: tudo menos o último pedaço vira frase pronta, e a escrita segue no último, com o teclado aberto
   function divide() {
-    const { campo, linha } = frase, p = campo.value.split(/\r?\n/), resto = p.pop().trim(), prontas = p.map(x => x.trim()).filter(limpo); campo.value = resto; if (!prontas.length) return cresce(campo);
-    const { i, nova } = frase, todas = [...prontas, ...limpo(resto) ? [resto] : []].join('\n'), r = trocaFrase(linhas(), i, todas, nova, fim()); if (r.n !== 1 || nova || todas !== emTexto(linhas()[i])) gravaLinhas(r.linhas, true);
-    const k = limpo(resto) ? r.n - 1 : r.n; for (let q = 0; q < k; q++) linha.before(umaFrase(r.linhas[i + q])); Object.assign(frase, { i: i + k, nova: !limpo(resto), texto: '' }); if (!frase.nova) linha.dataset.t = r.linhas[i + k][0][0]; app.remarca(); campo.setSelectionRange(0, 0); cresce(campo); caixa.scrollTo({ top: Math.max(0, linha.offsetTop - 70) });
+    const { campo, i, nova, titulo } = frase, p = campo.value.split(/\r?\n/), resto = p.pop().trim(), prontas = p.map(x => x.trim()).filter(limpo), segue = !!limpo(resto); campo.value = resto; if (!prontas.length) return cresce(campo);
+    if (titulo) prontas[0] = `[${prontas[0].replace(/[[\]]/g, '')}]`; const todas = [...prontas, ...segue ? [resto] : []].join('\n'); let n = 1; if (nova || todas !== M.texto(i)) faz(() => { n = M.troca(i, todas, nova); });
+    viva = -1; Object.assign(frase, { i: i + (segue ? n - 1 : n), nova: !segue, titulo: false, texto: '' }); renova(0);
   }
-  // Apagar no começo da frase junta com a de cima
+  // Apagar no começo da frase, ou o botão, junta com a de cima
+  const deCima = () => { const a = M.frases().filter(f => f.i < frase.i && f.tipo !== 'vazio').at(-1); return a && !a.tipo && !a.fora ? a.i : -1; };
   function junta() {
-    const { i, campo, linha } = frase, antes = linha.previousElementSibling; if (!antes?.classList.contains('verso')) return; const n = guardaFrase(); if (!frase) return; const l = linhas(), onde = emTexto(l[i - 1]).length, meio = n && !frase.nova ? l[i] : [];
-    if (meio.length) gravaLinhas([...l.slice(0, i - 1), [...l[i - 1], ...meio], ...l.slice(i + 1)], true); antes.remove(); Object.assign(frase, { i: i - 1, nova: false, texto: '' }); linha.dataset.t = l[i - 1][0][0]; app.remarca(); campo.value = emTexto(linhas()[i - 1]); const c = onde + !!meio.length; campo.setSelectionRange(c, c); cresce(campo);
+    const j = deCima(); if (j < 0) return; const n = guardaFrase(); if (!frase) return; const onde = M.texto(j).length, meio = n && !frase.nova; if (meio) faz(() => M.junta(j, frase.i)); Object.assign(frase, { i: j, nova: false, titulo: false, texto: '' }); frase.campo.value = M.texto(j); renova(onde + +meio);
   }
-  function escrita(l) {
-    const d = cria('div', '', 'verso escrita'), c = cria('textarea'), acoes = cria('div', '', 'faz'); d.dataset.t = l?.[0][0] ?? linhas()[frase.i - 1]?.at(-1)[0] ?? 0; c.rows = 1; c.value = frase.texto; c.setAttribute('aria-label', 'Escrever a frase'); c.placeholder = 'Escreva a frase'; c.autocapitalize = 'sentences'; c.enterKeyHint = 'enter';
+  // Refaz a folha em volta da escrita, que fica no lugar para o teclado não fechar
+  function renova(em) { const { linha, campo } = frase, l = fazFolha(true), k = l.indexOf(linha); for (const e of [...caixa.children]) if (e !== linha) e.remove(); linha.before(...l.slice(0, k)); linha.after(...l.slice(k + 1)); pintaAcoes(); app.remarca(); campo.focus({ preventScroll: true }); campo.setSelectionRange(em, em); cresce(campo); mostraFrase(); }
+  function escrita() {
+    const d = cria('div', '', 'verso escrita'), c = cria('textarea'); c.rows = 1; c.value = frase.texto; c.setAttribute('aria-label', frase.titulo ? 'Escrever o título da parte' : 'Escrever a frase'); c.placeholder = frase.titulo ? 'Refrão' : 'Escreva a frase'; c.autocapitalize = 'sentences'; c.enterKeyHint = 'enter';
     c.oninput = () => c.value.includes('\n') ? divide() : cresce(c);
-    c.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); fechaFrase(); repinta(); } else if (e.key === 'Backspace' && !c.selectionStart && !c.selectionEnd && frase.i) { e.preventDefault(); junta(); } };
-    c.onblur = () => { clearTimeout(espera); espera = setTimeout(() => { if (frase?.campo !== c || document.activeElement === c) return; fechaFrase(); repinta(); }, 400); }; // trocar de aplicativo não fecha: dá para copiar de lá e colar aqui
-    const toca = segura(icon('<i></i>', 'Tocar ou pausar', app.tocar, 'redondo tocaAqui')), volta5 = segura(icon(app.desenho5, 'Voltar 5 segundos', app.volta5, 'redondo')); // o painel de tocar some com o teclado aberto
-    acoes.append(volta5, toca, segura(botao('Nova abaixo', 'texto', () => { c.focus(); c.value += '\n'; divide(); })), segura(botao('Apagar', 'texto', () => { c.value = ''; fechaFrase(); repinta(); }, 'Apagar a frase')), segura(botao('Pronto', 'texto', () => { fechaFrase(); repinta(); }, 'Guardar a frase')));
-    d.append(c, acoes); frase.campo = c; frase.linha = d; return d;
+    c.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); fechaFrase(); repinta(); } else if (e.key === 'Backspace' && !c.selectionStart && !c.selectionEnd && deCima() >= 0) { e.preventDefault(); junta(); } };
+    const fecha = () => { clearTimeout(espera); espera = setTimeout(() => { if (frase?.campo !== c || document.activeElement === c) return; fechaFrase(); repinta(); }, 400); }; c.onblur = fecha; // trocar de aplicativo não fecha: dá para copiar de lá e colar aqui
+    frase.campo = c; frase.linha = d; d.append(cria('div', '', 'rola acima'), c, cria('div', '', 'faz'), cria('div', '', 'rola faz2')); pintaAcoes(); return d;
   }
+  function pintaAcoes() {
+    const { linha, campo: c, i, nova } = frase, [acima, , acoes, mais] = linha.children, t = M.hora(nova ? i - 1 : i); if (t !== undefined) linha.dataset.t = t; const ac = nova ? [] : M.cifra().find(l => l.i === i)?.palavras?.flatMap(p => p.ac.filter(a => a.id !== undefined)) || [];
+    acima.replaceChildren(...ac.map(a => segura(botao(a.nome, 'ac', () => comFechada(() => escolheAcorde(a.id)), `Trocar o acorde ${a.nome}`)))); acima.hidden = !ac.length;
+    const texto = (nome, f, diz) => segura(botao(nome, 'texto', f, diz)), titulo = M.titulos && M.frases().find(f => f.i === i)?.tipo === 'parte';
+    acoes.replaceChildren(...!app.mudo?.() ? [segura(icon(app.desenho5, 'Voltar 5 segundos', app.volta5, 'redondo')), segura(icon('<i></i>', 'Tocar ou pausar', app.tocar, 'redondo tocaAqui'))] : [], // o painel de tocar some com o teclado aberto
+      ...titulo || frase.titulo ? [] : [texto('Pôr acorde', () => { const k = c.value.slice(0, c.selectionStart).trimStart().split(/\s+/).length - 1, antes = frase.i; comFechada(() => escolhePalavra(antes, k)); }, 'Pôr um acorde na palavra do cursor')], texto('Pronto', () => { fechaFrase(); repinta(); }, 'Guardar a frase'));
+    mais.replaceChildren(texto('Dividir aqui', () => { const p = c.selectionStart; c.value = `${c.value.slice(0, p)}\n${c.value.slice(p)}`; divide(); }, 'Dividir a frase no cursor'), ...deCima() >= 0 ? [texto('Juntar com a de cima', junta)] : [], texto('Nova abaixo', () => { c.value += '\n'; divide(); }), ...M.titulos && !nova && !titulo ? [texto('Título acima', () => { const k = frase.i, n = fechaFrase(); if (modo) n ? abreFrase(k, 0, true, true) : repinta(); }, 'Pôr um título de parte acima, como Refrão')] : [], texto('Apagar', () => { c.value = ''; fechaFrase(); repinta(); }, 'Apagar a frase'));
+  }
+  // Guarda a escrita aberta antes de mexer em outra coisa. k: a linha ou o acorde de que o toque fala, que pode ter mudado de número
+  function comFechada(f) { fechaFrase(); if (modo === 'folha') f(); }
+  function depoisDe(i) { if (!frase) return i; const antes = frase.i, nova = frase.nova, n = fechaFrase(); return i > antes || nova && i >= antes ? i + n - +!nova : i; }
   // Em qual letra o dedo tocou, para o cursor já nascer ali
   const letraEm = (e, d) => { const r = document.caretRangeFromPoint?.(e.clientX, e.clientY), p = r ? [r.startContainer, r.startOffset] : (q => q && [q.offsetNode, q.offset])(document.caretPositionFromPoint?.(e.clientX, e.clientY)); return p && p[0].nodeType === 3 && d.contains(p[0]) ? p[1] : undefined; };
-  function umaFrase(l) {
-    const d = cria('button', emTexto(l), 'verso'); d.type = 'button'; d.dataset.t = l[0][0];
-    d.onclick = e => { const em = e.detail ? letraEm(e, d) : undefined, todas = [...caixa.querySelectorAll('.verso')], p = todas.indexOf(d), aberta = frase ? todas.indexOf(frase.linha) : -1, n = fechaFrase(); if (modo) abreFrase(primeira + p + (aberta >= 0 && p > aberta ? n - 1 : 0), em); }; return d;
-  }
 
   /* Os acordes */
-  function escolheAcorde(a) { const ac = acordes(); if (!ac[a]) return; outro = false; erro = ''; const era = nome(ac[a]); sel = { a, era }; olha(ac[a][0]); }
-  function escolhePalavra(w, p) { const t = horaNaPalavra(linhas(), acordes(), w); outro = false; erro = ''; sel = { t: t ?? p.t, w, titulo: `Acorde em “${p.p}”` }; olha(p.t); }
-  function olha(t) { app.segura(); if (!app.tocando()) app.vaiPara(Math.max(0, t - .3)); repinta(); caixa.querySelector('.marcado')?.scrollIntoView({ block: 'nearest' }); }
-  function poe(valor) { // valor: [fundamental, tipo, baixo], no tom da gravação
-    erro = ''; const ac = acordes(); if (sel.a === undefined) { const r = insere(ac, sel.t, valor); sel = { a: r.i, era: '' }; return gravaAcordes(r.acordes); }
-    if (nome(ac[sel.a]) === nome([0, ...valor])) return repinta(); gravaAcordes(ac.map((a, k) => k === sel.a ? [a[0], ...valor] : a));
+  const linhaDo = id => M.cifra().find(l => (l.palavras?.flatMap(p => p.ac) || l.ac || []).some(a => a.id === id))?.i ?? -1;
+  function escolheAcorde(id) { if (M.nome(id) === undefined) return repinta(); viva = linhaDo(id); outro = false; erro = ''; sel = { id, era: M.nome(id) }; olha(M.horaDo(id)); }
+  function escolhePalavra(i, k) { const p = M.cifra().find(l => l.i === i)?.palavras?.[k]; if (!p) return repinta(); const a = p.ac.find(a => a.id !== undefined); if (a) return escolheAcorde(a.id); viva = i; escolheOnde({ alvo: p.alvo }, `Acorde em “${p.p}”`, p.t); }
+  function escolheOnde(onde, titulo, t) { outro = false; erro = ''; sel = { onde, titulo }; olha(t); }
+  function olha(t) { app.segura(); if (t !== undefined && !app.tocando()) app.vaiPara(Math.max(0, t - .3)); repinta(); caixa?.querySelector('.marcado')?.scrollIntoView({ block: 'nearest' }); }
+  function poe(nome) {
+    erro = ''; if (sel.id === undefined) { const id = faz(() => M.poe(sel.onde, nome)); if (id === null) erro = 'Não cabe outro acorde neste lugar.'; else sel = { id, era: '' }; } else if (M.nome(sel.id) !== nome) faz(() => M.trocaAcordes([sel.id], nome)); repinta();
   }
-  function anda(d) { const r = moveAcorde(linhas(), acordes(), sel.a, d, app.comeca(), app.acaba()); if (!r) return; sel.a = r.i; app.segura(); gravaAcordes(r.acordes); caixa.querySelector('.marcado')?.scrollIntoView({ block: 'nearest' }); }
+  function anda(d) { const id = faz(() => M.anda(sel.id, d)); if (id === null) return; sel.id = id; app.segura(); repinta(); caixa.querySelector('.marcado')?.scrollIntoView({ block: 'nearest' }); }
   /* Segurar e arrastar um acorde. O dedo parado um instante, ou andando de lado, pega o acorde; andando para cima ou para baixo, rola a folha.
-     leva: { i, chip, id, x, y, dedo, pegou, alvos, alvo, fantasma } */
+     leva: { i: o acorde, chip, id: o dedo, x, y, dedo, pegou, alvos, alvo, fantasma } */
   function pega(e, i, chip) {
-    if (e.button || leva) return; const l = leva = { i, chip, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, dedo: e.pointerType !== 'mouse', rola: false }; try { chip.setPointerCapture(l.id); } catch {}
+    if (e.button || leva || frase) return; const l = leva = { i, chip, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, dedo: e.pointerType !== 'mouse', rola: false }; try { chip.setPointerCapture(l.id); } catch {}
     if (l.dedo) l.relogio = setTimeout(() => leva === l && !l.rola && ergue(), 220); chip.onpointermove = e => e.pointerId === l.id && mexe(e); chip.onpointerup = e => e.pointerId === l.id && solta(true); chip.onpointercancel = e => e.pointerId === l.id && solta(false);
   }
   function ergue() {
     const l = leva; clearTimeout(l.relogio); l.pegou = true; const c = caixa.getBoundingClientRect(); // os lugares não mudam enquanto arrasta: mede uma vez, contando da folha
-    l.alvos = [...caixa.querySelectorAll('.pal,.verso.so')].map(el => { const r = el.getBoundingClientRect(), acs = [...el.querySelectorAll('.ac')].filter(a => a !== l.chip).map(a => { const q = a.getBoundingClientRect(); return { i: +a.dataset.i, x: q.left + q.width / 2, cima: q.top - c.top + caixa.scrollTop, baixo: q.bottom - c.top + caixa.scrollTop }; }); return { el, w: el.dataset.w === undefined ? -1 : +el.dataset.w, a: r.left, z: r.right, cima: r.top - c.top + caixa.scrollTop, baixo: r.bottom - c.top + caixa.scrollTop, acs }; });
+    l.alvos = [...caixa.querySelectorAll('[data-alvo]')].map(el => { const r = el.getBoundingClientRect(), acs = [...el.querySelectorAll('.ac')].filter(a => a !== l.chip).map(a => { const q = a.getBoundingClientRect(); return { i: +a.dataset.i, x: q.left + q.width / 2, cima: q.top - c.top + caixa.scrollTop, baixo: q.bottom - c.top + caixa.scrollTop }; }); return { el, w: el.dataset.alvo, a: r.left, z: r.right, cima: r.top - c.top + caixa.scrollTop, baixo: r.bottom - c.top + caixa.scrollTop, acs }; });
     l.fantasma = cria('div', l.chip.textContent, 'arrasta'); document.body.append(l.fantasma); l.chip.classList.add('saiu'); caixa.classList.add('levando'); navigator.vibrate?.(12); onde(); const passo = () => { if (leva !== l) return; const c = caixa.getBoundingClientRect(), v = l.y < c.top + 50 ? l.y - c.top - 50 : l.y > c.bottom - 50 ? l.y - c.bottom + 50 : 0; if (v) { caixa.scrollTop += Math.max(-12, Math.min(12, v / 4)); onde(); } requestAnimationFrame(passo); }; requestAnimationFrame(passo);
   }
   function onde() {
@@ -94,67 +103,68 @@ export function editaLetra({ cria, botao, app }) {
   }
   function solta(vale) {
     const l = leva; if (!l) return; clearTimeout(l.relogio); leva = null; l.chip.onpointermove = l.chip.onpointerup = l.chip.onpointercancel = null; if (l.pegou || l.rola) soltou = Date.now(); if (!l.pegou) return; l.fantasma.remove();
-    const ac = acordes(), r = vale && l.alvo && ac[l.i] ? levaAcorde(linhas(), ac, l.i, l.alvo.w, l.alvo.junto, l.alvo.lado) : null; if (!r) return repinta(); if (sel) { sel = { a: r.i, era: nome(r.acordes[r.i]) }; outro = false; } gravaAcordes(r.acordes);
+    const id = vale && l.alvo && M.nome(l.i) !== undefined ? faz(() => M.leva(l.i, l.alvo.w, l.alvo.junto, l.alvo.lado)) : null; if (id !== null && sel) { sel = { id, era: M.nome(id) }; outro = false; } repinta();
   }
   function fechaPainel() { sel = null; repinta(); }
   function pintaPainel() {
-    painel.hidden = !sel; if (!sel) return painel.replaceChildren(); const rolagens = [...painel.querySelectorAll('.rola')].map(e => e.scrollLeft), ac = acordes(), este = sel.a === undefined ? null : ac[sel.a], topo = cria('div', '', 'topo');
-    const ficha = (texto, valor, ligada, diz) => { const b = botao(texto, 'ficha', () => poe(valor), diz); b.setAttribute('aria-pressed', !!ligada); return b; };
+    painel.hidden = !sel; if (!sel) return painel.replaceChildren(); const rolagens = [...painel.querySelectorAll('.rola')].map(e => e.scrollLeft), ac = M.acordes(), { id } = sel, este = id === undefined ? '' : M.nome(id), topo = cria('div', '', 'topo');
+    const ficha = (texto, nome, ligada) => { const b = botao(texto, 'ficha', () => poe(nome)); b.setAttribute('aria-pressed', !!ligada); return b; };
     if (este) {
-      const n = cria('input'); n.value = nome(este); n.setAttribute('aria-label', 'Nome do acorde. Dá para escrever'); n.autocapitalize = 'characters'; n.spellcheck = false; n.autocomplete = 'off'; n.enterKeyHint = 'done'; n.onfocus = () => n.select(); n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
-      n.onchange = () => { const x = n.value.trim() && leAcorde(n.value); if (!x || x[0] < 0) { erro = 'Não entendi. Escreva como G, F#m7 ou C/E.'; return repinta(); } poe([app.semTom(x[0]), x[1], x[2] < 0 ? -1 : app.semTom(x[2])]); };
+      const n = cria('input'); n.value = este; n.setAttribute('aria-label', 'Nome do acorde. Dá para escrever'); n.autocapitalize = 'characters'; n.spellcheck = false; n.autocomplete = 'off'; n.enterKeyHint = 'done'; n.onfocus = () => n.select(); n.onkeydown = e => { if (e.key === 'Enter') n.blur(); };
+      n.onchange = () => { const x = M.valida(n.value); if (!x) { erro = 'Não entendi. Escreva como G, F#m7 ou C/E.'; return repinta(); } poe(x); };
       const mover = cria('div', '', 'mover'); mover.append(icon(VAI[-1], 'Levar para a palavra de antes', () => anda(-1)), cria('span', 'Mover'), icon(VAI[1], 'Levar para a palavra seguinte', () => anda(1)));
-      topo.append(n, mover, icon(LIXO, 'Apagar o acorde', () => { const l = tiraAcorde(ac, sel.a); sel = null; gravaAcordes(l); }));
+      topo.append(n, mover, icon(LIXO, 'Apagar o acorde', () => { sel = null; faz(() => M.tira(id)); repinta(); }));
     } else topo.append(cria('b', sel.titulo));
     topo.append(botao('×', 'fecha', fechaPainel, 'Fechar'));
-    const conta = new Map(); for (const a of ac) if (a[1] >= 0) { const k = nome(a), x = conta.get(k) || { a, n: 0 }; x.n++; conta.set(k, x); }
-    const daMusica = cria('div', '', 'rola'); daMusica.append(...[...conta].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, { a }]) => ficha(k, a.slice(1), este && nome(este) === k))); const mais = botao('Outro', 'ficha some1', () => { outro = !outro; repinta(); }); mais.setAttribute('aria-expanded', outro); daMusica.prepend(mais); if (!conta.size) mais.hidden = true;
+    const conta = new Map(); for (const { nome } of ac) conta.set(nome, (conta.get(nome) || 0) + 1);
+    const daMusica = cria('div', '', 'rola'); daMusica.append(...[...conta].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k]) => ficha(k, k, este === k))); const mais = botao('Outro', 'ficha some1', () => { outro = !outro; repinta(); }); mais.setAttribute('aria-expanded', outro); daMusica.prepend(mais); if (!conta.size) mais.hidden = true;
     const partes = [topo, daMusica];
     if (outro || !conta.size) {
-      const [f, t, b] = este ? [este[1], tipoDe(este), este[3]] : [-1, '', -1], notas = cria('div', '', 'notas'), tipos = cria('div', '', 'rola'), baixo = cria('select'), op = (v, texto) => { const o = cria('option', texto); o.value = v; baixo.append(o); };
-      for (let k = 0; k < 12; k++) { const n = app.semTom(k); notas.append(ficha(app.nota(n), [n, t, b], f === n)); }
-      op(-1, 'Baixo'); for (let k = 0; k < 12; k++) op(app.semTom(k), `/${app.nota(app.semTom(k))}`); baixo.value = b; baixo.setAttribute('aria-label', 'Baixo do acorde'); baixo.classList.toggle('vale', b >= 0); baixo.onchange = () => poe([f, t, +baixo.value]);
-      tipos.append(...FEITIOS.map(x => ficha(x || 'maior', [f, x, b], este && t === x)), baixo); if (este) partes.push(notas, tipos); else partes.push(notas);
+      const N = M.notas(), [f, t, b] = (este && leAcorde(este)) || [-1, '', -1], junto = (f, t, b) => `${N[f]}${t}${b >= 0 ? `/${N[b]}` : ''}`, notas = cria('div', '', 'notas'), tipos = cria('div', '', 'rola'), baixo = cria('select'), op = (v, texto) => { const o = cria('option', texto); o.value = v; baixo.append(o); };
+      notas.append(...N.map((n, k) => ficha(n, junto(k, t, b), f === k))); op(-1, 'Baixo'); N.forEach((n, k) => op(k, `/${n}`)); baixo.value = b; baixo.setAttribute('aria-label', 'Baixo do acorde'); baixo.classList.toggle('vale', b >= 0); baixo.onchange = () => poe(junto(f, t, +baixo.value));
+      if (f >= 0) tipos.append(...FEITIOS.map(x => ficha(x || 'maior', junto(f, x, b), t === x)), baixo); partes.push(notas, ...f >= 0 ? [tipos] : []);
     }
-    const pe = cria('div', '', 'pe'), agora = este && nome(este), iguais = este && sel.era && agora !== sel.era ? ac.filter(a => nome(a) === sel.era).length : 0;
-    if (iguais) pe.append(botao(iguais > 1 ? `Trocar também os outros ${iguais} ${sel.era}` : `Trocar também o outro ${sel.era}`, 'pil forte', () => { const { era } = sel, v = este.slice(1); sel.era = agora; gravaAcordes(ac.map(a => nome(a) === era ? [a[0], ...v] : a)); }));
-    if (este && horaDepois(linhas(), ac, sel.a) !== null) pe.append(botao('Mais um acorde aqui', 'texto', () => { sel = { t: horaDepois(linhas(), acordes(), sel.a), titulo: `Acorde depois do ${agora}` }; outro = false; repinta(); }));
+    const pe = cria('div', '', 'pe'), iguais = este && sel.era && este !== sel.era ? ac.filter(a => a.nome === sel.era).map(a => a.id) : [], q = iguais.length;
+    if (q) pe.append(botao(q > 1 ? `Trocar também os outros ${q} ${sel.era}` : `Trocar também o outro ${sel.era}`, 'pil forte', () => { sel.era = este; faz(() => M.trocaAcordes(iguais, este)); repinta(); }));
+    if (este && M.cabeDepois(id)) pe.append(botao('Mais um acorde aqui', 'texto', () => { sel = { onde: { depois: id }, titulo: `Acorde depois do ${este}` }; outro = false; repinta(); }));
     if (erro) { const p = cria('small', erro); p.setAttribute('role', 'alert'); pe.prepend(p); } if (pe.firstChild) partes.push(pe);
     painel.replaceChildren(...partes); painel.querySelectorAll('.rola').forEach((e, k) => { e.scrollLeft = rolagens[k] || 0; });
   }
 
   /* A folha */
-  function pintaLetras() { const L = linhas(); let p = -1; L.forEach((l, i) => { if (frase && !frase.nova && frase.i === i) { p = p < 0 ? i : p; return caixa.append(escrita(l)); } if (frase?.nova && frase.i === i) caixa.append(escrita()); if (l[0][0] >= app.acaba() || (L[i + 1]?.[0][0] ?? fim()) <= app.comeca()) return; if (p < 0) p = i; caixa.append(umaFrase(l)); }); primeira = Math.max(0, p); if (frase?.nova && frase.i >= L.length) caixa.append(escrita()); }
-  function pintaCifra() {
-    const ac = acordes(), V = comCifra(linhas(), ac); let w = 0;
-    const acorde = i => { const b = botao(nome(ac[i]), `ac${sel?.a === i ? ' marcado' : ''}`, e => { e.stopPropagation(); if (Date.now() - soltou > 350) escolheAcorde(i); }, `Trocar o acorde ${nome(ac[i])}`); b.dataset.i = i; b.onpointerdown = e => pega(e, i, b); b.oncontextmenu = e => e.preventDefault(); return b; };
-    for (const [i, l] of V.entries()) {
-      const fora = l.t >= app.acaba() || (V[i + 1]?.t ?? fim()) <= app.comeca(), d = cria('div', '', 'verso'); d.dataset.t = l.t;
-      if (l.palavras) for (const p of l.palavras) { const eu = w++, s = cria('span', '', `pal${sel?.w === eu && sel.a === undefined ? ' marcado' : ''}`), c = cria('span', '', 'acs'); if (p.ac.length) c.append(...p.ac.map(acorde)); else c.append(cria('i', '+')); const b = botao(p.p, '', null, p.ac.length ? `${p.p}: trocar o acorde` : `${p.p}: pôr um acorde`); s.dataset.w = eu; s.onclick = () => Date.now() - soltou < 350 ? 0 : p.ac.length ? escolheAcorde(p.ac[0]) : escolhePalavra(eu, p); s.append(c, b); d.append(s, ' '); }
-      else { d.classList.add('so'); d.append(...l.ac.map(acorde)); } if (!fora) caixa.append(d);
-    }
+  const mal = () => Date.now() - soltou < 350, noAcorde = (id, i) => { const antes = frase ? M.acordes().length : 0, d = frase && i > frase.i; if (frase) { fechaFrase(); if (d && id >= 0) id += M.acordes().length - antes; } if (modo) escolheAcorde(id); };
+  function umaLinha(l) {
+    const chip = a => { if (a.id === undefined) return cria('span', a.texto, 'fixo'); const b = botao(a.nome, `ac${sel?.id === a.id ? ' marcado' : ''}`, e => { e.stopPropagation(); if (!mal()) noAcorde(a.id, l.i); }, `Trocar o acorde ${a.nome}`); b.dataset.i = a.id; b.onpointerdown = e => pega(e, a.id, b); b.oncontextmenu = e => e.preventDefault(); return b; };
+    if (l.tipo === 'parte') return botao(l.texto, 'verso parte', () => { if (!mal()) { const i = depoisDe(l.i); if (modo) abreFrase(i); } }, `Mudar o título ${l.texto}`); const d = cria('div', '', 'verso'); if (typeof l.o === 'number') d.dataset.t = l.o; if (l.tipo) { d.classList.add(l.tipo); d.textContent = l.texto || ''; return d; }
+    if (l.so) { d.classList.add('so'); d.dataset.alvo = l.alvo; if (l.pre) d.append(cria('span', l.pre, 'parte'), cria('i', '', 'quebra')); d.append(...l.ac.map(chip)); d.onclick = () => { if (mal()) return; fechaFrase(); if (!modo) return; const t = M.horaDo(l.ac.find(a => a.id !== undefined)?.id); if (t !== undefined) { app.segura(); app.tocaDe(Math.max(0, t - .3)); } else toca(l.i); repinta(); }; return d; }
+    const eu = viva === l.i, toque = (e, em) => { e.stopPropagation(); if (mal()) return; const i = depoisDe(l.i); if (!modo) return; if (eu) return abreFrase(i, em); viva = i; sel = null; toca(i); repinta(); }; let c = 0; if (eu) d.classList.add('viva');
+    l.palavras.forEach((p, k) => {
+      const s = cria('span', '', `pal${sel?.onde?.alvo === p.alvo ? ' marcado' : ''}`), acs = cria('span', '', 'acs'), de = c; c += p.p.length + 1; s.dataset.alvo = p.alvo; acs.append(...p.ac.map(chip));
+      if (eu && !p.ac.length) acs.append(botao('+', 'poe', e => { e.stopPropagation(); if (!mal()) escolhePalavra(l.i, k); }, `Pôr um acorde em ${p.p}`)); const b = botao(p.p, '', e => toque(e, de + (e.detail ? letraEm(e, b) ?? p.p.length : 0)), eu ? `${p.p}: mudar a letra` : `${p.p}: tocar este trecho`); s.append(acs, b); d.append(s, ' ');
+    }); d.onclick = e => toque(e);
+    if (eu) { const f = cria('div', '', 'faz'); f.onclick = e => e.stopPropagation(); f.append(...app.mudo?.() ? [] : [icon('<i></i>', 'Tocar ou pausar', app.tocar, 'redondo tocaAqui'), icon(DENOVO, 'Tocar esta frase de novo', () => toca(l.i), 'redondo')], botao('Mudar a letra', 'texto', () => abreFrase(l.i)), botao('Nova abaixo', 'texto', () => abreFrase(l.i + 1, 0, true))); d.append(f); }
+    return d;
+  }
+  // Toca o trecho da linha
+  function toca(i) { const t = M.hora(i) ?? app.horaDe?.(i); if (t !== undefined && t !== null) { app.segura(); app.tocaDe(Math.max(0, t - .3)); } }
+  // viva: a escrita que já está na tela fica
+  function fazFolha(viva) {
+    const sai = [cria('p', app.nota(), 'nota')], a = frase && (viva ? frase.linha : escrita()); let pos = !!a; for (const l of M.cifra()) { if (pos && frase.nova && l.i > frase.i - 1) { sai.push(a); pos = false; } if (pos && !frase.nova && l.i === frase.i) { sai.push(a); pos = false; } else if (!l.fora) sai.push(umaLinha(l)); } if (pos) sai.push(a);
+    const pe = cria('div', '', 'peFolha'), t = app.agora(); if (M.temLetra() || M.titulos) pe.append(botao('+ Frase no fim', 'texto', () => comFechada(() => abreFrase(M.conta(), 0, true)))); if (M.titulos) pe.append(botao('+ Título no fim', 'texto', () => comFechada(() => abreFrase(M.conta(), 0, true, true)), 'Pôr um título de parte no fim, como Refrão')); if (t !== null && M.temCifra()) pe.append(botao('+ Acorde onde a música está', 'texto', () => comFechada(() => escolheOnde({ t: app.agora() }, 'Acorde onde a música está')))); sai.push(pe); return sai;
   }
   function repinta() { if (folha && modo) pinta(folha, true); }
   function pinta(s, minha = false) {
     if (leva?.pegou) return; // ao soltar o acorde, pinta de novo
     if (!minha && frase?.campo?.isConnected && s.contains(frase.campo)) return; // outra parte do app mudou: não tira a pessoa do meio da escrita
-    const rolou = caixa?.isConnected ? caixa.scrollTop : null, topo = cria('div', '', 'edita'), abas = cria('div', '', 'abas'); folha = s; desfaz = icon(DESFAZ, 'Desfazer', () => { fechaFrase(); const x = volta.pop(); if (!x) return repinta(); sel = null; app.guarda(x); }, 'redondo'); desfaz.disabled = !volta.length; abas.setAttribute('role', 'group'); abas.setAttribute('aria-label', 'O que editar');
-    for (const [m, t] of [['letra', 'Letra'], ['cifra', 'Cifra']]) { const b = botao(t, '', () => { fechaFrase(); if (modo && modo !== m) trocaModo(m); }); b.setAttribute('aria-pressed', modo === m); abas.append(b); }
-    const mais = icon(MAIS, 'Letra inteira e busca na internet', () => { fechaFrase(); if (modo) { sel = null; modo = modo === 'tudo' ? 'letra' : 'tudo'; repinta(); } }, 'redondo mais'); mais.setAttribute('aria-pressed', modo === 'tudo'); topo.append(abas, desfaz, mais, botao('Pronto', 'pil forte', () => app.fecha(), 'Terminar a edição'));
-    if (modo === 'tudo') { const t = cria('div', '', 'tudo'); caixa = painel = null; app.tudo(t, l => { modo = 'letra'; if (l.length) gravaLinhas(l); else apagouTudo(); }); return s.replaceChildren(topo, t); }
-    caixa = cria('div', '', `linhas ${modo === 'letra' ? 'eLetra' : 'eCifra'}`); caixa.id = 'linhas'; app.rolagem(caixa); painel = cria('div', '', 'acorde'); painel.setAttribute('role', 'group'); painel.setAttribute('aria-label', 'Escolher o acorde');
-    const pronta = modo === 'letra' || app.musica().acordes; caixa.append(cria('p', modo === 'letra' ? 'Toque na frase para corrigir.' : pronta ? 'Toque na palavra para pôr um acorde. Toque no acorde para trocar, ou segure e arraste para o lugar certo.' : 'O app ainda está descobrindo os acordes. Eles aparecem aqui quando ficarem prontos.', 'nota'));
-    if (modo === 'letra') { pintaLetras(); caixa.append(botao('+ Frase no fim', 'texto', () => { fechaFrase(); if (modo) abreFrase(linhas().length, 0, true); })); } else if (pronta) pintaCifra();
-    pintaPainel(); s.replaceChildren(topo, caixa, painel); if (frase?.campo) cresce(frase.campo); if (rolou !== null) caixa.scrollTop = rolou; app.remarca();
-  }
-  // De Letra para Cifra, ou de volta, a folha fica na mesma frase
-  function trocaModo(m) {
-    const V = caixa ? [...caixa.querySelectorAll('.verso')] : [], k = V.findIndex(d => d.offsetTop + d.offsetHeight / 2 > caixa.scrollTop), t = k > 0 ? +V[k].dataset.t : -1; modo = m; sel = null; app.segura(); repinta();
-    if (caixa) caixa.scrollTop = t < 0 ? 0 : [...caixa.querySelectorAll('.verso')].find(d => +d.dataset.t >= t)?.offsetTop || 0;
+    const rolou = caixa?.isConnected ? caixa.scrollTop : null, topo = cria('div', '', 'edita'); folha = s; setas = [icon(DESFAZ, 'Desfazer', () => anda1(volta, frente), 'redondo'), icon(REFAZ, 'Refazer', () => anda1(frente, volta), 'redondo')]; pintaSetas();
+    const mais = icon(MAIS, app.dizTudo, () => { fechaFrase(); if (modo) { sel = null; modo = modo === 'tudo' ? 'folha' : 'tudo'; repinta(); } }, 'redondo mais'); mais.setAttribute('aria-pressed', modo === 'tudo'); mais.hidden = !M.titulos && !M.temLetra(); topo.append(cria('b', 'Letra e cifra'), ...setas, mais, botao('Pronto', 'pil forte', () => app.fecha(), 'Terminar a edição'));
+    if (modo === 'tudo') { const t = cria('div', '', 'tudo'); caixa = painel = null; app.tudo(t, op => { modo = 'folha'; if (op) faz(op); app.pinta(); }); return s.replaceChildren(topo, t); }
+    caixa = cria('div', '', 'linhas eFolha'); caixa.id = 'linhas'; app.rolagem(caixa); painel = cria('div', '', 'acorde'); painel.setAttribute('role', 'group'); painel.setAttribute('aria-label', 'Escolher o acorde');
+    caixa.append(...fazFolha()); pintaPainel(); s.replaceChildren(topo, caixa, painel); if (frase?.campo) cresce(frase.campo); if (rolou !== null) caixa.scrollTop = rolou; app.remarca();
   }
   // Fecha tudo, com o que estava escrito guardado
-  function sai() { if (!modo) return; solta(false); fechaFrase(); modo = ''; frase = sel = folha = caixa = painel = desfaz = null; volta = []; }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && frase && frase.campo.value.trim()) guardaFrase(); }); addEventListener('pagehide', () => { if (frase && frase.campo.value.trim()) guardaFrase(); });
+  function sai() { if (!modo) return; solta(false); fechaFrase(); modo = ''; frase = sel = folha = caixa = painel = M = null; setas = []; volta = []; frente = []; }
+  const guardaJa = () => { if (frase?.campo.value.trim()) guardaFrase(); }; document.addEventListener('visibilitychange', () => { if (document.hidden) guardaJa(); }); addEventListener('pagehide', guardaJa);
   addEventListener('keydown', e => { if (e.key === 'Escape' && sel && !document.querySelector('dialog[open]')) fechaPainel(); });
-  return { pinta, sai, aberta: () => !!modo, ocupado: () => !!(frase || sel), abre(m = 'letra', a) { modo = m; volta = []; frase = sel = null; if (a !== undefined) { sel = { a, era: nome(acordes()[a]) }; outro = false; erro = ''; } } };
+  return { pinta, sai, aberta: () => !!modo, ocupado: () => !!(frase || sel), abre(f, { id, tudo } = {}) { M = f; modo = tudo ? 'tudo' : 'folha'; viva = -1; volta = []; frente = []; frase = sel = null; if (id !== undefined) { sel = { id, era: M.nome(id) }; viva = linhaDo(id); outro = false; erro = ''; } } };
 }
