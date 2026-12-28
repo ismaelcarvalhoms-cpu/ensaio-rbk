@@ -176,7 +176,7 @@ footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-a
 [data-tema=escuro] .telaAbre{background:#000}.telaAbre canvas{position:absolute;inset:0;width:100%;height:100%}
 /* O desenho e os tempos das aberturas ficam em abertura.js */
 .telaAbre .dev{position:absolute;left:0;right:0;bottom:max(clamp(20px,9vh,84px),env(safe-area-inset-bottom));animation:chega .5s .2s ease-out both}
-.versao{position:absolute;left:0;right:0;bottom:max(clamp(28px,10vh,96px),env(safe-area-inset-bottom));display:grid;gap:6px;animation:chega .5s 1.8s ease-out both}.versao b{font-size:20px;letter-spacing:-.01em}
+.previa .pe{position:absolute;left:0;right:0;bottom:max(clamp(20px,7vh,72px),env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:clamp(16px,3.5vh,30px)}.previa .dev{position:static}.versao{margin:0;display:grid;gap:6px;animation:chega .5s 1.8s ease-out both}@media(max-height:500px){.previa .pe{flex-direction:row;justify-content:center;align-items:flex-end;gap:56px}}.versao b{font-size:20px;letter-spacing:-.01em}
 .telaAbre .dev{display:grid;justify-items:center;gap:8px}.telaAbre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}.telaAbre .dev p{display:flex;align-items:center;gap:.5em;font-size:20px}
 @keyframes chega{from{opacity:0}}@keyframes separa{from{opacity:0;transform:translateX(-14px)}}@keyframes sai{to{opacity:0;visibility:hidden}}
 
