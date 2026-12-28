@@ -172,8 +172,8 @@ footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-a
 .feito{display:flex;align-items:center;justify-content:center;gap:.5em;font-size:16px;margin-bottom:8px;white-space:nowrap}
 @media(max-width:959px){main{overflow-x:clip;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}footer{margin-top:auto}:is(#escolhe,#ouve){margin-bottom:36px}}
 /* Abertura: aparece suave, fica até 1,8 segundo e dá lugar ao app. Um toque pula */
-.abre{position:fixed;inset:0;z-index:30;background:#1d45f5;color:#fff;text-align:center;cursor:pointer}#abre{animation:sai .4s 1.8s ease-in-out both}#abre[hidden]{animation:none}
-[data-tema=escuro] .abre{background:#000}.abre canvas{position:absolute;inset:0;width:100%;height:100%}
+.telaAbre{position:fixed;inset:0;z-index:30;background:#1d45f5;color:#fff;text-align:center;cursor:pointer}#abre{animation:sai .4s 1.8s ease-in-out both}#abre[hidden]{animation:none}
+[data-tema=escuro] .telaAbre{background:#000}.telaAbre canvas{position:absolute;inset:0;width:100%;height:100%}
 /* O desenho e os tempos das aberturas ficam em abertura.js */
 #abre .dev{position:absolute;left:0;right:0;bottom:max(clamp(20px,9vh,84px),env(safe-area-inset-bottom));animation:chega .5s .2s ease-out both}
 #abre .dev{display:grid;justify-items:center;gap:8px}#abre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}#abre .dev p{display:flex;align-items:center;gap:.5em;font-size:20px}
