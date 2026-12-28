@@ -1,7 +1,7 @@
 // Transforma uma lista de músicas (texto, PDF ou foto) em { nome, musicas: [{ titulo, artista, tom, video }] }. Tudo acontece neste aparelho.
 const PDF = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/';
 export const idVideo = u => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})(?![\w-])/i.exec(String(u || ''))?.[1] || '';
-export const linkVideo = id => id ? `https://youtu.be/${id}` : '';
+export const linkVideo = (id, segundos = 0) => id ? `https://youtu.be/${id}${segundos >= 1 ? `?t=${Math.floor(segundos)}` : ''}` : '';
 const LINK = /(?:https?:\/\/)?(?:[\w-]+\.)*(?:youtu\.be|youtube\.com)\/\S+/gi, OUTRO = /https?:\/\/\S+/gi, TOM = '[A-G](?:#|b|♯|♭)?m?';
 const tomLimpo = t => t.replace('♯', '#').replace('♭', 'b');
 const CABECA = /^(repert[óo]rio|escala|setlist|culto|domingo|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|ensaio|data|hor[áa]rio)(?![\p{L}])/iu, PARTE = /^(oferta|ministra[çc][ãa]o( principal)?|abertura|p[óo]s|ceia|louvor|adora[çc][ãa]o|encerramento|final|m[úu]sicas|vocal|banda|v[íi]deo da oferta)\s*[:.-]*$/iu;
