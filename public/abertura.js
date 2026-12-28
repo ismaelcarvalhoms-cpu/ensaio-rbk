@@ -1,7 +1,7 @@
 /* As aberturas do app: o E se monta e a música começa junto. O ADM escolhe qual vale para todo mundo e se ela tem som; a escolha fica anotada no aparelho (ensaio-abertura), porque a
    abertura não pode esperar a internet. Quem chega por um link recebe a escolha da página do link (api/m.js).
    Os sons são gerados aqui, por conta, sem gravação de ninguém. Tudo se monta em 1,8 segundo */
-const VERSAO = 39; // a versão do app, mostrada ao tocar no ícone do canto. Sobe junto com cada entrega
+const VERSAO = 41; // a versão do app, mostrada ao tocar no ícone do canto. Sobe junto com cada entrega
 const aberturaRBK = (() => {
   const COR = ['#fff', '#fff', '#ffd23f', '#8fd3ff'], CONTA = [.05, .33, .61, .89], ENTRA = 1.17, DURA = 1.8; let calmo = false;
 
@@ -88,7 +88,8 @@ const aberturaRBK = (() => {
   /* A abertura outra vez, na tela toda. Tocar nela fecha. Na área de ADM é a prévia e sai sozinha; pelo ícone do app (fica), termina parada, com a versão, até a pessoa tocar */
   function mostra(qual, som, fica = false) {
     document.querySelector('.previa')?.remove(); const f = document.createElement('div'), tela = document.createElement('canvas'), antes = document.activeElement; f.className = 'telaAbre previa'; f.append(tela); let ctx = null, sai = null;
-    if (fica) { const p = document.createElement('p'), v = document.createElement('b'), d = document.createElement('small'); p.className = 'versao'; v.textContent = `Versão ${VERSAO}`; d.textContent = 'Toque para voltar ao app'; p.append(v, d); f.append(p); f.tabIndex = -1; f.setAttribute('role', 'dialog'); f.setAttribute('aria-label', `Ensaio RBK, versão ${VERSAO}. Toque para voltar ao app`); }
+    const pe = document.createElement('div'), dev = document.createElement('div'); pe.className = 'pe'; dev.className = 'dev'; dev.innerHTML = '<small>Desenvolvedor</small><p><i class="mascote"></i><b class="imc"><i>i</i>Moisés-Conecta</b></p>'; pe.append(dev); f.append(pe); // o mesmo crédito da abertura do index.html
+    if (fica) { const p = document.createElement('p'), v = document.createElement('b'), d = document.createElement('small'); p.className = 'versao'; v.textContent = `Versão ${VERSAO}`; d.textContent = 'Toque para voltar ao app'; p.append(v, d); pe.append(p); f.tabIndex = -1; f.setAttribute('role', 'dialog'); f.setAttribute('aria-label', `Ensaio RBK, versão ${VERSAO}. Desenvolvedor: iMoisés-Conecta. Toque para voltar ao app`); }
     document.body.append(f); const a = anima(tela, qual), relogio = fica ? 0 : setTimeout(() => fecha(), 3600);
     const fecha = () => { clearTimeout(relogio); a.para(); f.remove(); if (fica) antes?.focus?.({ preventScroll: true }); if (ctx) { const c = ctx; sai.gain.setTargetAtTime(0, c.currentTime, .04); setTimeout(() => c.close().catch(() => {}), 250); ctx = null; } };
     f.onclick = fecha; f.onkeydown = e => { if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); fecha(); } }; if (fica) f.focus({ preventScroll: true });
@@ -105,12 +106,12 @@ const aberturaRBK = (() => {
   const link = new URLSearchParams(location.search).get('m') || ''; let vista = null; try { vista = sessionStorage.getItem('ensaio-abriu-aqui'); sessionStorage.setItem('ensaio-abriu-aqui', link || vista || '-'); } catch {}
   if (tela && vista !== null && (!link || link === vista)) abre.remove();
   else if (tela) {
-    const { qual, som } = aberturaRBK.salva(), a = aberturaRBK.anima(tela, qual, () => { abre.dataset.fase = 'sai'; }); let fase = 'toca'; abre.dataset.fase = 'toca'; // no fim, a tela some pelo estilo.css, e o tema.js a tira
+    const { qual, som } = aberturaRBK.salva(), a = aberturaRBK.anima(tela, qual, () => { setTimeout(() => { abre.dataset.fase = 'sai'; }, tocou ? 0 : 900); }); let fase = 'toca', tocou = false; abre.dataset.fase = 'toca'; // no fim, a tela some pelo estilo.css, e o tema.js a tira. Quando passa sozinha, como no Android, fica mais um pouco, para dar tempo de ler quem fez; no iPhone, a espera pelo toque já deu esse tempo
     new MutationObserver((_, o) => { if (!abre.isConnected) { a.para(); removeEventListener('keydown', tecla, true); o.disconnect(); } }).observe(abre.parentNode, { childList: true });
     /* Com som, a abertura pergunta ao aparelho se pode soar já. Pode: desenho e som começam juntos. Não pode, como no iPhone: o E fica parado até a pessoa tocar, e aí começam os dois.
        O som do toque nasce em um AudioContext novo, dentro do toque, porque o que foi barrado ao abrir pode nunca responder */
     const comeca = c => { fase = 'toca'; delete abre.dataset.espera; abre.removeAttribute('role'); abre.setAttribute('aria-hidden', 'true'); a.deNovo(c); if (c) aberturaRBK.soa(c, qual); };
-    const toque = () => { if (fase === 'toca') return; let c = null; try { c = aberturaRBK.ligaSom(); c.resume().catch(() => {}); } catch (e) { console.warn(e); } comeca(c); };
+    const toque = () => { if (fase === 'toca') return; tocou = true; let c = null; try { c = aberturaRBK.ligaSom(); c.resume().catch(() => {}); } catch (e) { console.warn(e); } comeca(c); };
     const tecla = e => { if (fase !== 'espera' || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); toque(); };
     abre.addEventListener('click', toque); addEventListener('keydown', tecla, true);
     if (som) try {

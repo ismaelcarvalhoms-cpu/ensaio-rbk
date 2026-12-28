@@ -20,8 +20,10 @@ export async function pede(acao, x = {}) {
 export const faltam = ate => { const d = Math.ceil((ate - Date.now()) / DIA); return d <= 0 ? 'terminou' : d === 1 ? 'último dia' : `faltam ${d} dias`; };
 export const AVISO = 'Ao entrar, o ADM vê o seu nome, o aparelho, o endereço de internet (IP), a cidade aproximada e o que você faz aqui: músicas separadas, ouvidas, baixadas e enviadas. O som das músicas não é visto. Serve para controlar quem usa o app, e cada registro se apaga em 90 dias. Para ver ou apagar os seus dados, fale com quem enviou a senha.';
 
-let pessoa = null, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
+let pessoa = null, temAdm = false, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
 export const convidado = () => soLink, temPortal = () => !!pessoa?.portal;
+// Com a senha desligada no ADM, o app abre sem perguntar quem é. Quem tem login entra por aqui; sem isso, o portal e o Drive somem sem explicação
+export const podeEntrar = () => temAdm && !pessoa && !soLink, entrar = () => { location.hash = 'entrar'; location.reload(); };
 // A música de demonstração que o ADM escolheu. Quem abre só o link de uma música não a vê. No aparelho: false quer dizer que não há nenhuma
 let demo = le('demo', false); export const demonstracao = () => !soLink && demo && demo.ate > Date.now() ? demo : null;
 const anotaDemo = e => { if (e.abertura) guarda('abertura', e.abertura); /* a abertura que o ADM escolheu, para a próxima vez */ if (e.demo === undefined || !(e.pessoa || !e.exige)) return; demo = e.demo || false; guarda('demo', demo); document.dispatchEvent(new Event('demo')); };
@@ -52,7 +54,7 @@ const trocaSenha = ok => tela(cria('h2', 'Crie a sua senha'), cria('p', `Olá, $
 const recebidas = () => le('musicas', []).some(m => m.veio && (!m.demo || m.ficou) && (m.ficou || m.ate > Date.now()));
 // O acesso criado no ADM pode vir com uma música no mesmo link: ?m= é a música, e a senha vem depois do #, que não chega ao servidor
 const doConvite = () => new URLSearchParams(location.hash.slice(1)), daMusica = () => new URLSearchParams(location.search).get('m');
-function pedeEntrada(motivo) {
+function pedeEntrada(motivo, desiste = false) {
   return new Promise(ok => {
     const convite = doConvite(); let visita = convite.has('visita') || (!convite.has('login') && le('entrouComo', '') === 'visitante');
     const entrou = ({ pessoa: p }) => { anota(p); guarda('entrouComo', p.tipo); pede('estado').then(anotaDemo).catch(e => console.warn(e)); if (location.hash) history.replaceState(null, '', location.pathname + location.search); if (p.trocar) trocaSenha(ok); else ok(); };
@@ -62,6 +64,7 @@ function pedeEntrada(motivo) {
       const [l2, i2] = visita ? campo('Senha de visitante', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, value: convite.get('visita') || '' }) : campo('Senha', { type: 'password', autocomplete: 'current-password' });
       const f = formulario('Entrar', [l1, l2], async () => entrou(await pede(visita ? 'visita' : 'entra', visita ? { nome: i1.value, senha: i2.value } : { login: i1.value, senha: i2.value }))); if (motivo && motivo !== 'entrar') f.querySelector('.entraErro').textContent = explica({ codigo: motivo });
       const mais = []; if (motivo !== 'bloqueada' && recebidas()) { const r = cria('button', 'Ouvir as músicas que recebi por link', 'bt claro', { type: 'button' }); r.onclick = () => { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} ok(); }; mais.push(r); }
+      if (desiste) { const n = cria('button', 'Agora não', 'bt claro', { type: 'button' }); n.onclick = () => { history.replaceState(null, '', location.pathname + location.search); ok(); }; mais.push(n); }
       const g = cria('a', 'Área de ADM', 'entraAdm', { href: 'adm.html' }); tela(cria('h2', 'Entre para estudar'), ...daMusica() ? [cria('p', 'A música que você recebeu abre logo depois.', 'entraFrase')] : [], abas, f, ...mais, cria('p', visita ? 'Use a senha que você recebeu pelo WhatsApp.' : 'Esqueceu a senha? Peça uma nova a quem enviou o seu acesso.', 'nota'), privacidade('O ADM vê quem entra e o que faz. Saiba mais'), g);
       if (matchMedia('(pointer:fine)').matches) (i1.value ? i2 : i1).focus();
     }; pinta();
@@ -72,7 +75,7 @@ const abreApp = () => { $('#entrada')?.remove(); raiz.dataset.dentro = '1'; docu
 
 /* O perfil, no alto da tela, e o ADM, junto do desenvolvedor */
 function pintaPerfil() {
-  $('#perfil')?.remove(); $('#folhaPerfil')?.remove(); if (!pessoa) return;
+  $('#perfil')?.remove(); $('#entrar')?.remove(); $('#folhaPerfil')?.remove(); if (podeEntrar()) { const e = cria('button', 'Entrar', '', { id: 'entrar', title: 'Entrar com o seu login' }); e.onclick = entrar; $('#tema').before(e); } if (!pessoa) return;
   const b = cria('button', [...pessoa.nome][0].toUpperCase(), '', { id: 'perfil', title: `Seu perfil: ${pessoa.nome}` }); b.setAttribute('aria-label', b.title); $('#tema').before(b);
   const j = cria('dialog', '', 'folha', { id: 'folhaPerfil' }), { nome, login, tipo, ate } = pessoa, sai = cria('button', 'Sair deste aparelho', 'bt claro'), fecha = cria('button', 'Fechar', 'bt claro'), partes = [cria('h2', nome), cria('p', [tipo === 'visitante' ? 'Visitante' : tipo === 'adm' ? `ADM, login ${login}` : `Login ${login}`, ate ? `acesso até ${new Date(ate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${faltam(ate)}` : ''].filter(Boolean).join(' · '), 'nota')];
   if (tipo === 'adm') partes.push(cria('a', 'Abrir a área de ADM', 'bt', { href: 'adm.html' }));
@@ -103,14 +106,14 @@ addEventListener('appinstalled', () => registra('instalou'));
 async function comeca() {
   const link = daMusica(), convite = doConvite(), comSenha = convite.has('visita') || convite.has('login'), velho = le('acesso', null), vale = h => velho && !velho.trocar && (!velho.ate || velho.ate > Date.now()) && Date.now() - velho.conferido < h * 36e5;
   const decide = async e => {
-    if (e.pessoa) { anota(e.pessoa); if (e.pessoa.trocar) await new Promise(trocaSenha); return; } if (velho) anota(null); if (!e.exige) return;
+    if (e.pessoa) { anota(e.pessoa); if (e.pessoa.trocar) await new Promise(trocaSenha); return; } if (velho) anota(null); if (!e.exige) return convite.has('entrar') && e.adm ? pedeEntrada('', true) : undefined;
     let ja = false; try { ja = sessionStorage.getItem('ensaio-convidado') === '1' && recebidas(); } catch {}
     if (e.motivo !== 'bloqueada' && !comSenha && ((link && e.link) || ja)) { soLink = true; try { sessionStorage.setItem('ensaio-convidado', '1'); } catch {} return; } await pedeEntrada(e.motivo);
   };
-  if (vale(7 * 24)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); anotaDemo(e); if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
+  if (vale(7 * 24)) { pessoa = velho; pede('estado').then(async e => { poeRodape(); anotaDemo(e); temAdm = !!e.adm; if (e.pessoa && !e.pessoa.trocar) { anota(e.pessoa); pintaPerfil(); } else if (e.exige) barra(e.motivo); else { anota(null); pintaPerfil(); } }).catch(e => console.warn(e)); return abreApp(); }
   for (;;) {
     let e; try { e = await pede('estado'); } catch (x) { if (x.codigo === 'semapi') return abreApp(); await esperaRede(); $('#entrada')?.remove(); continue; }
-    anotaDemo(e); await decide(e); abreApp(); return poeRodape();
+    anotaDemo(e); temAdm = !!e.adm; await decide(e); abreApp(); return poeRodape();
   }
 }
 if (!raiz.dataset.adm) {

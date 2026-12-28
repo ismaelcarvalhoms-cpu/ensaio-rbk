@@ -16,6 +16,7 @@ App web grátis para estudar música: a pessoa escolhe uma música ou um vídeo 
 - `public/cofre.js`: a música em pacotes pequenos (MP3 em pedaços de 10 segundos, `som.zip` e um por trilha autoral). No celular, as faixas inteiras só existem enquanto a música está em uso
 - `public/nuvem.js`, `public/junta.js` e `api/drive.js`: a cópia no Google Drive de cada pessoa, com a permissão `drive.file`. Precisam das variáveis `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` e do endereço de volta `https://ensaio-rbk.vercel.app/api/drive` no Google; sem elas, o quadro do Drive não aparece
 - `public/fundo.js` e `public/tique.js`: a música continua com a tela bloqueada ou em outro app, com os botões na tela de bloqueio. O vídeo do YouTube fica de fora, pelas regras dele
+- `public/volta.js`: o botão de voltar do Android fecha a tela de cima, em vez de fechar o app
 - `public/sw.js`: abre o app sem internet. Com internet, tudo vem do site
 - `vercel.json`: os cabeçalhos COOP e COEP são obrigatórios; sem eles a separação usa um núcleo só
 

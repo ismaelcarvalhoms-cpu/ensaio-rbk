@@ -3,6 +3,7 @@ import { TIPOS } from './acordes.js';
 import { leFaixa, leNoTempo, pastaDe, cabecalhoWav } from './faixa.js';
 import { SAFARI } from './motor.js';
 import { tocaNoFundo } from './fundo.js';
+import { ANDROID, voltar } from './volta.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
@@ -47,9 +48,9 @@ const CONTINUA = 'A separação tinha parado. Estou continuando de onde ela esta
 const DIA = 864e5, pendentes = () => le('pendentes', []), poePendente = (id, x) => guarda('pendentes', [...pendentes().filter(p => p.id !== id), ...(x ? [{ ...pendentes().find(p => p.id === id), ...x, id }] : [])]);
 let modos = [];
 async function mede() {
-  let placa = false; if (!SAFARI) try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {} // no Safari, o motor da placa gasta memória demais
+  let placa = false; if (!SAFARI && !(ANDROID && !(navigator.deviceMemory >= 8))) try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {} // no Safari e no Android com menos de 8 GB, o motor da placa gasta memória demais
   const falhou = le('modosRuins', {}); guarda('falhou', null);
-  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !(Date.now() - falhou[m] < DIA));
+  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !(Date.now() - falhou[m] < (m === 'placa' && ANDROID ? 30 : 1) * DIA));
 }
 // Outra aba separando: a marca é dela
 const ocupado = !!(await navigator.locks?.query().catch(() => null))?.held?.some(t => t.name === 'ensaio-fila');
@@ -220,12 +221,12 @@ async function separa(item) {
   let erro; for (const modo of modos) {
     if (item.cancelado) throw new Cancelou(); mudou(item, { estado: 'anda', fase: 'Preparando', feito: null, resta: '' }); item.t = performance.now(); item.antes = pendentes().find(p => p.id === item.id)?.levou || 0;
     try {
-      await roda(modo, item); guarda('andando', null); guarda('modosRuins', null);
+      await roda(modo, item); guarda('andando', null); { const { placa } = le('modosRuins', {}); guarda('modosRuins', ANDROID && placa && modo !== 'placa' ? { placa } : null); } // a placa que fechou a página no Android não é tentada de novo na próxima música
       anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null); registra('separou', doisNomes(item));
       pastaDe(item.id).then(p => p.removeEntry('som.pcm')).catch(e => console.warn(e)); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
     } catch (e) {
       larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
-      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|load failed|quota/i.test(e.message)) break;
+      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|load failed|quota/i.test(e.message)) break; if (modo === 'placa' && ANDROID) { modos = modos.filter(m => m !== 'placa'); guarda('modosRuins', { ...le('modosRuins', {}), placa: Date.now() }); }
     }
   }
   throw new Aviso(/memory|alloc|range/i.test(erro.message) ? SEM_MEMORIA : /quota/i.test(erro.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : /fetch|baixou|download|load failed/i.test(erro.message) ? 'O download falhou. Confira a internet e tente de novo.' : `Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
@@ -576,7 +577,7 @@ function pintaSaida() {
   const q = cria('div', '', 'saida'), testa = cria('div', '', 'linha'), jeitos = [['Tudo nos dois lados', {}], ['Guias no L, música no R', { metro: -100, guia: -100, resto: 100 }], ['Guias no R, música no L', { metro: 100, guia: 100, resto: -100 }]], igualA = x => [...trilhas(), 'metro', 'guia'].every(t => lado(t) === (x[t] ?? (MARCAS[t] ? 0 : x.resto) ?? 0) / 100);
   q.setAttribute('role', 'dialog'); q.setAttribute('aria-label', 'Saída de som'); q.append(...jeitos.map(([nome, x]) => { const b = botao(nome, 'jeito', () => { poeLados(x); pintaSaida(); }); b.setAttribute('aria-pressed', igualA(x)); return b; }));
   testa.append(cria('span', 'Testar os cabos'), botao('L', 'pil', () => testaLado(-1), 'Testar o lado L'), botao('R', 'pil', () => testaLado(1), 'Testar o lado R'));
-  q.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. Vale para todas as músicas neste aparelho e para o que você baixar.', 'nota'), cria('p', 'Só com fio ou interface estéreo. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade.', 'nota')); geral.append(q);
+  q.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. Vale para todas as músicas neste aparelho e para o que você baixar.', 'nota'), cria('p', ANDROID ? 'Só com fio ou interface estéreo. No Android, deixe Áudio mono desligado em Configurações, Acessibilidade.' : 'Só com fio ou interface estéreo. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade.', 'nota')); geral.append(q);
 }
 
 /* Cortar a música: as duas pontas correm sobre o som inteiro. Nada é apagado, então dá para puxar de volta quando quiser */
@@ -1000,7 +1001,7 @@ $('#prazo button').onclick = () => { navigator.storage.persist?.().catch(() => {
 const venceu = async () => { const d = le('demo', null); for (const m of musicas()) if (m.veio && !m.ficou && (m.ate < Date.now() || (m.demo && d !== null && m.veio !== d.codigo))) await apaga(m.id); };
 
 /* Receber. O link abre a música que já está no aparelho ou vai buscar as trilhas, já separadas. Elas chegam em pedaços e o primeiro já toca */
-const semCodigo = () => history.replaceState(null, '', location.pathname);
+let codigoUsado = false; const semCodigo = () => { codigoUsado = true; history.replaceState(history.state, '', location.pathname); }; addEventListener('popstate', () => { if (codigoUsado && location.search) semCodigo(); });
 const mixDoLink = (m, dados) => { const ids = trilhas(dados); const n = (v, a, b, padrao) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : padrao; return { volumes: Object.fromEntries(ids.map(id => [id, n(m?.volumes?.[id], 0, 100, 100)])), fora: ids.filter(id => Array.isArray(m?.fora) && m.fora.includes(id)), isoladas: ids.filter(id => [m?.isolada, ...Array.isArray(m?.isoladas) ? m.isoladas : []].includes(id)), semitons: Math.round(n(m?.semitons, -12, 12, 0)), vel: n(m?.vel, .5, 1.5, 1) }; };
 async function chegaDoLink(item) {
   mudou(item, { estado: 'anda', fase: 'Carregando as trilhas', feito: null, resta: '' }); const { codigo, zip, dados, mix, nuvem } = item.link, ids = trilhas(dados), extra = { veio: codigo, nuvem, ate: item.link.ate || nuvem.quando + PRAZO, ...item.link.ate && { demo: true } }; let total = 0, primeiro = true;
@@ -1313,6 +1314,14 @@ $('#limpeza').onclick = () => { limpeza = !limpeza; isola(isoladas); };
 $('#guia').onclick = () => { guia = !guia; ligadas.guia = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); if (guia) falasProntas(); };
 $('#metro').onclick = () => { clique = !clique; ligadas.metro = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); };
 $('#volta').onclick = vaiParaLista;
+// O voltar do Android, de baixo para cima: a fila separando pede confirmação, a música volta para a lista, e o que estiver aberto nela fecha primeiro. No computador, a lista já fica ao lado
+let vaiSair = false; addEventListener('click', () => { vaiSair = false; }, true);
+const conferaVoltar = voltar([
+  { aberta: () => rodando && !vaiSair, fecha() { vaiSair = true; avisa('Se sair, a separação para', 'Continuar aqui', () => {}, 8000); } },
+  { aberta: () => !$('#ouve').hidden && matchMedia('(max-width:959px)').matches, fecha: vaiParaLista },
+  { aberta: () => corrigindo, fecha: () => fechaEdicao() }, { aberta: () => revisao.aberta(), fecha: () => revisao.fecha() },
+  { aberta: () => saindo, fecha() { saindo = false; pintaSaida(); } }, { aberta: () => !!document.querySelector('.telaAbre.previa'), fecha: () => document.querySelector('.telaAbre.previa')?.click() },
+]); new MutationObserver(() => conferaVoltar()).observe($('#ouve'), { attributeFilter: ['hidden', 'class'] });
 // O painel de tocar recolhe para um ponto e reabre com um toque embaixo. Só some quando a pessoa pede
 const recolhe = sim => { $('#ouve').classList.toggle('recolhido', sim); $(sim ? '#reabre' : '#recolhe').focus({ preventScroll: true }); }; $('#recolhe').onclick = () => recolhe(true); $('#reabre').onclick = () => recolhe(false);
 const pula = s => vaiPara(Math.min(acaba() - .1, agora() + s)); $('#volta5').onclick = () => pula(-5); $('#avanca5').onclick = () => pula(5);
@@ -1390,6 +1399,6 @@ if (!ocupado && !convidado()) for (const { feitas, levou, ...p } of pendentes())
 const codigoDoLink = new URLSearchParams(location.search).get('m'), continua = () => { if (!rodando && !semModo && fila.some(i => i.amostras)) { alerta(CONTINUA); setTimeout(andaFila, 1500); } };
 pintaLista(); arrumaNomes(); if (codigoDoLink) recebe(codigoDoLink).finally(continua); else continua(); // a música do link passa na frente
 const pedida = /^#abre=([\w-]+)$/.exec(location.hash)?.[1]; // veio da tela Repertórios, para abrir uma música já separada
-if (pedida) { history.replaceState(null, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
+if (pedida) { history.replaceState(history.state, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
 document.documentElement.dataset.pronto = '1'; if (LEVE) navigator.storage?.persist?.().catch(() => {}); confereSom().catch(e => console.warn(e)); drive?.comeca(); enxugaDepois(5000);
 navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); // abre o app sem internet

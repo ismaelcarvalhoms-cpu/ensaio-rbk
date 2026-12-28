@@ -1,7 +1,8 @@
 // Repertórios: traz uma lista de músicas (foto, PDF, texto ou o portal) e ajuda a tirar cada uma com o vídeo oficial do YouTube, a cifra e a letra.
 // O vídeo toca no player do próprio YouTube, sem nada por cima e sem mexer no som: as regras dele não deixam baixar, separar nem alterar o áudio.
 // Esta página fica fora do index.html porque a proteção que acelera a separação (COEP) bloqueia o player.
-import { cria, pede, explica, campo, formulario, convidado, temPortal, registra } from './acesso.js';
+import { cria, pede, explica, campo, formulario, convidado, temPortal, registra, podeEntrar, entrar } from './acesso.js';
+import { voltar } from './volta.js';
 import { leLista, dosArquivos, idVideo, linkVideo } from './lista.js';
 import { lerCifra, tomDaCifra, temMarcaDeTom } from './cifrada.js';
 import { editaLetra } from './editaletra.js';
@@ -65,7 +66,7 @@ const fecha = (t = 'Fechar') => botao(t, e => e.currentTarget.closest('dialog').
 function folhaTrazer() {
   const op = cria('div', '', 'trazer'), l = cria('label', 'Carregar foto, PDF ou arquivo', 'bt', { tabIndex: 0 }), i = cria('input', '', 'some', { type: 'file', multiple: true, accept: 'image/*,application/pdf,text/plain,.pdf,.txt' }), diz = cria('p', '', 'nota'), barra = cria('progress', '', '', { max: 1, hidden: true }); diz.setAttribute('role', 'status'); barra.setAttribute('aria-label', 'Leitura');
   l.append(i); l.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
-  op.append(l, botao('Colar ou escrever a lista', folhaTexto, 'bt claro'), ...temPortal() ? [botao('Trazer direto do portal Ágape Music', folhaPortal, 'doPortal')] : []);
+  op.append(l, botao('Colar ou escrever a lista', folhaTexto, 'bt claro'), ...temPortal() ? [botao('Trazer direto do portal Ágape Music', folhaPortal, 'doPortal')] : podeEntrar() ? [cria('p', 'Tem login? Algumas opções só aparecem depois de entrar.', 'nota'), botao('Entrar com o meu login', entrar, 'bt claro')] : []);
   const j = folha(cria('h2', 'Trazer repertório'), op, diz, barra, fecha('Cancelar'));
   i.onchange = async () => {
     const fs = [...i.files]; if (!fs.length) return; op.hidden = true; barra.hidden = false;
@@ -355,5 +356,8 @@ function estuda(m) {
 let videoNaTela = ''; function refaz() { if (editando()) return cabeca(musica); const m = musica, y = $('#folha').scrollTop; acertaTom(m); cabeca(m); pintaTexto(); $('#folha').scrollTop = y; poeRitmo(); pintaRitmo(); if (m.video !== videoNaTela && player?.getPlayerState?.() !== 1) abreVideo(m); }
 function fechaMusica() { fechaEdicao(); paraRola(); largaSinca(); ritmo.desliga(); largaVideo(); musica = null; $('#ouve').hidden = true; }
 $('#volta').onclick = () => { fechaMusica(); pinta(); };
+// O voltar do Android fecha a edição, depois a música, depois o repertório; só então sai desta tela
+const conferaVoltar = voltar([{ aberta: () => !!aberto, fecha() { aberto = null; fechaMusica(); pinta(); } }, { aberta: () => !$('#ouve').hidden, fecha: () => $('#volta').click() }, { aberta: () => editando(), fecha: () => fechaEdicao(true) }]);
+new MutationObserver(() => conferaVoltar()).observe($('#ouve'), { attributeFilter: ['hidden', 'class'] });
 addEventListener('keydown', e => { if (!musica || !player || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,a,input,label,textarea,summary,dialog,#folha')) return; if (e.key === ' ') { e.preventDefault(); $('#toca').click(); } if (e.key === 'ArrowLeft') vaiPara(agora() - 5); if (e.key === 'ArrowRight') vaiPara(agora() + 5); });
 pinta(); document.documentElement.dataset.pronto = '1';
