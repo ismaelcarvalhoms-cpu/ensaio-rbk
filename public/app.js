@@ -6,7 +6,7 @@ import { tocaNoFundo } from './fundo.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
-import { leLink, noCaminho, achaDesvio, SemLink } from './envia.js';
+import { leLink, noCaminho, achaDesvio, SemLink, noPc, paraZap } from './envia.js';
 import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink } from './remessa.js';
 import { sobeJunto } from './limpa.js';
 import { matriz } from './lado.js';
@@ -296,11 +296,12 @@ async function desenhaFaltam() {
 }
 const poeMiniatura = (id, d) => { const e = $('#musicas').querySelector(`li[data-id="${id}"] .mini`); if (e) e.innerHTML = miniatura(d); }, naTela = () => musicas().filter(m => !convidado() || m.veio);
 const abreDaLista = id => { const m = busca(id); if (m) return ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e instanceof Aviso) alerta(e.message); else if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); }); };
-// Os três pontos de cada música: o que ela ocupa, salvar e apagar
+// Os três pontos de cada música: o que ela ocupa, enviar, salvar e apagar. Quem só entrou por um link não envia, e a que ainda separa não tem o que enviar
 function opcoesDaMusica(id) {
-  const m = busca(id); if (!m) return; const { longe } = onde(id), diz = noDrive(m);
-  folha(m.nome, `${diz[0].toUpperCase()}${diz.slice(1)}. ${longe ? 'Baixe para ouvir sem internet.' : 'Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar ou mandar para o grupo.'}`,
-    longe ? ['Baixar para este aparelho', () => trazParaCa([id]), 'bt'] : ['Salvar em um arquivo', async () => { if (!semNome(m) || await pedeNome(id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(id)); }, 'bt'],
+  const m = busca(id); if (!m) return; const { longe } = onde(id), diz = noDrive(m), envia = !convidado() && !(separando && ult?.id === id) && !fila.some(i => i.id === id);
+  folha(m.nome, `${diz[0].toUpperCase()}${diz.slice(1)}. ${envia ? 'Enviar manda pelo WhatsApp um link que abre a música no app. ' : ''}${longe ? 'Baixe para ouvir sem internet.' : 'Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar ou mandar para o grupo.'}`,
+    ...envia ? [['Enviar', () => { const x = busca(id); if (x) enviaMusica(x, mixDaLista(x)); }, 'bt']] : [],
+    longe ? ['Baixar para este aparelho', () => trazParaCa([id]), envia ? 'bt claro' : 'bt'] : ['Salvar em um arquivo', async () => { if (!semNome(m) || await pedeNome(id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(id)); }, envia ? 'bt claro' : 'bt'],
     ['Apagar', () => drive?.tem(id) ? perguntaApaga(id) : folha(`Apagar "${m.nome}"?`, 'Ela sai deste aparelho, com os ajustes, e não dá para desfazer.', ['Apagar', async () => { await apaga(id); pintaLista(); }, 'bt claro perigo'], ['Cancelar']), 'bt claro perigo'], ['Fechar']);
 }
 // O andamento do Drive muda toda hora: troca só os textos, para não atrapalhar quem está tocando nos botões
@@ -842,17 +843,17 @@ let montando = null, falhouMix = '', nomeando = false; // montando: { diz, larga
 const mixAgora = () => ({ volumes: Object.fromEntries(trilhas().map(id => [id, niveis[id] ?? 100])), fora: trilhas().filter(id => !ligadas[id]), isoladas: trilhas().filter(id => isoladas.includes(id)), semitons, vel, extras: { ...extras } });
 // As mixagens guardadas antes de dar para isolar mais de uma têm só o campo isolada
 const soEssas = x => x.isoladas || (x.isolada ? [x.isolada] : []);
-const chaveMix = x => { const so = trilhas().filter(id => soEssas(x).includes(id)); return JSON.stringify([trilhas().map(id => (so.length ? !so.includes(id) : x.fora.includes(id)) ? 0 : x.volumes[id] ?? 100), so, x.semitons, x.vel]); };
+const chaveMix = (x, m = ult) => { const so = trilhas(m).filter(id => soEssas(x).includes(id)); return JSON.stringify([trilhas(m).map(id => (so.length ? !so.includes(id) : x.fora.includes(id)) ? 0 : x.volumes[id] ?? 100), so, x.semitons, x.vel]); };
 const emLista = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`;
-const curto = id => NOMES[id]?.toLowerCase() || nomeDe(id), comClique = () => clique && forcaMetro() > 0 && comCompasso(), comGuia = () => guia && forcaGuia() > 0 && comCompasso();
+const curto = (id, m = ult) => NOMES[id]?.toLowerCase() || nomeDe(id, m), comClique = () => clique && forcaMetro() > 0 && comCompasso(), comGuia = () => guia && forcaGuia() > 0 && comCompasso();
 function resumoMix(x, m = ult) {
   const t = [], so = soEssas(x); if (so.length) t.push(`só ${emLista(so.map(curto))}`); else for (const id in NOMES) if (x.fora.includes(id) || !x.volumes[id]) t.push(`sem ${curto(id)}`); else if (x.volumes[id] < 100) t.push(`${curto(id)} ${x.volumes[id]}%`);
   if (!so.length) for (const id in m.minhas || {}) { const v = x.volumes[id] ?? 100; if (v && !x.fora.includes(id)) t.push(`com ${nomeDe(id, m)}${v < 100 ? ` ${v}%` : ''}`); }
-  if (x.extras) for (const id in x.extras) if (NOMES[id] || m.minhas?.[id]) t.push(`${curto(id)} ${emDb(x.extras[id])}`); if (x.semitons) t.push(`tom ${x.semitons > 0 ? '+' : '−'}${Math.abs(x.semitons)}`); if (x.vel !== 1) t.push(`velocidade ${Math.round(x.vel * 100)}%`); if (comClique()) t.push('com metrônomo'); if (comGuia()) t.push('com voz guia'); const r = t.join(', '); return r ? r[0].toUpperCase() + r.slice(1) : 'Igual à gravação';
+  if (x.extras) for (const id in x.extras) if (NOMES[id] || m.minhas?.[id]) t.push(`${curto(id)} ${emDb(x.extras[id])}`); if (x.semitons) t.push(`tom ${x.semitons > 0 ? '+' : '−'}${Math.abs(x.semitons)}`); if (x.vel !== 1) t.push(`velocidade ${Math.round(x.vel * 100)}%`); if (m.id === ult?.id) { if (comClique()) t.push('com metrônomo'); if (comGuia()) t.push('com voz guia'); } const r = t.join(', '); return r ? r[0].toUpperCase() + r.slice(1) : 'Igual à gravação';
 }
-function nomeMix(x) {
-  const so = soEssas(x); if (so.length > 3) return `Mixagem ${(ult.mixes?.length || 0) + 1}`; if (so.length) return `Só ${emLista(so.map(curto))}`; const v = trilhas().map(id => [x.fora.includes(id) ? 0 : x.volumes[id] ?? 100, id]).sort((a, b) => b[0] - a[0]), mudas = v.filter(a => !a[0] && NOMES[a[1]]), com = v.filter(a => a[0] && !NOMES[a[1]]);
-  if (v[0][0] > v[1][0]) return v[1][0] ? `${nomeDe(v[0][1])} em destaque` : `Só ${curto(v[0][1])}`; if (mudas.length === 1) return `Sem ${curto(mudas[0][1])}`; if (com.length === 1 && !mudas.length) return `Com ${curto(com[0][1])}`; return `Mixagem ${(ult.mixes?.length || 0) + 1}`;
+function nomeMix(x, m = ult) {
+  const so = soEssas(x); if (so.length > 3) return `Mixagem ${(m.mixes?.length || 0) + 1}`; if (so.length) return `Só ${emLista(so.map(id => curto(id, m)))}`; const v = trilhas(m).map(id => [x.fora.includes(id) ? 0 : x.volumes[id] ?? 100, id]).sort((a, b) => b[0] - a[0]), mudas = v.filter(a => !a[0] && NOMES[a[1]]), com = v.filter(a => a[0] && !NOMES[a[1]]);
+  if (v[0][0] > v[1][0]) return v[1][0] ? `${nomeDe(v[0][1], m)} em destaque` : `Só ${curto(v[0][1], m)}`; if (mudas.length === 1) return `Sem ${curto(mudas[0][1], m)}`; if (com.length === 1 && !mudas.length) return `Com ${curto(com[0][1], m)}`; return `Mixagem ${(m.mixes?.length || 0) + 1}`;
 }
 const guardaMixes = mixes => { anota({ ...busca(ult.id), mixes, salva: 0 }); ult = busca(ult.id); pintaLista(); contaMix(); };
 function contaMix() {
@@ -905,9 +906,14 @@ async function baixaFaixa(e, id) {
 // O nome vai no arquivo e também dentro dele, para aparecer em quem toca o áudio
 const comNome = (som, m, fim) => new File([etiqueta(semNome(m) ? '' : m.nome, m.artista, fim), som], `${nomeDoArquivo(m, fim)}.mp3`, { type: 'audio/mpeg' });
 const igual = (x, m) => resumoMix(x, m) === 'Igual à gravação';
-// Confere o nome da mixagem que está na tela. Devolve null se a pessoa desistiu
-async function nomeiaMix(titulo, botao) {
-  const mix = mixAgora(), id = ult.id, chave = chaveMix(mix), fim = await pedeNome(id, titulo, finais.get(id + chave) ?? (busca(id).mixes || []).find(q => chaveMix(q) === chave)?.nome ?? (igual(mix) ? '' : nomeMix(mix)), true, botao);
+// O som de uma música da lista: o da tela, se ela está aberta; senão, os volumes, o tom e a velocidade em que ficou
+function mixDaLista(m) {
+  if (ult?.id === m.id && !$('#ouve').hidden) return mixAgora(); const l = trilhas(m), j = m.jeito || {}, fora = l.filter(id => j.fora?.includes(id));
+  return { volumes: Object.fromEntries(l.map(id => [id, m.volumes?.[id] ?? 100])), fora: fora.length < l.length ? fora : [], isoladas: [], semitons: j.semitons || 0, vel: j.vel || 1 };
+}
+// Confere o nome da mixagem: a que está na tela ou a de uma música da lista. Devolve null se a pessoa desistiu
+async function nomeiaMix(titulo, botao, m = ult, mix = mixAgora()) {
+  const { id } = m, chave = chaveMix(mix, m), fim = await pedeNome(id, titulo, finais.get(id + chave) ?? (busca(id).mixes || []).find(q => chaveMix(q, m) === chave)?.nome ?? (igual(mix, m) ? '' : nomeMix(mix, m)), true, botao);
   if (fim === null) return null; finais.set(id + chave, fim); delete mix.extras; return { id, mix, fim }; // o ganho é da música neste aparelho, não da mixagem
 }
 // Monta a mixagem como está na tela e baixa em MP3
@@ -926,11 +932,11 @@ let envio = null; // { id, mix, fim, corta, feito, falhou, link, ate }
 const diasPara = t => { const d = Math.max(1, Math.ceil((t - Date.now()) / DIA)); return d === 1 ? '1 dia' : `${d} dias`; }, diaMes = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 function pintaEnvio(diz = '') {
   const { link, falhou, feito, ate } = envio; $('#enviaTitulo').textContent = link ? 'Tudo pronto' : falhou ? 'Não deu para enviar' : 'Preparando o envio';
-  const comGif = !!link && !!cardGif && !envio.recusou, soLink = !!link && (!comGif || noPc.matches); // no computador, o WhatsApp Web só recebe o link
-  $('#enviaDiz').textContent = diz || (comGif ? `Vão juntos o card animado, a mensagem e o link, que vale até ${diaMes(ate)}.` : link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou} Se quiser mandar só o áudio, use Baixar.` : 'Preparando as trilhas');
-  $('#enviaCard').hidden = !link; $('#enviaZap').hidden = !soLink; $('#enviaSobre').hidden = !!link; $('#enviaZap').classList.toggle('claro', comGif); $('#enviaVai')[comGif ? 'after' : 'before']($('#enviaZap')); $('#enviaZap').textContent = comGif ? 'Usar o WhatsApp Web, só com o link' : 'Enviar pelo WhatsApp';
-  if (link) { $('#enviaZap').href = `https://wa.me/?text=${encodeURIComponent(convite(envio))}`; $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); const img = $('#enviaCard img'), src = comGif ? cardGif.url : 'marca/capa-pistas.jpg'; if (img.getAttribute('src') !== src) img.src = src; }
-  $('#enviaVai').hidden = link ? !navigator.share : !falhou; $('#enviaVai').classList.toggle('claro', !!link && !comGif); $('#enviaVai').textContent = comGif ? 'Enviar' : link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
+  const comGif = !!link && !!cardGif && !envio.recusou;
+  $('#enviaDiz').textContent = diz || (comGif ? `Vão juntos o card animado, a mensagem e o link, que vale até ${diaMes(ate)}.` : link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou}${ult?.id === envio.id && !$('#ouve').hidden ? ' Se quiser mandar só o áudio, use Baixar.' : ''}` : 'Preparando as trilhas');
+  $('#enviaCard').hidden = !link; $('#enviaZap').hidden = !link || comGif; $('#enviaSobre').hidden = !!link;
+  if (link) { $('#enviaZap').href = paraZap(convite(envio)); $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); const img = $('#enviaCard img'), src = comGif ? cardGif.url : 'marca/capa-pistas.jpg'; if (img.getAttribute('src') !== src) img.src = src; }
+  $('#enviaVai').hidden = link ? !navigator.share || noPc() : !falhou; $('#enviaVai').classList.toggle('claro', !!link && !comGif); $('#enviaVai').textContent = comGif ? 'Enviar' : link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
   $('#enviaAnda').hidden = !!link || !!falhou; if (feito == null) $('#enviaAnda').removeAttribute('value'); else $('#enviaAnda').value = feito;
 }
 /* As trilhas são preparadas em silêncio, com poucos ajudantes, assim que a música abre. No toque em Enviar, se ainda faltar, entram todos e a letra espera.
@@ -952,8 +958,8 @@ async function preparaLink(e) {
   const { id, mix, fim } = e; e.falhou = ''; const gif = pegaGif().catch(x => console.warn(x)); // vem junto com as trilhas, para o botão já nascer certo
   try {
     Object.assign(e, await fazLink({ mix, fim, signal: e.corta.signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id),
-      subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { e.feito = feito; if (envio === e) pintaEnvio(diz); } }));
-  } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink ? x.message : 'Não consegui preparar as trilhas.'; }
+      subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { const vem = feito === 0 && onde(id).longe; e.feito = vem ? null : feito; if (envio === e) pintaEnvio(vem ? 'Baixando a música do seu Google Drive' : diz); } }));
+  } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink || x instanceof Aviso ? x.message : onde(id).longe ? semSom(x).message : 'Não consegui preparar as trilhas.'; }
   if (e.link) await Promise.race([gif, new Promise(ok => setTimeout(ok, 6000))]); if (envio === e) pintaEnvio();
 }
 // A mensagem que a pessoa recebe. O símbolo acompanha o instrumento que está na frente; o asterisco é o negrito do WhatsApp
@@ -963,12 +969,12 @@ function convite({ id, mix, fim, link, ate }) {
   const som = [semNome(m) || !nome ? '' : `*${nome}*`, m.artista].filter(Boolean).join(' - ') + (fim ? ` (${fim})` : '');
   return `${SIMBOLO[frente] || '🎵'} Curta esse som que eu preparei para você no app Ensaio RBK!\n\n${som.trim() ? `🎶 ${som.trim()}\n\n` : ''}🎧 Toque para ouvir cada instrumento separado:\n${link}\n\n⏳ Disponível até ${diaMes(ate)}. Salve no seu celular!`;
 }
-/* O envio leva sempre o card em GIF, mudo e em repetição, com a mensagem de legenda. O arquivo precisa estar pronto antes do toque, senão o navegador recusa.
-   Onde não dá para mandar arquivo, vai só o link. Aí quem monta o card é o WhatsApp de quem envia, enquanto a mensagem está aberta para escrever; pela janela de compartilhar
+/* No celular, o envio leva sempre o card em GIF, mudo e em repetição, com a mensagem de legenda. O arquivo precisa estar pronto antes do toque, senão o navegador recusa.
+   No computador, o WhatsApp do Windows parte o envio em duas mensagens e mostra o GIF parado; por isso, ali e onde não dá para mandar arquivo, vai só o link. Aí quem monta o card é o WhatsApp de quem envia, enquanto a mensagem está aberta para escrever; pela janela de compartilhar
    do iPhone o texto sai sem passar por ali e chega sem card, e por isso o WhatsApp tem o seu próprio botão, que abre a conversa com a mensagem já escrita */
-let cardGif = null; const noPc = matchMedia('(hover:hover) and (pointer:fine)');
+let cardGif = null;
 async function pegaGif() {
-  if (cardGif || !navigator.canShare) return; const { GIF } = await import('./cardgif.js'), f = new File([Uint8Array.from(atob(GIF), c => c.charCodeAt(0))], 'Ensaio RBK.gif', { type: 'image/gif' }); if (!cardGif && navigator.canShare({ files: [f], text: 'x' })) cardGif = Object.assign(f, { url: URL.createObjectURL(f) });
+  if (cardGif || !navigator.canShare || noPc()) return; const { GIF } = await import('./cardgif.js'), f = new File([Uint8Array.from(atob(GIF), c => c.charCodeAt(0))], 'Ensaio RBK.gif', { type: 'image/gif' }); if (!cardGif && navigator.canShare({ files: [f], text: 'x' })) cardGif = Object.assign(f, { url: URL.createObjectURL(f) });
 }
 function manda() {
   const e = envio, comGif = !!cardGif && !e.recusou;
@@ -976,10 +982,11 @@ function manda() {
 }
 $('#enviaVai').onclick = () => envio.link ? manda() : preparaLink(envio);
 $('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; semPressa(); };
-$('#mandaMix').onclick = async () => {
-  preparaTrilhas(ult.id); const n = await nomeiaMix('Enviar a música', 'Enviar'); if (!n || envio || !busca(n.id)) return semPressa();
+async function enviaMusica(m, mix) {
+  const n = await nomeiaMix('Enviar a música', 'Enviar', m, mix); if (!n || envio || !busca(n.id)) return semPressa();
   envio = { ...n, corta: new AbortController() }; $('#enviaNome').textContent = nomeDoArquivo(busca(n.id), n.fim); pintaEnvio(); $('#envia').showModal(); preparaLink(envio);
-};
+}
+$('#mandaMix').onclick = () => { preparaTrilhas(ult.id); enviaMusica(ult, mixAgora()); };
 
 /* O aviso de quem recebeu: até quando a música fica e o botão para ficar com ela. Sem salvar, ela sai do aparelho quando o link vence */
 const APARELHO = matchMedia('(pointer:coarse)').matches ? 'celular' : 'computador'; let salvouAgora = null;

@@ -1,6 +1,6 @@
 // A área de ADM: quem entrou, de onde, o que fez, e os acessos de usuário e de visitante. O servidor confere o ADM em cada pedido; esta tela só mostra.
 import { cria, pede, explica, campo, formulario, duasSenhas, faltam } from './acesso.js';
-import { SemLink } from './envia.js';
+import { SemLink, paraZap } from './envia.js';
 import { prepara, fazLink } from './remessa.js';
 import { abreFaixas } from './cofre.js';
 const $ = s => document.querySelector(s), SITE = location.origin;
@@ -99,7 +99,7 @@ function mostraSenha(p, senha) {
   const c = cria('div', '', 'senhaNova'), z = cria('a', 'Enviar pelo WhatsApp', 'bt', { target: '_blank', rel: 'noopener' }), k = cria('button', '', 'bt claro'), vai = cria('button', '', 'bt'); c.append(cria('small', p.login ? `Login ${p.login}, senha provisória` : 'Senha de visitante'), cria('b', senha)); let texto = '';
   const e = escolheMusica('Mandar já com uma música (opcional)', 'Só o acesso, sem música', mostra);
   function mostra(t = '', falhou) {
-    const m = e.musica(), som = e.som(), falta = !!m && !som; texto = falta ? '' : convite(p, senha, som && { m, ...som }); z.hidden = k.hidden = falta; vai.hidden = !falta || e.andando(); vai.textContent = falhou ? 'Tentar de novo' : 'Preparar o envio'; k.textContent = 'Copiar a mensagem'; if (!falta) z.href = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    const m = e.musica(), som = e.som(), falta = !!m && !som; texto = falta ? '' : convite(p, senha, som && { m, ...som }); z.hidden = k.hidden = falta; vai.hidden = !falta || e.andando(); vai.textContent = falhou ? 'Tentar de novo' : 'Preparar o envio'; k.textContent = 'Copiar a mensagem'; if (!falta) z.href = paraZap(texto);
     e.fala(t || (som ? 'Tudo pronto: uma mensagem só, com o acesso e a música.' : falta ? 'As trilhas ficam na internet por 7 dias, só para a entrega.' : comDemo() ? `No app, a pessoa já encontra a demonstração: ${comDemo().titulo}.` : ''));
   }
   vai.onclick = e.sobe; k.onclick = async () => { try { await navigator.clipboard.writeText(texto); k.textContent = 'Copiada'; } catch { k.textContent = 'Não consegui copiar. Use o WhatsApp'; } };
