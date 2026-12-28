@@ -2,6 +2,7 @@
 import { TIPOS } from './acordes.js';
 import { leFaixa, leNoTempo, pastaDe, cabecalhoWav } from './faixa.js';
 import { SAFARI } from './motor.js';
+import { tocaNoFundo } from './fundo.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
@@ -31,7 +32,7 @@ const minutos = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } };
 const guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
 const mostra = q => { for (const s of ['escolhe', 'ouve']) $('#' + s).hidden = s !== q; };
-const botaoToca = t => { $('#toca').setAttribute('aria-label', t === 'Esperando' ? 'Esperando a separação. Toque para parar' : t); $('#toca').dataset.estado = t; pintaOuvir(); };
+let noFundo = null; const botaoToca = t => { $('#toca').setAttribute('aria-label', t === 'Esperando' ? 'Esperando a separação. Toque para parar' : t); $('#toca').dataset.estado = t; pintaOuvir(); noFundo?.mudou(); };
 const icone = (d, classe = '') => `<svg class="${classe}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 // O aviso que aparece por cima da tela, com um botão que leva ao que ficou pronto
 let someAviso = 0; const fechaAviso = () => { clearTimeout(someAviso); $('#avisa').hidden = true; };
@@ -341,7 +342,7 @@ async function salva(m) {
   } catch (e) { console.warn(e); alerta(`Não consegui montar o arquivo de "${m.nome}". Tente de novo.`); } finally { salvando = null; pintaLista(); }
 }
 $('#salvaTodas').onclick = async () => { for (const m of musicas().filter(m => !m.salva && !drive?.tem(m.id))) if (!await salva(m)) break; };
-function vaiParaLista() { if (corrigindo) fechaEdicao(); revisao.fecha(); pausa(); fechaGrava(); fechaAviso(); espera = false; mostra('escolhe'); pintaLista(); enxugaDepois(); }
+function vaiParaLista() { if (corrigindo) fechaEdicao(); revisao.fecha(); pausa(); fechaGrava(); fechaAviso(); espera = false; mostra('escolhe'); noFundo?.mudou(); pintaLista(); enxugaDepois(); }
 
 /* Ouvir. As faixas são lidas do arquivo aos poucos e tocam juntas no mesmo relógio */
 let ctx, mesa, tambor, estalo, tomNo = null,  ganhos = {}, arqs = {}, ult, tocando = false, pos = 0, base = 0, prox = 0, lote = 0, ligadas = {}, semitons = 0, urls = [], relogio, soltos = new Set(), botoes = {}, isoladas = [];
@@ -1120,7 +1121,7 @@ function pintaTudo(s, pronto) {
   s.append(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
 }
 function vaiPara(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
-  $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); }
+  $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); else noFundo?.mudou(); }
 const saida = id => MARCAS[id] ? estalo : id === 'bateria' ? tambor : mesa;
 function ligaSom() {
   if (ctx) return;
@@ -1139,15 +1140,15 @@ function fazLado(p, destino) {
 }
 /* No iPhone, o som às vezes não volta depois que o app sai da frente: o aparelho diz que está tocando, mas o relógio do som fica parado. Por isso, no
    primeiro toque depois de voltar, o som é montado de novo; e, se o relógio parar com a música tocando, o app tenta retomar e monta outro */
-let saiuDaFrente = false, vigia = { t: 0, em: 0, vezes: 0 }; document.addEventListener('visibilitychange', () => { if (document.hidden) saiuDaFrente = true; else vigia.em = performance.now(); });
-function renovaSom() { const velho = ctx; ctx = tomNo = limpo = null; ganhos = {}; atraso = 0; soltos.clear(); estalos.clear(); velho.close().catch(() => {}); ligaSom(); return semitons || vel !== 1 ? acerta() : null; }
+let saiuDaFrente = false, vigia = { t: 0, em: 0, vezes: 0 }; document.addEventListener('visibilitychange', () => { if (document.hidden) saiuDaFrente = true; else { vigia.em = performance.now(); if (ult && !tocando && !$('#ouve').hidden) mostraHora(agora()); } }); // parou lá fora: a tela mostra onde
+function renovaSom() { const velho = ctx; ctx = tomNo = limpo = limite = pecaLimite = null; ganhos = {}; atraso = 0; soltos.clear(); estalos.clear(); velho.close().catch(() => {}); ligaSom(); return semitons || vel !== 1 ? acerta() : null; }
 function somParou() { // devolve true se o relógio está parado e já cuidou disso
   if (ctx.currentTime !== vigia.t) { vigia = { t: ctx.currentTime, em: performance.now(), vezes: 0 }; return false; } if (document.hidden || gravando || performance.now() - vigia.em < 1200) return false;
   console.warn('O som parou:', ctx.state); vigia.em = performance.now(); if (++vigia.vezes === 1) { ctx.suspend().catch(() => {}); ctx.resume().catch(() => {}); return true; } const { vezes } = vigia; pausa(); saiuDaFrente = true;
   if (vezes === 2) toca().then(() => { vigia.vezes = vezes; }); else avisa('O som do aparelho não respondeu', 'Tocar de novo', () => toca()); return true;
 }
 async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
-  while (tocando && meu === lote && prox - ctx.currentTime < 5) {
+  while (tocando && meu === lote && prox - ctx.currentTime < (document.hidden ? 12 : 5)) {
     const seg = pos + (prox - base) * vel, ate = Math.min(pronto, Math.round(acaba() * TAXA)); if (seg >= ate / TAXA - .01) break;
     const ini = Math.round(seg * TAXA), fim = Math.min(ini + BLOCO * TAXA, ate), quando = prox, n = fim - ini; if (n <= 0) break;
     prox += n / TAXA / vel;
@@ -1193,7 +1194,7 @@ async function comecaLimpo(meu) {
       const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = vel; s.connect(l.nos[id]); s.start(quando); l.sons.add(s); soltos.add(s); s.onended = () => { l.sons.delete(s); soltos.delete(s); s.disconnect(); };
     });
     if (!comecou) { comecou = true; limpo = l; volumes(quando); }
-    ini += n; while (eu() && base + (ini / TAXA - pos) / vel - ctx.currentTime > 4) await new Promise(ok => setTimeout(ok, 200));
+    ini += n; while (eu() && base + (ini / TAXA - pos) / vel - ctx.currentTime > (document.hidden ? 10 : 4)) await new Promise(ok => setTimeout(ok, 200));
     if (!eu()) return;
   }
 }
@@ -1222,29 +1223,36 @@ const ACERTA = 'Acertando o metrônomo', NAO_ACERTOU = 'Não consegui acertar o 
 function contaPulso() { const p = ult?.pulso || (ult?.semPulso ? null : undefined); const diz = p === undefined ? separando ? 'Liga quando a separação terminar' : 'Achando a pulsação' : p ? `${Math.round(p.bpm)} BPM` : 'Sem pulsação clara', b = $('#metro'); $('#bpm').textContent = p ? Math.round(p.bpm) : ''; b.title = diz; b.setAttribute('aria-label', `Metrônomo. ${diz}`); b.disabled = !p; b.setAttribute('aria-pressed', clique && !!p); const g = $('#guia'); g.disabled = !p; g.title = p ? 'Conta a entrada e avisa as partes da música' : diz; g.setAttribute('aria-pressed', guia && !!p); linhasMarca(); pintaRevisa();
   const q = $('#tomOriginal'), aviso = p && acertando.has(ult.id) ? ACERTA : p && jaOuviu.has(ult.id) && precisaPulso({ ...ult, id: '' }) ? NAO_ACERTOU : ''; if (!q.textContent || [ACERTA, NAO_ACERTOU].includes(q.textContent)) q.textContent = aviso; }
 function zeraClique() { for (const s of estalos) { try { s.stop(); } catch {} } estalos.clear(); const t = agora() + .02; proxima = comCompasso() ? ult.pulso.lista.findIndex(b => b[0] >= t) : -1; dizer = guia && comCompasso() ? roteiroAgora().falas.filter(f => contando || f[0] >= t) : []; contando = false; }
+const folga = () => document.hidden ? 12 : 2.5;
 function marcaTempo() {
   while (guia && falas && dizer.length) {
-    const [h, k] = dizer[0]; if (!falas[k]) { dizer.shift(); continue; } const quando = base + (h - pos) / vel - (falas[k].forte || 0); if (quando > ctx.currentTime + 2.5) break; dizer.shift(); if (quando < ctx.currentTime) continue;
+    const [h, k] = dizer[0]; if (!falas[k]) { dizer.shift(); continue; } const quando = base + (h - pos) / vel - (falas[k].forte || 0); if (quando > ctx.currentTime + folga()) break; dizer.shift(); if (quando < ctx.currentTime) continue;
     const s = ctx.createBufferSource(), b = ctx.createBuffer(1, falas[k].length, TAXA); b.copyToChannel(falas[k], 0); s.buffer = b; s.connect(ganhoDe('guia')); s.start(quando); estalos.add(s); s.onended = () => { estalos.delete(s); s.disconnect(); };
   }
   if (!clique || proxima < 0 || !comCompasso()) return;
   sonsClique ??= [1100, 1650].map(f => { const b = ctx.createBuffer(1, 2205, TAXA), x = b.getChannelData(0); for (let i = 0; i < 2205; i++) x[i] = Math.sin(2 * Math.PI * f * i / TAXA) * Math.exp(-i / 350) * Math.min(1, i / 20); return b; });
   for (; proxima < ult.pulso.lista.length; proxima++) { // com folga, porque fora da tela o relógio da página anda devagar
-    const [h, um] = ult.pulso.lista[proxima], quando = base + (h - pos) / vel; if (quando > ctx.currentTime + 2.5 || h >= acaba()) break; if (quando < ctx.currentTime) continue;
+    const [h, um] = ult.pulso.lista[proxima], quando = base + (h - pos) / vel; if (quando > ctx.currentTime + folga() || h >= acaba()) break; if (quando < ctx.currentTime) continue;
     const s = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = um ? .75 : .5; s.buffer = sonsClique[um]; s.connect(g); g.connect(ganhoDe('metro')); s.start(quando); estalos.add(s); s.onended = () => { estalos.delete(s); s.disconnect(); g.disconnect(); };
   }
 }
 const agora = () => tocando ? Math.max(pos, Math.min(separando ? pronto / TAXA : acaba(), pos + (ctx.currentTime - base) * vel)) : pos;
 async function toca() {
-  if (saiuDaFrente && ctx && LEVE && !gravando) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = false;
+  // Pelos botões da tela de bloqueio, o som que já existe continua valendo: um novo só pode nascer com o app na frente
+  if (saiuDaFrente && ctx && LEVE && !gravando && !document.hidden) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = document.hidden;
   ligaSom(); ctx.resume(); vigia = { t: -1, em: performance.now(), vezes: 0 }; espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
   contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05; base = prox = ctx.currentTime + (gravando ? .7 : .25) + (contando ? roteiroAgora().antes / vel : 0); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
-  clearInterval(relogio); relogio = setInterval(() => {
-    if (somParou()) return; carrega(meu); marcaTempo(); const t = agora(); if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); // com o dedo na barra ou na trilha, a agulha é da pessoa
-    if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
-    if (t >= acaba() - .005) { pausa(); pos = comeca(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
-  }, 60);
+  clearInterval(relogio); relogio = setInterval(passo, 60);
 }
+// A música andando. Fora da tela, quem chama é o fundo.js, e nada é desenhado
+function passo() {
+  if (!tocando) return;
+  if (somParou()) return; carrega(lote); marcaTempo(); const t = agora(); if (!document.hidden) { if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
+  if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
+  if (t >= acaba() - .005) { pausa(); pos = comeca(); noFundo.mudou(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
+}
+noFundo = tocaNoFundo({ toca: () => toca(), pausa: () => { espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t),
+  estado: () => ult ? { aberta: !$('#ouve').hidden, tocando, grava: !!gravando, nome: ult.nome, artista: ult.artista, em: agora() - comeca(), dura: acaba() - comeca(), vel } : { aberta: false } }, { safari: SAFARI });
 function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
 const mostraTom = () => {
   const conta = semitons ? `${semitons > 0 ? '+' : '−'}${Math.abs(semitons)}` : '', t = ult?.tom, nome = t && nota(t[0]) + (t[1] ? 'm' : ''), antes = semitons; let orig = '';
