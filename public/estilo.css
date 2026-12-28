@@ -102,6 +102,8 @@ div.lado::after{content:attr(data-diz);position:absolute;z-index:3;left:50%;bott
 :root{--duvida:#f5b30066;--olha:#1d45f52e}[data-tema=escuro]{--duvida:#ffc53d59;--olha:#7d97ff47}.isola.falta::before{content:"";width:8px;height:8px;margin-right:-1px;border-radius:50%;background:#e09000}
 .revisa{position:absolute;z-index:3;left:0;right:0;bottom:calc(100% + 8px);--caixa:color-mix(in srgb,var(--cor) 12%,var(--doca));--resto:color-mix(in srgb,var(--cor) 38%,var(--doca));display:grid;gap:10px;padding:12px 16px;border-radius:20px;background:var(--doca);box-shadow:var(--sombra),inset 0 0 0 1px var(--risco)}
 .revisa :is(.topo,.acoes,.confere,.fim,.onde,.comp){display:flex;align-items:center;gap:8px}.revisa .topo{gap:6px 18px}.revisa .topo strong{white-space:nowrap;flex:none;font-size:17px;letter-spacing:-.015em}.revisa .topo strong::before{display:none}.revisa .fim{margin-left:auto}.revisa .acoes{flex-wrap:wrap}.revisa button{min-height:40px;font-size:14.5px}.revisa .pil{padding:0 14px}.revisa .forte{background:var(--acao);color:var(--sobre)}.revisa .pronto{background:var(--tinta);color:var(--fundo)}
+/* Em tela baixa, a mesa rola por dentro, com o título e o Pronto sempre à vista */
+.revisa{max-height:calc(100dvh - 165px - var(--cima) - var(--baixo));overflow-y:auto;overscroll-behavior:contain}.revisa .topo{position:sticky;top:-12px;z-index:2;margin:-12px -4px 0;padding:12px 4px 4px;background:var(--doca)}@media(max-height:500px){.revisa{max-height:calc(100dvh - 82px - var(--cima) - var(--baixo))}}
 .revisa .confere{gap:2px;padding:0 4px;border-radius:99px;background:var(--duvida);font-weight:620;font-size:14.5px;white-space:nowrap}.confere button{min-width:36px;font-weight:650}.confere .texto{color:inherit;padding:0 10px}
 .quadro canvas{display:block;width:100%;cursor:grab;touch-action:pan-y}.revisa .quadro{position:relative}.zoom{position:absolute;top:26px;right:4px;display:flex;border-radius:10px;background:var(--doca);box-shadow:0 0 0 1px var(--risco)}.zoom button{width:34px;min-height:32px;font-size:18px;font-weight:600}
 .revisa .onde{gap:0;padding:3px;border-radius:99px;background:var(--botao)}.onde button{min-height:34px;padding:0 13px;border-radius:99px;font-weight:620;color:var(--suave);white-space:nowrap}.onde [aria-pressed=true]{background:var(--aba);color:var(--tinta);box-shadow:0 1px 4px #0e11162b}
@@ -152,6 +154,9 @@ output,small{font-variant-numeric:tabular-nums}
 main:has(#ouve.vendo:not([hidden])){height:100vh;height:100dvh;min-height:0;padding-bottom:0}main:has(#ouve.vendo:not([hidden]))>footer{display:none}#ouve.vendo{min-height:0;margin-bottom:0}#ouve.vendo>*{flex:none}#ouve.vendo>.area{flex:1 1 0;min-height:0;padding-top:10px}.vendo #letra{height:100%;overflow-y:auto}.vendo #faixas,.vendo #mixagem,#ouve.vendo .cifra{display:none}
 #corrige{width:48px;padding:0}#corrige span{display:none}
 /* Editando no celular: só a folha, com o tocar em uma linha embaixo */
+/* No Android, puxar a tela para baixo recarrega a página: com a música aberta ou separando, isso para tudo */
+html:has(#ouve:not([hidden]),#filaQuadro:not([hidden])){overscroll-behavior-y:contain}
+@media(max-width:399px){:is(#letra,#edicao)>.edita>b{display:none}:is(#letra,#edicao)>.edita>.redondo:nth-of-type(2){margin-right:auto}}
 #ouve.editando>:not(.area,.toca),main:has(#ouve.editando:not([hidden]))>header{display:none!important}#ouve.vendo.editando>.area{padding-top:2px}.editando .extras,.editando .passos,.editando #recolhe,.editando #lacoDiz{display:none!important}#ouve.editando:not(.recolhido) .toca{display:flex;gap:6px;padding:6px 14px max(6px,calc(var(--baixo) - 10px))}.editando .meio{order:-1}.editando .pos{flex:1;gap:10px;padding:0}
 #ouve.vendo:has(input:not([type=range]):focus,textarea:focus)>.toca{display:none}}
 @media(max-width:385px){.meio button:not(#toca){width:36px}.extra{padding:0 1px;font-size:9.5px}}@media(max-width:350px){.extra span{display:none}.extra{flex-basis:0}}
@@ -176,7 +181,7 @@ footer{margin-top:36px;padding-top:20px;border-top:1px solid var(--risco);text-a
 [data-tema=escuro] .telaAbre{background:#000}.telaAbre canvas{position:absolute;inset:0;width:100%;height:100%}
 /* O desenho e os tempos das aberturas ficam em abertura.js */
 .telaAbre .dev{position:absolute;left:0;right:0;bottom:max(clamp(20px,9vh,84px),env(safe-area-inset-bottom));animation:chega .5s .2s ease-out both}
-.versao{position:absolute;left:0;right:0;bottom:max(clamp(28px,10vh,96px),env(safe-area-inset-bottom));display:grid;gap:6px;animation:chega .5s 1.8s ease-out both}.versao b{font-size:20px;letter-spacing:-.01em}
+.previa .pe{position:absolute;left:0;right:0;bottom:max(clamp(20px,7vh,72px),env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:clamp(16px,3.5vh,30px)}.previa .dev{position:static}.versao{margin:0;display:grid;gap:6px;animation:chega .5s 1.8s ease-out both}@media(max-height:500px){.previa .pe{flex-direction:row;justify-content:center;align-items:flex-end;gap:56px}}.versao b{font-size:20px;letter-spacing:-.01em}
 .telaAbre .dev{display:grid;justify-items:center;gap:8px}.telaAbre small{color:#fff;font:500 15px Manrope,system-ui,sans-serif}.telaAbre .dev p{display:flex;align-items:center;gap:.5em;font-size:20px}
 @keyframes chega{from{opacity:0}}@keyframes separa{from{opacity:0;transform:translateX(-14px)}}@keyframes sai{to{opacity:0;visibility:hidden}}
 
