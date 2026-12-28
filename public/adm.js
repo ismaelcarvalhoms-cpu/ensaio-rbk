@@ -56,7 +56,7 @@ function quadroAbertura() {
     const f = cria('div', '', 'chaveia'), l = cria('label', '', 'umaAbertura'), d = cria('span', a.nome), i = cria('input', '', '', { type: 'radio', name: 'abertura', checked: agora.qual === id }), v = cria('button', 'Ver', 'pil', { type: 'button' });
     i.setAttribute('aria-label', a.nome); v.setAttribute('aria-label', `Ver a abertura ${a.nome}`); d.append(cria('small', a.diz)); l.append(i, d); i.onchange = () => manda({ qual: id }, i); v.onclick = () => aberturaRBK.mostra(id, agora.som); f.append(l, v); c.append(f);
   }
-  const l = cria('label', '', 'chaveia'), d = cria('span', 'Som na abertura'), i = cria('input', '', '', { type: 'checkbox', checked: agora.som }); d.append(cria('small', 'Desmarcado, passa só a animação. No iPhone, o som só sai depois de um toque na tela.')); l.append(d, i); i.onchange = () => manda({ som: i.checked }, i); c.append(l);
+  const l = cria('label', '', 'chaveia'), d = cria('span', 'Som na abertura'), i = cria('input', '', '', { type: 'checkbox', checked: agora.som }); d.append(cria('small', 'Onde o aparelho deixa, toca sozinho. Onde ele barra, como no iPhone, o E espera a pessoa tocar na tela. Desmarcado, passa só a animação, sem esperar.')); l.append(d, i); i.onchange = () => manda({ som: i.checked }, i); c.append(l);
   return Object.assign(quadro('Abertura do app', c), { id: 'admAbertura' });
 }
 function ajustes() {
