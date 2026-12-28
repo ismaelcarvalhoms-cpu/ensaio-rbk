@@ -24,7 +24,7 @@ let pessoa = null, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
 export const convidado = () => soLink, temPortal = () => !!pessoa?.portal;
 // A música de demonstração que o ADM escolheu. Quem abre só o link de uma música não a vê. No aparelho: false quer dizer que não há nenhuma
 let demo = le('demo', false); export const demonstracao = () => !soLink && demo && demo.ate > Date.now() ? demo : null;
-const anotaDemo = e => { if (e.demo === undefined || !(e.pessoa || !e.exige)) return; demo = e.demo || false; guarda('demo', demo); document.dispatchEvent(new Event('demo')); };
+const anotaDemo = e => { if (e.abertura) guarda('abertura', e.abertura); /* a abertura que o ADM escolheu, para a próxima vez */ if (e.demo === undefined || !(e.pessoa || !e.exige)) return; demo = e.demo || false; guarda('demo', demo); document.dispatchEvent(new Event('demo')); };
 export const fazendo = f => { oQueFaz = f; };
 export function registra(a, x = '') { if (!pessoa) return; fila.push([a, x]); clearTimeout(espera); espera = setTimeout(conta, 2500); }
 const anota = p => { pessoa = p; guarda('acesso', p && { ...p, conferido: Date.now() }); };
