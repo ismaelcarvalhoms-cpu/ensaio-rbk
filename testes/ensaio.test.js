@@ -231,3 +231,7 @@ test('a voz guia vai junto quando o metrônomo é corrigido, também com um comp
   const alvo = noCompasso(lista, 8), { falas } = roteiro(lista, [[alvo, 'refrao']]), batidas = new Set(lista.map(b => b[0])); assert.equal(alvo, 17 * .52);
   assert.ok(falas.slice(4).every(f => batidas.has(f[0]))); assert.deepEqual(falas.slice(4), [[12 * .52, 'refrao'], [13 * .52, 'um'], [14 * .52, 'dois'], [15 * .52, 'tres'], [16 * .52, 'quatro']]);
 });
+test('no computador a mensagem do WhatsApp vai sem emoji; no celular vai inteira', async () => {
+  const { paraZap, noPc } = await import('../public/envia.js'), t = '🎸 Curta!\n\n🎶 *Canção 7* - Zé 🎤\n\n⏳ Até 04/01.', le = pc => new URL(paraZap(t, pc)).searchParams.get('text');
+  assert.equal(le(true), 'Curta!\n\n*Canção 7* - Zé \n\nAté 04/01.'); assert.equal(le(false), t); assert.equal(noPc('Mozilla/5.0 (Windows NT 10.0)'), true); assert.equal(noPc('Mozilla/5.0 (iPhone)'), false); assert.equal(noPc('Mozilla/5.0 (Linux; Android 15)'), false);
+});

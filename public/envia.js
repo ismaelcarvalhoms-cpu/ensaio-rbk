@@ -1,6 +1,10 @@
 // O link de uma música: sobe as trilhas uma vez, cria o link e, em quem recebe, baixa de volta.
 const DIZ = { senha: 'Entre com a sua senha para usar o link.', desligado: 'O link ainda não está ligado neste app.', cheio: 'O espaço dos links está cheio. Ele se esvazia sozinho, porque cada link vale 7 dias.', grande: 'Esta música é grande demais para o link.', venceu: 'Este link venceu ou não existe mais. Peça para a pessoa enviar de novo.' };
 export class SemLink extends Error {}
+export const noPc = (ua = navigator.userAgent) => !/Android|iPhone|iPad|iPod/.test(ua) && (/Windows/.test(ua) || !!globalThis.matchMedia?.('(pointer:fine)').matches);
+/* O endereço que abre o WhatsApp com a mensagem escrita. No computador ela vai sem símbolos: na passagem para o WhatsApp do Windows, cada emoji vira um losango com interrogação */
+export const semSimbolos = t => t.replace(/(?:\p{Emoji_Presentation}|[\u{10000}-\u{10FFFF}])[\uFE0F\u200D]* ?/gu, '');
+export const paraZap = (t, pc = noPc()) => `https://wa.me/?text=${encodeURIComponent(pc ? semSimbolos(t) : t)}`;
 async function pede(x, signal) {
   let r; try { r = await fetch('/api/m', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x), signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw new SemLink('Sem internet para criar o link.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[r.status === 413 ? 'grande' : j.erro] || (r.status === 404 ? DIZ.desligado : 'Não consegui criar o link agora.')); return j;
