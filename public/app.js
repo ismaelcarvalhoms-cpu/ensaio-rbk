@@ -1134,10 +1134,10 @@ const saida = id => MARCAS[id] ? estalo : id === 'bateria' ? tambor : mesa;
 function ligaSom() {
   if (ctx) return;
   if (navigator.audioSession) navigator.audioSession.type = 'playback'; // no iPhone, toca mesmo no modo silencioso
-  ctx = new AudioContext({ sampleRate: TAXA });
+  ctx = new AudioContext({ sampleRate: TAXA, ...LEVE && { latencyHint: .06 } }); // no Android, um pouco mais de folga para o som não engasgar; o iPhone não deixa escolher
   // Três caminhos: os instrumentos, a bateria (que não muda de tom, só de velocidade) e o metrônomo. No fim de cada um, uma espera para os três saírem juntos
   geralNo = ctx.createGain(); geralNo.gain.value = forcaGeral(); geralNo.connect(ctx.destination);
-  [mesa, tambor, estalo] = [0, 1, 2].map(() => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(geralNo); return g; });
+  vivoNo = ctx.createGain(); prontoNo = ctx.createGain(); prontoNo.gain.value = 0; vivoNo.connect(geralNo); prontoNo.connect(geralNo); [mesa, tambor, estalo] = [0, 1, 2].map(i => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(i < 2 ? vivoNo : geralNo); return g; });
   for (const id of trilhas()) ganhoDe(id);
 }
 function ganhoDe(id) { if (!ganhos[id]) { ganhos[id] = ctx.createGain(); ganhos[id].gain.value = volume(id); ganhos[id].lado = fazLado(lado(id), saida(id)); ganhos[id].connect(ganhos[id].lado); } return ganhos[id]; }
@@ -1155,17 +1155,54 @@ function somParou() { // devolve true se o relógio está parado e já cuidou di
   console.warn('O som parou:', ctx.state); vigia.em = performance.now(); if (++vigia.vezes === 1) { ctx.suspend().catch(() => {}); ctx.resume().catch(() => {}); return true; } const { vezes } = vigia; pausa(); saiuDaFrente = true;
   if (vezes === 2) toca().then(() => { vigia.vezes = vezes; }); else avisa('O som do aparelho não respondeu', 'Tocar de novo', () => toca()); return true;
 }
+/* Fora da tela, a música vem do leve.js, já misturada, e as trilhas ao vivo param: o celular passa a cuidar de um som só. A troca é no mesmo relógio, sem pulo, na ida e na volta.
+   leve: { vez, fase, prox, fim }. fase: abre (o ao vivo ainda toca), pronta (os dois tocam juntos, e o pronto ainda mudo), toca, ou volta (o ao vivo já entrou de novo). Se o ajudante falhar ou atrasar, segue ao vivo */
+let vivoNo = null, prontoNo = null, leve = null, levesSons = new Set(), ajudaLeve = null, vezLeve = 0, semLeve = -1;
+const FOLGA_LEVE = 20, passa = (no, v, em) => { no.gain.cancelScheduledValues(em); no.gain.setValueAtTime(1 - v, em); no.gain.linearRampToValueAtTime(v, em + .02); }, pecaDorme = sim => tomNo?.then(nos => nos.forEach(([, no]) => no.port.postMessage(sim ? 'dorme' : 'acorda'))).catch(() => {});
+function largaLeve() {
+  if (!leve) return; const era = leve.fase; leve = null; for (const s of levesSons) { try { s.stop(); } catch {} } levesSons.clear(); if (era === 'abre' || era === 'pronta') return;
+  for (const [no, v] of [[vivoNo, 1], [prontoNo, 0]]) { no.gain.cancelScheduledValues(0); no.gain.value = v; } pecaDorme(false);
+}
+function entraLeve(espera = 1.5) {
+  if (!ajudaLeve) { ajudaLeve = new Worker('leve.js', { type: 'module' }); ajudaLeve.onmessage = ({ data }) => chegouLeve(data); ajudaLeve.onerror = e => { console.warn(e.message); ajudaLeve = null; chegouLeve({ vez: leve?.vez, erro: 'O ajudante não abriu' }); }; }
+  const ini = Math.round((pos + (ctx.currentTime + espera - base) * vel) * TAXA), ate = Math.min(pronto, Math.round(acaba() * TAXA)); if (ate - ini < 3 * TAXA) return;
+  const faixas = trilhas().map(id => { const limpa = !!limpo?.nos[id]; return { id, g: limpa ? reforcoAgora() * nivel(id) ** 2 * extra(id) : volume(id), lado: lado(id), limpa, forte: reforcos[id]?.forte }; });
+  leve = { vez: ++vezLeve, fase: 'abre', espera, pedindo: true, prox: base + (ini / TAXA - pos) / vel + atraso }; leve.fim = leve.prox + (ate - ini) / TAXA / vel;
+  ajudaLeve.postMessage({ vez: leve.vez, comeca: { musica: ult.id, minhas: ult.minhas, ids: Object.keys(NOMES), faixas, semitons, vel, ini, ate, total: pronto } });
+}
+function chegouLeve({ vez, som, erro }) {
+  if (!leve || vez !== leve.vez || leve.fase === 'volta') return; leve.pedindo = false; if (erro) { console.warn(erro); semLeve = lote; return leve.fase === 'toca' ? voltaLeve() : largaLeve(); }
+  if (!som) { leve.acabou = true; return; }
+  if (leve.fase === 'abre') {
+    if (leve.prox < ctx.currentTime + .05) { const { espera } = leve; largaLeve(); if (espera > 4) semLeve = lote; else entraLeve(espera * 2); return; } // aparelho lento: tenta com mais folga
+    leve.fase = 'pronta'; leve.em = leve.prox;
+  }
+  const b = ctx.createBuffer(2, som[0].length, TAXA), s = ctx.createBufferSource(); som.forEach((x, c) => b.copyToChannel(x, c)); s.buffer = b; s.connect(prontoNo); s.start(leve.prox); leve.prox += b.length / TAXA; levesSons.add(s); s.onended = () => { levesSons.delete(s); s.disconnect(); }; maisLeve();
+}
+function trocaLeve() { // daqui em diante só o som pronto
+  leve.fase = 'toca'; const em = leve.em = Math.max(leve.em, ctx.currentTime + .05); passa(prontoNo, 1, em); passa(vivoNo, 0, em); prox = Infinity; for (const s of soltos) { try { s.stop(em + .1); } catch {} }
+}
+function maisLeve() { if (!leve.pedindo && !leve.acabou && leve.prox - ctx.currentTime < FOLGA_LEVE) { leve.pedindo = true; ajudaLeve.postMessage({ vez: leve.vez }); } }
+function voltaLeve() { // as trilhas ao vivo entram no ponto em que a música vai estar daqui a pouco
+  leve.fase = 'volta'; pecaDorme(false); prox = Math.max(ctx.currentTime, leve.em + .12, Math.min(ctx.currentTime + .6, leve.prox - atraso - .05)); const em = prox + atraso; leve.ate = em + .1; volumes(); passa(vivoNo, 1, em); passa(prontoNo, 0, em); for (const s of levesSons) { try { s.stop(em + .05); } catch {} }
+}
+function cuidaLeve() {
+  const agoraNo = ctx.currentTime; if (!leve) { if (document.hidden && !separando && !gravando && semLeve !== lote) entraLeve(); return; }
+  if (leve.fase === 'volta') { if (agoraNo > leve.ate) { leve = null; levesSons.clear(); if (isoladas.length) comecaLimpo(lote); } return; }
+  if (leve.fase === 'abre' || leve.fase === 'pronta') { if (!document.hidden) return largaLeve(); if (leve.fase === 'abre') return; if (agoraNo + .1 > leve.em) trocaLeve(); return maisLeve(); }
+  if (!document.hidden) return voltaLeve(); if (!leve.dorme && agoraNo > leve.em + .2) { leve.dorme = true; largaLimpo(); pecaDorme(true); } if (!leve.acabou && leve.prox - agoraNo < 1.5 && leve.prox < leve.fim - .1) { semLeve = lote; return voltaLeve(); } maisLeve();
+}
 async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
-  while (tocando && meu === lote && prox - ctx.currentTime < (document.hidden ? 12 : 5)) {
+  while (tocando && meu === lote && prox - ctx.currentTime < (document.hidden && (separando || semLeve === lote) ? 12 : 5)) {
     const seg = pos + (prox - base) * vel, ate = Math.min(pronto, Math.round(acaba() * TAXA)); if (seg >= ate / TAXA - .01) break;
     const ini = Math.round(seg * TAXA), fim = Math.min(ini + BLOCO * TAXA, ate), quando = prox, n = fim - ini; if (n <= 0) break;
     prox += n / TAXA / vel;
     const pcm = await Promise.all(trilhas().map(async id => [id, await leNoTempo(ult.id, id, ult.minhas, ini, fim)]));
-    if (meu !== lote) return;
+    if (meu !== lote || prox === Infinity) return; const tarde = Math.max(0, ctx.currentTime + .005 - quando); if (tarde * vel >= n / TAXA) continue; // chegou tarde: entra já no ponto certo, junto com as outras
     for (const [id, x] of pcm) {
       const b = ctx.createBuffer(2, n, TAXA), e = b.getChannelData(0), d = b.getChannelData(1);
       for (let i = 0; i < n; i++) { e[i] = x[2 * i] / 32768; d[i] = x[2 * i + 1] / 32768; }
-      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = vel; s.connect(ganhoDe(id)); s.start(quando); soltos.add(s); s.onended = () => { soltos.delete(s); s.disconnect(); };
+      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = vel; s.connect(ganhoDe(id)); s.start(quando + tarde, tarde * vel); soltos.add(s); s.onended = () => { soltos.delete(s); s.disconnect(); };
     }
   }
 }
@@ -1185,7 +1222,7 @@ function isola(ids) {
   volumes(); contaMix(); if (tocando) comecaLimpo(lote);
 }
 async function comecaLimpo(meu) {
-  const quais = isoladas, ids = quais.filter(id => NOMES[id]), atual = () => tocando && meu === lote && isoladas === quais && limpeza; if (!ids.length) return; // a trilha autoral já é limpa
+  const quais = isoladas, ids = quais.filter(id => NOMES[id]), atual = () => tocando && meu === lote && isoladas === quais && limpeza && (!leve || leve.fase === 'abre' || leve.fase === 'pronta'); if (!ids.length) return; // a trilha autoral já é limpa
   for (const id of ids) if (!reforcos[id] || pronto > 2 * reforcos[id].ate) { const ate = pronto, r = await pede({ reforco: 1, id }); if (r.erro) return console.warn(r.erro); reforcos[id] = { ...r, ate }; if (isoladas !== quais) return; }
   volumes(); if (!atual() || limpo || ids.length === Object.keys(NOMES).length) return; // com todas isoladas é a própria gravação: limpar só tiraria som
   const l = { nos: {}, sons: new Set(), falhas: 0, solta: () => { for (const no of Object.values(l.nos)) no.disconnect(); } }, eu = () => atual() && (limpo === l || !comecou); let comecou = false;
@@ -1255,13 +1292,13 @@ async function toca() {
 // A música andando. Fora da tela, quem chama é o fundo.js, e nada é desenhado
 function passo() {
   if (!tocando) return;
-  if (somParou()) return; carrega(lote); marcaTempo(); const t = agora(); if (!document.hidden) { if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
+  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(); if (!document.hidden) { if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
   if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
   if (t >= acaba() - .005) { pausa(); pos = comeca(); noFundo.mudou(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
 }
 noFundo = tocaNoFundo({ toca: () => toca(), pausa: () => { espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t),
   estado: () => ult ? { aberta: !$('#ouve').hidden, tocando, grava: !!gravando, nome: ult.nome, artista: ult.artista, em: agora() - comeca(), dura: acaba() - comeca(), vel } : { aberta: false } }, { safari: SAFARI });
-function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
+function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); largaLeve(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
 const mostraTom = () => {
   const conta = semitons ? `${semitons > 0 ? '+' : '−'}${Math.abs(semitons)}` : '', t = ult?.tom, nome = t && nota(t[0]) + (t[1] ? 'm' : ''), antes = semitons; let orig = '';
   if (t) { semitons = 0; orig = nota(t[0]) + (t[1] ? 'm' : ''); semitons = antes; }
