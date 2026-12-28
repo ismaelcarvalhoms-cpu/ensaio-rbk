@@ -925,8 +925,9 @@ let envio = null; // { id, mix, fim, corta, feito, falhou, link, ate }
 const diasPara = t => { const d = Math.max(1, Math.ceil((t - Date.now()) / DIA)); return d === 1 ? '1 dia' : `${d} dias`; }, diaMes = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 function pintaEnvio(diz = '') {
   const { link, falhou, feito, ate } = envio; $('#enviaTitulo').textContent = link ? 'Tudo pronto' : falhou ? 'Não deu para enviar' : 'Preparando o envio';
-  $('#enviaDiz').textContent = diz || (link ? `Quem tiver o link ouve a música até ${diaMes(ate)}.` : falhou ? `${falhou} Se quiser mandar só o áudio, use Baixar.` : 'Preparando as trilhas');
-  $('#enviaVai').hidden = !link && !falhou; $('#enviaVai').textContent = link ? 'Enviar' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
+  $('#enviaDiz').textContent = diz || (link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou} Se quiser mandar só o áudio, use Baixar.` : 'Preparando as trilhas');
+  $('#enviaCard').hidden = $('#enviaZap').hidden = !link; $('#enviaSobre').hidden = !!link; $('#enviaFilme').hidden = !link || !filme; if (link) { $('#enviaZap').href = `https://wa.me/?text=${encodeURIComponent(convite(envio))}`; $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); }
+  $('#enviaVai').hidden = link ? !navigator.share : !falhou; $('#enviaVai').classList.toggle('claro', !!link); $('#enviaVai').textContent = link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
   $('#enviaAnda').hidden = !!link || !!falhou; if (feito == null) $('#enviaAnda').removeAttribute('value'); else $('#enviaAnda').value = feito;
 }
 /* As trilhas são preparadas em silêncio, com poucos ajudantes, assim que a música abre. No toque em Enviar, se ainda faltar, entram todos e a letra espera.
@@ -950,7 +951,7 @@ async function preparaLink(e) {
     Object.assign(e, await fazLink({ mix, fim, signal: e.corta.signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id),
       subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { e.feito = feito; if (envio === e) pintaEnvio(diz); } }));
   } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink ? x.message : 'Não consegui preparar as trilhas.'; }
-  if (envio !== e) return; pintaEnvio(); if (e.link && navigator.userActivation?.isActive) mandaLink(true);
+  if (envio !== e) return; pintaEnvio(); if (e.link) pegaFilme().then(() => { if (envio === e) pintaEnvio(); }).catch(x => console.warn(x));
 }
 // A mensagem que a pessoa recebe. O símbolo acompanha o instrumento que está na frente; o asterisco é o negrito do WhatsApp
 const SIMBOLO = { voz: '🎤', bateria: '🥁', baixo: '🎸', guitarra: '🎸', piano: '🎹' };
@@ -959,12 +960,19 @@ function convite({ id, mix, fim, link, ate }) {
   const som = [semNome(m) || !nome ? '' : `*${nome}*`, m.artista].filter(Boolean).join(' - ') + (fim ? ` (${fim})` : '');
   return `${SIMBOLO[frente] || '🎵'} Curta esse som que eu preparei para você no app Ensaio RBK!\n\n${som.trim() ? `🎶 ${som.trim()}\n\n` : ''}🎧 Toque para ouvir cada instrumento separado:\n${link}\n\n⏳ Disponível até ${diaMes(ate)}. Salve no seu celular!`;
 }
-// O navegador só abre a janela de enviar logo depois de um toque. Se as trilhas já estavam na internet, vai direto; se demorou, pede mais um
-function mandaLink(sozinho) {
-  const e = envio, texto = convite(e), foi = () => { if (envio === e) $('#envia').close(); };
-  if (!navigator.share) { if (!sozinho) { open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener'); foi(); } return; }
-  navigator.share({ text: texto }).then(foi, x => { if (x.name === 'AbortError' || sozinho) return; console.warn(x); if (envio === e) pintaEnvio('Não consegui abrir o envio. Toque de novo.'); });
+/* Quem monta o card do link é o WhatsApp de quem envia, enquanto a mensagem está aberta para escrever. Pela janela de compartilhar do iPhone o texto
+   sai sem passar por ali e chega sem card; por isso o WhatsApp tem o seu próprio botão, que abre a conversa com a mensagem já escrita */
+function mandaLink() {
+  const e = envio;
+  navigator.share({ text: convite(e) }).then(() => { if (envio === e) $('#envia').close(); }, x => { if (x.name === 'AbortError') return; console.warn(x); if (envio === e) pintaEnvio('Não consegui abrir o envio. Toque de novo.'); });
 }
+/* Em teste: o card animado, com o acorde, vai como vídeo e leva a mensagem de legenda. O arquivo precisa estar pronto antes do toque, senão o navegador recusa.
+   Só aparece onde dá para mandar arquivo. O WhatsApp do iPhone já perdeu o texto em envios assim; se perder aqui também, esta parte sai */
+let filme = null;
+async function pegaFilme() {
+  if (filme || !navigator.canShare) return; const { FILME } = await import('./cardvideo.js'), f = new File([Uint8Array.from(atob(FILME), c => c.charCodeAt(0))], 'Ensaio RBK.mp4', { type: 'video/mp4' }); if (navigator.canShare({ files: [f], text: 'x' })) filme = f;
+}
+$('#enviaFilme').onclick = () => navigator.share({ files: [filme], text: convite(envio) }).catch(x => { if (x.name === 'AbortError') return; console.warn(x); if (envio) pintaEnvio('Não consegui abrir o envio do vídeo. Use Enviar pelo WhatsApp.'); });
 $('#enviaVai').onclick = () => envio.link ? mandaLink() : preparaLink(envio);
 $('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; semPressa(); };
 $('#mandaMix').onclick = async () => {
@@ -1006,6 +1014,7 @@ async function chegaDoLink(item) {
 }
 async function recebe(codigo) {
   alerta('Abrindo a música do link'); let j; try { j = await leLink(codigo); } catch (e) { console.warn(e); return alerta(e.message); }
+  $('#abreNome') && ($('#abreNome').textContent = [j.dados.nome, j.dados.artista].filter(Boolean).join('\n'));
   const dados = confia(paraFora(j.dados), Math.round(j.dados.dura * TAXA) || 1), mix = mixDoLink(j.mix, dados), tem = musicas().find(m => m.veio === codigo || m.nuvem?.id === j.id); alerta('');
   if (tem) try { await ouvir(tem); poeMix(mix); return semCodigo(); } catch (e) { console.warn(e); await apaga(tem.id); }
   if (j.fim && !igual(mix, dados) && !(dados.mixes || []).some(m => m.nome === j.fim)) dados.mixes = [...dados.mixes || [], { nome: j.fim, ...mix }];
