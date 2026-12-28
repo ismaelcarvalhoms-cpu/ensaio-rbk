@@ -1,7 +1,7 @@
 // A entrada e a área de ADM. Tudo passa por POST { acao, ... }. Precisa do banco Neon ligado na Vercel e da variável ADM_CHAVE, que só o dono conhece.
 // Sem o banco, ou enquanto nenhum ADM foi criado, o app funciona aberto, como antes.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe, leDemo } from './_acesso.js';
+import { ABERTURAS, aberturaDe, DIA, GUARDA, SEG, ligado, banco, objeto, lePessoa, gravaPessoa, leConfig, resumo, embaralha, confere, mesmaChave, senhaNova, limpaSenha, biscoito, aparelhoDe, deOnde, prazo, foraDoRestrito, quem, noRegistro, diaDe, leDemo } from './_acesso.js';
 import { loja, naLoja, ficaAte } from './_blob.js';
 import { enderecoPortal, lePortal } from './_portal.js';
 import { larga as largaDrive } from './drive.js';
@@ -44,7 +44,7 @@ const porta = {
     const x = await quem(q), ok = x.p && !x.motivo; let cookies = [];
     if (ok && !x.ate && Date.now() - x.desde > DIA) { const k = `s:${resumo(x.sessao)}`; await banco(['SET', k, JSON.stringify({ p: x.p.id, a: x.aparelho, v: x.p.v, t: Date.now() }), 'EX', SEG], ['EXPIRE', `a:${x.p.id}`, SEG]); cookies = [biscoito('ensaio_sessao', x.sessao, SEG)]; } // quem usa sempre não precisa entrar de novo
     const demo = ok || (!c.exige && x.motivo !== 'bloqueada') ? await leDemo().catch(e => { console.error(e); }) : null; // null: não há; ausente: não deu para saber
-    return responde({ ligado: true, adm: true, demo, exige: c.exige || x.motivo === 'bloqueada', link: c.link !== false, motivo: x.motivo, pessoa: ok ? eu(x.p, x.ate) : null }, 200, cookies);
+    return responde({ ligado: true, adm: true, demo, abertura: aberturaDe(c), exige: c.exige || x.motivo === 'bloqueada', link: c.link !== false, motivo: x.motivo, pessoa: ok ? eu(x.p, x.ate) : null }, 200, cookies);
   },
   async entra(q, x) {
     const login = loginDe(x.login), senha = String(x.senha || '').slice(0, 100), f = await freio(q, login); if (f.cheio) return erro('muitas', 429);
@@ -160,6 +160,10 @@ const adm = {
     const c = { ...await leConfig() }, cru = texto(x.endereco, 200), portal = cru ? enderecoPortal(cru) : ''; if (cru && !portal) return erro('portalendereco');
     let quantos = 0; if (portal) try { quantos = (await lePortal(portal)).repertorios.length; } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); }
     c.portal = portal; await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', portal ? 'Ligou o portal do ministério' : 'Desligou o portal do ministério']])); return responde({ config: c, quantos });
+  },
+  async abertura(q, x, { p: chefe }) {
+    if (x.qual !== undefined && !ABERTURAS.includes(x.qual) || x.som !== undefined && typeof x.som !== 'boolean') return erro('pedido'); const c = { ...await leConfig() }; if (x.qual) c.abertura = x.qual; if (x.som !== undefined) c.somAbertura = x.som;
+    await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', `Abertura do app: ${aberturaDe(c).qual}, ${c.somAbertura === false ? 'sem som' : 'com som'}`]])); return responde({ config: c });
   },
   async ajusta(q, x, { p: chefe }) { const c = { ...await leConfig() }; for (const k of ['exige', 'link', 'restrito']) if (typeof x[k] === 'boolean') c[k] = x[k]; if (x.restrito) c.exige = true; if (x.exige === false) c.restrito = false; /* um depende do outro */ await banco(['SET', 'config', JSON.stringify(c)], ...noRegistro(q, chefe, [['adm', `Ajustes: senha para entrar ${c.exige ? 'ligada' : 'desligada'}, link sem senha ${c.link ? 'ligado' : 'desligado'}, só clientes ${c.restrito ? 'ligado' : 'desligado'}`]])); return responde({ config: c }); },
 };
