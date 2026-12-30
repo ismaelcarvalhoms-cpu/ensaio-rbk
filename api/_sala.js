@@ -8,6 +8,20 @@ export function posicao(t, agora, dura) {
   return dura && p >= dura ? null : p; // null: a música acabou
 }
 export const abre = (musica, agora, n) => ({ musica: musica.link, toca: false, pos: 0, em: agora, vel: musica.vel || 1, tom: musica.tom || 0, laco: null, n, quem: '' });
+/* As trilhas da sala: { v: volumes de 0 a 100, fora: desligadas, iso: isoladas, ganho: em dB, marca: o metrônomo e a voz guia, { liga, soa, vol } }. Uma trilha que quem pediu não conhece, como a autoral de outra pessoa, continua como estava */
+const TRILHA = /^(voz|bateria|baixo|guitarra|piano|outros|minha[a-z0-9]{1,12})$/;
+export function misturaDe(x, antes, n, quem) {
+  if (!x || typeof x !== 'object' || !x.v || typeof x.v !== 'object') return null; const v = {}, ganho = {}, num = (n, a, b) => typeof n === 'number' && Number.isFinite(n) ? entre(Math.round(n), a, b) : null;
+  for (const [id, n] of Object.entries(x.v).slice(0, 12)) if (TRILHA.test(id) && num(n, 0, 100) !== null) v[id] = num(n, 0, 100); const minhas = Object.keys(v), lista = (nova, velha) => [...(velha || []).filter(id => !(id in v)), ...minhas.filter(id => Array.isArray(nova) && nova.includes(id))]; if (!minhas.length) return null;
+  const marca = {}; for (const [id, padrao] of [['metro', 80], ['guia', 100]]) { const m = x.marca?.[id], a = antes?.marca?.[id]; marca[id] = m ? { liga: m.liga === true, soa: m.soa !== false, vol: num(m.vol, 0, 100) ?? padrao } : a || { liga: false, soa: true, vol: padrao }; }
+  for (const id of [...minhas, 'metro', 'guia']) { const g = num(x.ganho?.[id], -12, 12); if (g) ganho[id] = g; } for (const id in antes?.ganho) if (!(id in v) && !(id in marca)) ganho[id] = antes.ganho[id];
+  return { v: { ...antes?.v, ...v }, fora: lista(x.fora, antes?.fora), iso: lista(x.iso, antes?.iso), ganho, marca, n, quem };
+}
+/* O que cada pessoa pode: toca (play, pausa, ponto, tom, velocidade e repetição), trilhas (isolar e volumes de todos) e musicas (colocar, abrir e tirar). Quem criou pode tudo.
+   info.regra vale para todos; excecoes, por pessoa, ganham dela. todos é o nome antigo da regra, das salas da Versão 43 */
+export const PODERES = ['toca', 'trilhas', 'musicas'];
+export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true });
+export const podeDe = (info, excecao, dono) => Object.fromEntries(Object.entries(regraDe(info)).map(([k, r]) => [k, dono || (excecao?.[k] ?? r)]));
 /* Um pedido da pessoa sobre o toque: { toca, pos, vel, tom, laco, conta }. conta: milésimos da contagem da voz guia antes do começo. Devolve o toque novo, ou null se o pedido não serve */
 export function aplica(t, x, agora, dura, n) {
   const bom = v => typeof v === 'number' && Number.isFinite(v), novo = { ...t }; let ancora = false, quer = t.toca && posicao(t, agora, dura) !== null; if (t.toca && !quer) Object.assign(novo, { toca: false, pos: 0, em: agora });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANTES, posicao, abre, aplica } from '../api/_sala.js';
+import { ANTES, posicao, abre, aplica, misturaDe, regraDe, podeDe } from '../api/_sala.js';
 import { readFileSync } from 'node:fs';
 const M = { link: 'AAAAAAAAAAAA', dura: 100 }, parada = abre(M, 0, 'a'), T = 1e6;
 test('o play vale daqui a pouco, igual para todos, e a pausa guarda o ponto', () => {
@@ -24,4 +24,12 @@ test('no fim a música para, o play recomeça, e pedido estranho não passa', ()
 test('a conta do ponto é a mesma no servidor e no app', () => { const tira = f => /export function posicao[\s\S]*?\n}/.exec(readFileSync(new URL(f, import.meta.url), 'utf8'))[0].replace(/ *\/\/.*/g, ''); assert.equal(tira('../api/_sala.js'), tira('../public/sala.js')); });
 test('sem o banco, a sala avisa que está desligada, e outro site não entra', async () => {
   const { POST } = await import('../api/sala.js'), pede = (x, o = 'http://x') => POST(new Request('http://x/api/sala', { method: 'POST', headers: { host: 'x', origin: o }, body: JSON.stringify(x) })); assert.equal((await pede({ acao: 'cria' })).status, 503); assert.equal((await pede({ acao: 'hora' }, 'http://mau')).status, 403); assert.ok(Math.abs((await (await pede({ acao: 'hora' })).json()).agora - Date.now()) < 1000);
+});
+test('a mistura da sala guarda o que vale e não apaga a trilha que a outra pessoa não tem', () => {
+  const a = misturaDe({ v: { voz: 50, minhaab1: 30, invadiu: 9 }, iso: ['minhaab1'], ganho: { voz: 40 }, marca: { metro: { liga: true, vol: 20 } } }, null, 'n', 'Ana'); assert.deepEqual([a.v, a.iso, a.ganho], [{ voz: 50, minhaab1: 30 }, ['minhaab1'], { voz: 12 }]); assert.deepEqual(a.marca, { metro: { liga: true, soa: true, vol: 20 }, guia: { liga: false, soa: true, vol: 100 } });
+  const b = misturaDe({ v: { voz: 80, baixo: 10 }, fora: ['baixo'], marca: { guia: { liga: true, soa: true, vol: 60 } } }, a, 'm', 'Beto'); assert.deepEqual([b.v, b.iso, b.fora, b.ganho], [{ voz: 80, minhaab1: 30, baixo: 10 }, ['minhaab1'], ['baixo'], {}]); assert.deepEqual([b.marca.metro.vol, b.marca.guia.liga], [20, true]); for (const x of [null, {}, { v: 3 }, { v: { voz: 'x' } }]) assert.equal(misturaDe(x), null);
+});
+test('a escolha feita para uma pessoa ganha da regra de todos, e quem criou pode tudo', () => {
+  assert.deepEqual(regraDe({}), { toca: true, trilhas: true, musicas: true }); assert.deepEqual(regraDe({ todos: false }), { toca: false, trilhas: true, musicas: false }); const info = { regra: { toca: false, trilhas: false, musicas: true } };
+  assert.deepEqual(podeDe(info, { toca: true, musicas: false }), { toca: true, trilhas: false, musicas: false }); assert.deepEqual(podeDe(info, { musicas: false }, true), { toca: true, trilhas: true, musicas: true });
 });
