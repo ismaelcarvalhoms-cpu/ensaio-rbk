@@ -18,7 +18,26 @@ export function versoesDe(l, atual = '') {
     assinou: [...new Set((Array.isArray(v.assinaturas) ? v.assinaturas : []).map(a => curto(a?.nome, 60)).filter(Boolean))].slice(0, 30) })).filter(v => !vistos.has(v.id) && vistos.add(v.id));
   if (vs.length && !vs.some(v => v.valendo)) { const v = vs.find(v => v.cifra === t); if (v) v.valendo = true; else if (t) vs.unshift({ id: 'atual', cifra: t, autor: '', em: 0, valendo: true, assinou: [] }); } return vs;
 }
-export async function lePortal(origem, id = '', { assinaturas = false } = {}) {
+const liso = s => curto(s, 200).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), nomeDe = m => curto(m?.titulo, 90) || curto(m?.nome, 90) || curto(m?.title, 90), viva = m => !!m && typeof m === 'object' && !m.apagada;
+// Um código feito do nome da música, como "grande-e-o-senhor". Um código sorteado não vira nome
+const nomeDoCodigo = k => { const p = String(k).toLowerCase().replace(/[-_]\d{1,2}$/, '').split(/[-_]/); return p.length < 9 && p.every(x => /^[a-z]{1,14}$/.test(x)) && p.every(x => x.length < 4 || /[aeiouy]/.test(x)) && p.some(x => x.length > 3) ? p.join(' ').replace(/^./, x => x.toUpperCase()) : ''; };
+/* O cadastro de uma música do repertório. O caminho normal é o código dela em musicas. Se faltar o cadastro ou o nome, procura: no próprio item, pelo código em outra caixa que guarde músicas, e pelo nome, para achar a que foi cadastrada de novo com outro código.
+   nome: o que a pessoa escreveu no app. Devolve { k: o código em que achou, m, titulo, falta }. falta: o que o portal não mandou, só quando o nome não veio de lá */
+// Procura o cadastro em qualquer canto do que o portal mandou: um campo com o código da música, ou um item com ele em id ou m, que tenha título. Ter título é o que separa uma música de uma pessoa
+const ehMusica = x => viva(x) && !Array.isArray(x) && !Array.isArray(x.blocos) && !!curto(x.titulo, 90);
+function noFundo(x, k, nivel = 0) {
+  if (!x || typeof x !== 'object' || nivel > 6) return null; if (!Array.isArray(x) && Object.hasOwn(x, k) && ehMusica(x[k])) return x[k]; if (ehMusica(x) && [x.id, x.m, x.codigo].some(v => v !== undefined && String(v) === k)) return x;
+  for (const y of Object.values(x)) { const r = noFundo(y, k, nivel + 1); if (r) return r; } return null;
+}
+const chavesDe = x => x && typeof x === 'object' ? Object.keys(x).slice(0, 14).join(', ') || 'vazio' : 'não veio';
+export function achaMusica(c, i, nome = '') {
+  const M = c.musicas, k = String(i.m), m = M[k]; if (nomeDe(m)) return { k, m, titulo: nomeDe(m) };
+  const dentroDele = Object.values(i).find(ehMusica), porId = Object.entries(M).find(([, x]) => viva(x) && x.id !== undefined && String(x.id) === k && nomeDe(x)) || [dentroDele || noFundo(c, k)].filter(Boolean).map(x => [k, x])[0]; if (porId) return { k: porId[0], m: { ...m, ...porId[1] }, titulo: nomeDe(porId[1]) };
+  const doItem = curto(i.titulo, 90) || curto(i.nome, 90), chamada = doItem || curto(nome, 90) || nomeDoCodigo(k), iguais = chamada ? Object.entries(M).filter(([, x]) => viva(x) && liso(nomeDe(x)) === liso(chamada)) : [], comCifra = iguais.filter(([, x]) => curto(x.cifra, 9)), certa = iguais.length === 1 ? iguais[0] : comCifra.length === 1 ? comCifra[0] : null;
+  if (certa) return { k: certa[0], m: { ...doItem && i, ...certa[1] }, titulo: nomeDe(certa[1]), ...!doItem && { falta: 'outra' } };
+  return { k, m: { ...m, ...doItem && i }, titulo: chamada, ...!doItem && { falta: !m ? 'cadastro' : m.apagada ? 'apagada' : 'titulo', pista: `item: ${chavesDe(i)}. cadastro: ${chavesDe(m)}. caixas: ${chavesDe(c)}`.slice(0, 300) } }; // pista: só os nomes dos campos, para saber onde o portal guarda o nome
+}
+export async function lePortal(origem, id = '', { assinaturas = false, nomes = {} } = {}) {
   const r = await fetch(`${origem}/api/dados`, { redirect: 'error', cache: 'no-store', headers: { ...assinaPortal(), 'cache-control': 'no-cache' }, // sempre a leitura de agora, nunca uma cópia guardada no caminho
     signal: AbortSignal.timeout(9000) }); if (r.status === 423) throw Object.assign(new Error('Portal 423'), { fechado: true }); if (!r.ok) throw new Error(`Portal ${r.status}`);
   const c = (await r.json())?.caixas, M = c?.musicas, L = c?.letras || {}, reps = Object.values(c?.repertorios || {}).filter(x => x && !x.apagada && !x.exemplo && Array.isArray(x.blocos)); if (!M) throw new Error('Portal sem músicas');
@@ -28,6 +47,6 @@ export async function lePortal(origem, id = '', { assinaturas = false } = {}) {
   const x = reps.find(x => x.id === id); if (!x) return { repertorio: null };
   const varios = x.blocos.filter(b => itens(b).length).length > 1;
   return { repertorio: { ...cabeca(x), musicas: x.blocos.flatMap(b => itens(b).map(i => {
-    const m = M[i.m] || {}, l = L[i.m]; return { id: curto(i.m, 80), titulo: curto(m.titulo, 90) || 'Música sem nome', artista: curto(m.artista, 90), tom: curto(i.tom, 8) || curto(m.tom, 8), bpm: curto(m.bpm, 6), video: curto(m.video, 200), cifra: curto(m.cifra, 30000), letra: curto(l && !l.apagada ? l.texto : '', 20000) || curto(m.letra, 20000), ...varios && { bloco: curto(b.nome, 40) }, ...assinaturas && { versoes: versoesDe(c.cifras?.[i.m], m.cifra) } };
+    const { k, m, titulo, falta, pista } = achaMusica(c, i, nomes[i.m]), l = L[k]; return { id: curto(String(i.m), 80), titulo: titulo || 'Música sem nome', ...assinaturas && falta && { falta, ...pista && { pista } }, artista: curto(m.artista, 90), tom: curto(i.tom, 8) || curto(m.tom, 8), bpm: curto(m.bpm, 6), video: curto(m.video, 200), cifra: curto(m.cifra, 30000), letra: curto(l && !l.apagada ? l.texto : '', 20000) || curto(m.letra, 20000), ...varios && { bloco: curto(b.nome, 40) }, ...assinaturas && { versoes: versoesDe(c.cifras?.[k], m.cifra) } };
   })).slice(0, 80) } };
 }
