@@ -2,6 +2,7 @@
 import { fazZip } from './zip.js';
 import { nomeDoArquivo } from './nome.js';
 import { autoriza, sobe, criaLink } from './envia.js';
+import { novaChave, tranca } from './sigilo.js';
 import { pastaDe } from './faixa.js';
 const TAXA = 44100, DIA = 864e5;
 export const PRAZO = 7 * DIA, PEDACO = TAXA * 10, ANTES = 4608; // PEDACO e ANTES são os mesmos do pacote.js
@@ -11,7 +12,7 @@ export const jaSubiu = nuvem => !!nuvem && Date.now() - nuvem.quando < DIA; // n
 const mega = b => (b / 1e6).toFixed(1).replace('.', ',');
 
 // O que vai junto com a música. Fica de fora o que só vale neste aparelho
-export const paraFora = m => { const { id, quando, pronta, salva, volumes, extras, destaque, nuvem, veio, ate, ficou, demo, jeito, outra, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
+export const paraFora = m => { const { id, quando, pronta, salva, volumes, extras, destaque, nuvem, veio, ate, ficou, demo, jeito, outra, privada, ...dados } = m; if (dados.pulso?.auto) { const { auto, ...pulso } = dados.pulso; dados.pulso = pulso; } return dados.minhas ? { ...dados, minhas: inteiras(dados.minhas, Math.round(m.dura * TAXA)) } : dados; };
 // A trilha autoral sai já no lugar dela, do começo ao fim da música
 const inteiras = (minhas, amostras) => Object.fromEntries(Object.entries(minhas).map(([id, t]) => [id, { nome: t.nome, desloc: 0, amostras }]));
 /* Quem recebe um link ganha a música como ela ficou: só o pedaço que sobrou do corte sobe, e a cifra, as batidas e a letra contam a partir dele */
@@ -60,6 +61,17 @@ export function prepara(m, quantos = TODOS, antes) {
     if (b) { eu.feito = 1; eu.guardou = Promise.resolve(true); return b; } await antes?.(); abriu = true; e.usa(quantos); const partes = await e.pronto;
     const arquivo = fazZip([['ensaio.json', new TextEncoder().encode(JSON.stringify({ app: 'ensaio-rbk', link: 1, amostras: total, marca }))], ...partes]); eu.guardou = guardaPacote(m.id, arquivo, 'link.zip'); return arquivo;
   }); eu.pronto.catch(() => {}); return eu;
+}
+/* Põe a música em uma sala. As trilhas e os dados sobem trancados, sem link público: só abre quem recebe a chave da sala. Cada vez que a música entra em uma sala, a chave é outra */
+export async function fazPrivado({ musica, trilhas, antes, mix, signal, passo }) {
+  passo('Preparando as trilhas', null); const tela = await navigator.wakeLock?.request('screen').catch(() => null);
+  try {
+    const p = trilhas(); p.anda = () => passo(`Preparando as trilhas: ${Math.round(p.feito * 100)}%`, p.feito * .2); p.anda(); const chave = novaChave(), arquivo = await tranca(await p.pronto, chave); signal.throwIfAborted();
+    const manda = async (b, anda) => { const vaga = await autoriza(b.size, signal, true); await sobe(b, vaga, anda, signal); return vaga.id; };
+    passo('Enviando as trilhas', .2); const id = await manda(arquivo, f => passo(`Enviando as trilhas: ${mega(arquivo.size * f)} de ${mega(arquivo.size)} MB`, .2 + f * .78)); p.larga(); await antes?.();
+    passo('Colocando na sala', null); const m = musica(), dados = recorta(paraFora(m)), caixa = await manda(await tranca(new Blob([JSON.stringify({ dados, mix })]), chave), () => {});
+    return { link: novaChave().slice(0, 12), id, dados: caixa, chave, titulo: nomeDoArquivo(m, ''), dura: dados.dura };
+  } finally { tela?.release().catch(() => {}); }
 }
 /* Sobe o que falta e cria o link. musica: função que devolve a música como está guardada agora; trilhas: função que devolve o preparo;
    antes: o que esperar para criar o link; subiu: guarda onde as trilhas ficaram; passo(texto, feito de 0 a 1 ou null) */
