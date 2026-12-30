@@ -23,6 +23,7 @@ export const AVISO = 'Ao entrar, o ADM vê o seu nome, o aparelho, o endereço d
 let pessoa = null, temAdm = false, soLink = false, fila = [], espera = 0, oQueFaz = () => '';
 export const convidado = () => soLink, temPortal = () => !!pessoa?.portal;
 // Com a senha desligada no ADM, o app abre sem perguntar quem é. Quem tem login entra por aqui; sem isso, o portal e o Drive somem sem explicação
+export const quemSou = () => pessoa;
 export const podeEntrar = () => temAdm && !pessoa && !soLink, entrar = () => { location.hash = 'entrar'; location.reload(); };
 // A música de demonstração que o ADM escolheu. Quem abre só o link de uma música não a vê. No aparelho: false quer dizer que não há nenhuma
 let demo = le('demo', false); export const demonstracao = () => !soLink && demo && demo.ate > Date.now() ? demo : null;

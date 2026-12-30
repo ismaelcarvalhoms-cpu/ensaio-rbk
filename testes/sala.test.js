@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ANTES, posicao, abre, aplica } from '../api/_sala.js';
+import { readFileSync } from 'node:fs';
+const M = { link: 'AAAAAAAAAAAA', dura: 100 }, parada = abre(M, 0, 'a'), T = 1e6;
+test('o play vale daqui a pouco, igual para todos, e a pausa guarda o ponto', () => {
+  const t = aplica(parada, { toca: true }, T, 100, 'b'); assert.deepEqual([t.toca, t.pos, t.em, t.n], [true, 0, T + ANTES, 'b']); assert.equal(posicao(t, T, 100), 0); assert.equal(posicao(t, T + ANTES + 5000, 100), 5);
+  const p = aplica(t, { toca: false }, T + ANTES + 5000, 100, 'c'); assert.deepEqual([p.toca, p.pos], [false, 5]); assert.equal(aplica(parada, { toca: true, conta: 3000 }, T, 100, 'b').em, T + ANTES + 3000);
+});
+test('voltar 5 segundos muda o ponto de todos; o tom não mexe no ponto', () => {
+  const t = aplica(parada, { toca: true, pos: 30 }, T, 100, 'b'), v = aplica(t, { pos: 25 }, T + ANTES + 9000, 100, 'c'); assert.deepEqual([v.toca, v.pos, v.n], [true, 25, 'c']); const s = aplica(t, { tom: 40 }, T + 5000, 100, 'c'); assert.deepEqual([s.tom, s.n, s.em], [12, 'b', t.em]);
+  assert.equal(aplica(parada, { pos: 40 }, T, 100, 'c').toca, false);
+});
+test('a velocidade continua do ponto em que a música vai estar', () => {
+  const t = aplica(parada, { toca: true }, T, 100, 'b'), v = aplica(t, { vel: .5 }, T + ANTES + 10000, 100, 'c'); assert.equal(v.pos, 10 + ANTES / 1000); assert.equal(posicao(v, v.em + 4000, 100), v.pos + 2);
+});
+test('a repetição dá a volta, e sem ela a música segue de onde está', () => {
+  const t = aplica(aplica(parada, { toca: true }, T, 100, 'b'), { laco: [10, 14] }, T + 9000, 100, 'c'); assert.equal(t.pos, 10); assert.equal(posicao(t, t.em + 9000, 100), 11); const s = aplica(t, { laco: null }, t.em + 9000 - ANTES, 100, 'd'); assert.deepEqual([s.laco, s.pos], [null, 11]);
+});
+test('no fim a música para, o play recomeça, e pedido estranho não passa', () => {
+  const t = aplica(parada, { toca: true, pos: 95 }, T, 100, 'b'); assert.equal(posicao(t, T + 20000, 100), null); assert.deepEqual([aplica(t, { toca: true }, T + 20000, 100, 'c').pos, aplica(t, { tom: 1 }, T + 20000, 100, 'c').toca], [0, false]);
+  for (const x of [{ pos: 'x' }, { pos: NaN }, { vel: null }, { laco: [5, 5.5] }, { laco: [90, 300] }, { toca: 1 }, { tom: '2' }]) assert.equal(aplica(parada, x, T, 100, 'b'), null);
+});
+test('a conta do ponto é a mesma no servidor e no app', () => { const tira = f => /export function posicao[\s\S]*?\n}/.exec(readFileSync(new URL(f, import.meta.url), 'utf8'))[0].replace(/ *\/\/.*/g, ''); assert.equal(tira('../api/_sala.js'), tira('../public/sala.js')); });
+test('sem o banco, a sala avisa que está desligada, e outro site não entra', async () => {
+  const { POST } = await import('../api/sala.js'), pede = (x, o = 'http://x') => POST(new Request('http://x/api/sala', { method: 'POST', headers: { host: 'x', origin: o }, body: JSON.stringify(x) })); assert.equal((await pede({ acao: 'cria' })).status, 503); assert.equal((await pede({ acao: 'hora' }, 'http://mau')).status, 403); assert.ok(Math.abs((await (await pede({ acao: 'hora' })).json()).agora - Date.now()) < 1000);
+});
