@@ -29,3 +29,13 @@ self.addEventListener('fetch', e => {
   })());
   e.respondWith((async () => { if (semRede.has(e.clientId)) { const c = await daCopia(); if (c) return c; } try { return await fetch(e.request); } catch (x) { const c = await daCopia(); if (c) return c; throw x; } })());
 });
+
+/* As notificações da sala. O iPhone exige mostrar todas as que chegam */
+self.addEventListener('push', e => {
+  let a = {}; try { a = e.data.json(); } catch {} e.waitUntil(self.registration.showNotification(a.titulo || 'Ensaio RBK', { body: a.corpo || 'Novidade na sala de ensaio', icon: '/marca/192.png', badge: '/marca/192.png', lang: 'pt-BR', tag: `sala-${a.sala}-${a.tipo}`, renotify: true, data: { sala: a.sala, tipo: a.tipo } }));
+});
+// O toque leva para a sala: no app já aberto ou em um novo
+self.addEventListener('notificationclick', e => {
+  e.notification.close(); const aviso = e.notification.data || {}, sala = /^[A-Z0-9]{6}$/.test(aviso.sala || '') ? aviso.sala : '';
+  e.waitUntil((async () => { const l = (await self.clients.matchAll({ type: 'window' })).filter(c => new URL(c.url).pathname === '/'), c = l.find(c => c.focused) || l[0]; if (c) { try { await c.focus(); c.postMessage({ aviso }); return; } catch {} } await self.clients.openWindow(sala ? `/?sala=${sala}` : '/'); })());
+});
