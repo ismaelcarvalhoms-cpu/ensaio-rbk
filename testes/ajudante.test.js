@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ajudanteLigado, mostraSeLigado, pinga, puxa, guardaChave, explicaAjudante } from '../public/ajudante.js';
+import { ajudanteLigado, podePuxar, pinga, puxa, guardaChave, explicaAjudante } from '../public/ajudante.js';
 let pedidos, responde, caixa;
 beforeEach(() => {
   caixa = {}; pedidos = []; responde = () => { throw new TypeError('Failed to fetch'); };
@@ -10,12 +10,12 @@ beforeEach(() => {
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status }), codigo = c => e => e.codigo === c;
 
 test('ajudante: sem chave não chama nada, e o botão fica escondido', async () => {
-  const b = { hidden: true }; await mostraSeLigado(b); assert.equal(b.hidden, true); assert.equal(await pinga(), 'sem'); await assert.rejects(puxa('x'), codigo('chave')); assert.equal(pedidos.length, 0);
+  assert.equal(podePuxar({ tipo: 'adm' }), false); assert.equal(await ajudanteLigado(), false); assert.equal(await pinga(), 'sem'); await assert.rejects(puxa('x'), codigo('chave')); assert.equal(pedidos.length, 0);
 });
 
 test('ajudante: desligado, com a chave errada ou com resposta estranha, o botão fica escondido', async () => {
-  guardaChave('abc'); const b = { hidden: true };
-  for (const [r, diz] of [[responde, 'fora'], [() => json({ ok: false, erro: 'chave' }, 401), 'chave'], [() => json({ ok: false }, 500), 'fora'], [() => new Response('<html>'), 'fora'], [() => json({ ok: false }), 'fora']]) { responde = r; await mostraSeLigado(b); assert.equal(b.hidden, true); assert.equal(await pinga(), diz); }
+  guardaChave('abc');
+  for (const [r, diz] of [[responde, 'fora'], [() => json({ ok: false, erro: 'chave' }, 401), 'chave'], [() => json({ ok: false }, 500), 'fora'], [() => new Response('<html>'), 'fora'], [() => json({ ok: false }), 'fora']]) { responde = r; assert.equal(await ajudanteLigado(), false); assert.equal(await pinga(), diz); }
 });
 
 test('ajudante: quem não responde é largado em 1,5 segundo', async () => {
@@ -23,7 +23,7 @@ test('ajudante: quem não responde é largado em 1,5 segundo', async () => {
 });
 
 test('ajudante: ligado, o botão aparece, e a chave vai só no cabeçalho', async () => {
-  guardaChave('abc'); responde = () => json({ ok: true, versao: 1 }); const b = { hidden: true }; await mostraSeLigado(b); assert.equal(b.hidden, false);
+  guardaChave('abc'); responde = () => json({ ok: true, versao: 1 }); assert.equal(await ajudanteLigado(), true);
   assert.equal(pedidos[0][0], 'http://localhost:47821/ping'); assert.equal(pedidos[0][1].headers['X-RBK-Chave'], 'abc');
 });
 
@@ -48,4 +48,16 @@ test('ajudante: sem resposta, a frase depende da licença do navegador', async (
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { permissions: { query: async ({ name }) => { assert.equal(name, 'loopback-network'); return { state }; } } } });
     for (const [s, c] of [['granted', 'fora'], ['prompt', 'talvez'], ['denied', 'licenca']]) { state = s; assert.equal(await pinga(), c); await assert.rejects(puxa('x'), codigo(c)); }
   } finally { Object.defineProperty(globalThis, 'navigator', antes); }
+});
+
+test('ajudante: mesmo com a chave, só o ADM pode puxar', () => { guardaChave('abc'); assert.deepEqual([{ tipo: 'adm' }, { tipo: 'usuario' }, { tipo: 'visitante' }, null].map(podePuxar), [true, false, false, false]); });
+
+test('ajudante: o app só carrega a tela dele para o ADM, e nenhuma outra peça depende dela', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), pasta = new URL('../public/', import.meta.url), usam = readdirSync(pasta).filter(n => /\.(js|html)$/.test(n) && readFileSync(new URL(n, pasta), 'utf8').includes("ajudantetela.js'")); assert.deepEqual(usam, ['app.js']);
+  const l = readFileSync(new URL('app.js', pasta), 'utf8').split('\n').filter(l => l.includes("ajudantetela.js'")); assert.equal(l.length, 1); assert.ok(l[0].startsWith("if (quemSou()?.tipo === 'adm') import("));
+});
+
+test('ajudante: um pedido por vez, na ordem, e cancelar na espera não chega a ele', async () => {
+  guardaChave('abc'); let solta; responde = () => new Promise(ok => { solta = () => ok(new Response('x')); }); const corta = new AbortController(), a = puxa('1'), b = puxa('2', { sinal: corta.signal }), c = puxa('3'), respira = () => new Promise(ok => setTimeout(ok, 5));
+  await respira(); assert.equal(pedidos.length, 1); assert.equal(await ajudanteLigado(), true); assert.equal(pedidos.length, 1); corta.abort(); await assert.rejects(b, codigo('cancelado')); solta(); await a; await respira(); solta(); await c; assert.deepEqual(pedidos.map(([, o]) => JSON.parse(o.body).link), ['1', '3']);
 });

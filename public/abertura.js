@@ -1,7 +1,7 @@
 /* As aberturas do app: o E se monta e a música começa junto. O ADM escolhe qual vale para todo mundo e se ela tem som; a escolha fica anotada no aparelho (ensaio-abertura), porque a
    abertura não pode esperar a internet. Quem chega por um link recebe a escolha da página do link (api/m.js).
    Os sons são gerados aqui, por conta, sem gravação de ninguém. Tudo se monta em 1,8 segundo */
-const VERSAO = 51; // a versão do app, mostrada ao tocar no ícone do canto. Sobe junto com cada entrega
+const VERSAO = 52; // a versão do app, mostrada ao tocar no ícone do canto. Sobe junto com cada entrega
 const aberturaRBK = (() => {
   const COR = ['#fff', '#fff', '#ffd23f', '#8fd3ff'], CONTA = [.05, .33, .61, .89], ENTRA = 1.17, DURA = 1.8; let calmo = false;
 
