@@ -16,7 +16,8 @@ import { editaGuia, TESOURA } from './editaguia.js';
 import { mesa as mesaMetronomo } from './mesa.js';
 import { daPessoa, andamento, tempos } from './revisa.js';
 import { firma, VERSAO } from './compasso.js';
-import { registra, fazendo, convidado, demonstracao } from './acesso.js';
+import { registra, fazendo, convidado, demonstracao, quemSou, podeEntrar, entrar } from './acesso.js';
+import { salaDeEnsaio, posicao } from './sala.js';
 import { abreMicrofone } from './grava.js';
 import { naInternet, soOuvida, corrige, comCifra, emTexto } from './letra.js';
 import { editaLetra } from './editaletra.js';
@@ -91,7 +92,7 @@ const anotaQuieto = m => { const l = musicas(), i = l.findIndex(x => x.id === m.
 // Quando cada música mudou neste aparelho: decide qual versão vale se ela também mudou em outro
 const anota = m => { anotaQuieto(m); guarda('mexidas', { ...le('mexidas', {}), [m.id]: Date.now() }); drive?.aconteceu(); };
 const anotaSozinho = m => { anotaQuieto(m); drive?.aconteceu(); }; // o que o app acha sozinho vai para o Drive, mas não conta como mudança da pessoa
-let drive = null;
+let drive = null, sala = null;
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
   if (preparo?.id === id) preparo.larga();
@@ -590,7 +591,7 @@ function abreCorte(sim) {
   pintaOndas();
 }
 // O volume geral é só de quem ouve: vale para todas as músicas neste aparelho e não muda o que se baixa ou envia
-let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; const forcaGeral = () => calado ? 0 : (alto / 100) ** 2 * extra('geral');
+let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; let mudoSala = false; const forcaGeral = () => calado || mudoSala ? 0 : (alto / 100) ** 2 * extra('geral');
 function volumeGeral() {
   const liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), pinta = () => { liga.setAttribute('aria-pressed', !calado); geral.classList.toggle('muda', calado); vol.style.setProperty('--pos', `${alto}%`); geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); };
   liga.type = 'button'; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', 'Som: Música'); liga.onclick = () => { calado = !calado; pinta(); };
@@ -883,7 +884,8 @@ function poeMix(m) {
 }
 /* O jeito em que a música ficou: tom, velocidade, trilhas desligadas, metrônomo, voz guia e limpeza. Fica com ela e volta ao abrir, aqui ou em outro aparelho */
 const jeitoAgora = () => ({ semitons, vel, fora: Object.keys(ligadas).filter(id => ligadas[id] === false), clique, guia, limpeza }); let jeitoAberto = null;
-function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (iguais(j, m.jeito || jeitoAberto)) return; anota({ ...m, jeito: j }); ult = busca(ult.id); }
+function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (naSala()) { j.semitons = m.jeito?.semitons || 0; j.vel = m.jeito?.vel || 1; } // o tom e a velocidade da sala não mudam a música da pessoa
+  if (iguais(j, m.jeito || jeitoAberto)) return; anota({ ...m, jeito: j }); ult = busca(ult.id); }
 let esperaJeito = 0; $('#ouve').addEventListener('click', () => { clearTimeout(esperaJeito); esperaJeito = setTimeout(anotaJeito, 400); });
 function fechaNome() { nomeando = false; $('#nomeMix').hidden = true; contaMix(); }
 $('#guardaMix').onclick = () => { const x = mixAgora(), n = $('#nomeMix input'); nomeando = true; $('#nomeMix').hidden = false; n.value = (ult.mixes || []).find(m => chaveMix(m) === chaveMix(x))?.nome || nomeMix(x); contaMix(); n.focus(); n.select(); };
@@ -1032,7 +1034,7 @@ async function recebe(codigo) {
 /* Repetir um trecho: um toque marca o começo, outro marca o fim e já repete, o terceiro desliga */
 let laco = null;
 function contaLaco() { const b = $('#laco'); b.children[1].textContent = !laco ? 'Repetir' : laco.length < 2 ? 'Fim' : 'Parar'; b.title = laco ? '' : 'Repetir um trecho: toque no começo e depois no fim'; b.setAttribute('aria-pressed', !!laco); $('#lacoDiz').hidden = !laco; $('#lacoDiz').textContent = !laco ? '' : laco.length < 2 ? `Começa em ${noRelogio(laco[0])}. Toque em Fim para repetir.` : `Repetindo de ${noRelogio(laco[0])} a ${noRelogio(laco[1])}`; }
-$('#laco').onclick = () => { const t = agora(); if (!laco) laco = [t]; else if (laco.length === 2) laco = null; else if (t - laco[0] > 1) laco.push(t); else laco = [t]; contaLaco(); if (laco?.length === 2 && tocando) vaiPara(laco[0]); };
+$('#laco').onclick = () => { const t = agora(); if (!laco) laco = [t]; else if (laco.length === 2) laco = null; else if (t - laco[0] > 1) laco.push(t); else laco = [t]; if (naSala()) { if (laco?.length === 2) { const [a, b] = laco.map(v => v - deSala()); laco = null; contaLaco(); return sala.toque({ laco: [a, b] }); } if (!laco) { laco = lacoDaSala; contaLaco(); return sala.toque({ laco: null }); } } contaLaco(); if (laco?.length === 2 && tocando) vaiPara(laco[0]); };
 
 /* Letra com cifra. A IA ouve a voz separada, a internet confere as palavras e os acordes entram em cima delas */
 let escrevendo = null, corrigindo = false, aviso = '', linhaAgora = -1, mexeu = 0; // escrevendo: { id, nome, diz, etapa, feito, larga }
@@ -1128,7 +1130,8 @@ function pintaTudo(s, pronto) {
   acha.onclick = () => { fechaEdicao(); fazLetra(id, { denovo: true, nome: nome.value }); }; bem.onclick = () => { fechaEdicao(); fazLetra(id, { modelo: 'cuidado', nome: nome.value }); };
   s.append(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
 }
-function vaiPara(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
+const vaiPara = v => naSala() ? void sala.toque({ pos: Math.max(0, Math.min(acaba() - .1, Math.max(comeca(), v)) - deSala()) }) : poeEm(v); // na sala, o ponto muda para todos
+function poeEm(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
   $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); else noFundo?.mudou(); }
 const saida = id => MARCAS[id] ? estalo : id === 'bateria' ? tambor : mesa;
 function ligaSom() {
@@ -1187,7 +1190,7 @@ function voltaLeve() { // as trilhas ao vivo entram no ponto em que a música va
   leve.fase = 'volta'; pecaDorme(false); prox = Math.max(ctx.currentTime, leve.em + .12, Math.min(ctx.currentTime + .6, leve.prox - atraso - .05)); const em = prox + atraso; leve.ate = em + .1; volumes(); passa(vivoNo, 1, em); passa(prontoNo, 0, em); for (const s of levesSons) { try { s.stop(em + .05); } catch {} }
 }
 function cuidaLeve() {
-  const agoraNo = ctx.currentTime; if (!leve) { if (document.hidden && !separando && !gravando && semLeve !== lote) entraLeve(); return; }
+  const agoraNo = ctx.currentTime; if (!leve) { if (document.hidden && !separando && !gravando && semLeve !== lote && agoraNo >= base) entraLeve(); return; }
   if (leve.fase === 'volta') { if (agoraNo > leve.ate) { leve = null; levesSons.clear(); if (isoladas.length) comecaLimpo(lote); } return; }
   if (leve.fase === 'abre' || leve.fase === 'pronta') { if (!document.hidden) return largaLeve(); if (leve.fase === 'abre') return; if (agoraNo + .1 > leve.em) trocaLeve(); return maisLeve(); }
   if (!document.hidden) return voltaLeve(); if (!leve.dorme && agoraNo > leve.em + .2) { leve.dorme = true; largaLimpo(); pecaDorme(true); } if (!leve.acabou && leve.prox - agoraNo < 1.5 && leve.prox < leve.fim - .1) { semLeve = lote; return voltaLeve(); } maisLeve();
@@ -1284,19 +1287,23 @@ function marcaTempo() {
 const agora = () => tocando ? Math.max(pos, Math.min(separando ? pronto / TAXA : acaba(), pos + (ctx.currentTime - base) * vel)) : pos;
 async function toca() {
   // Pelos botões da tela de bloqueio, o som que já existe continua valendo: um novo só pode nascer com o app na frente
-  if (saiuDaFrente && ctx && LEVE && !gravando && !document.hidden) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = document.hidden;
-  ligaSom(); ctx.resume(); vigia = { t: -1, em: performance.now(), vezes: 0 }; espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
-  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05; base = prox = ctx.currentTime + (gravando ? .7 : .25) + (contando ? roteiroAgora().antes / vel : 0); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
+  const junto = naSala(), fala = () => roteiroAgora().antes / vel; if (junto && !horaDaSala()) return; // na sala, quem manda é o toque de todos
+  if (saiuDaFrente && ctx && LEVE && !gravando && !document.hidden && !(junto && ctx.state === 'running' && vigia.vezes < 2)) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = document.hidden;
+  ligaSom(); ctx.resume();
+  if (junto && ctx.state !== 'running') { const eu = ++lote; await Promise.race([ctx.resume().catch(() => {}), new Promise(ok => setTimeout(ok, 900))]); if (eu !== lote || tocando || !naSala()) return; if (ctx.state !== 'running') return sala.travou(); } // sem um toque da pessoa, o iPhone não solta o som
+  const h = junto ? horaDaSala() : null; if (junto) { if (!h) return; pos = h.pos; sala.destrava(); }
+  vigia = { t: -1, em: performance.now(), vezes: 0 }; espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
+  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05 && (!h || h.falta > fala() - .2); base = prox = ctx.currentTime + (h ? h.falta : (gravando ? .7 : .25) + (contando ? fala() : 0)); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
   clearInterval(relogio); relogio = setInterval(passo, 60);
 }
 // A música andando. Fora da tela, quem chama é o fundo.js, e nada é desenhado
 function passo() {
   if (!tocando) return;
-  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(); if (!document.hidden) { if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
-  if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
+  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(), ve = naSala() ? Math.max(comeca(), t - demora() * vel) : t; /* na sala, a tela mostra o que se ouve agora, e fica igual em aparelhos de som mais lento */ if (!document.hidden) { if (!arrasta) { $('#tempo').value = ve; $('#hora').textContent = noRelogio(ve); poeAgulha(ve); } segueCifra(ve); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
+  if (laco?.length === 2 && t >= laco[1]) return poeEm(laco[0]);
   if (t >= acaba() - .005) { pausa(); pos = comeca(); noFundo.mudou(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
 }
-noFundo = tocaNoFundo({ toca: () => toca(), pausa: () => { espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t),
+noFundo = tocaNoFundo({ toca: () => { if (sala?.junta()) return; if (naSala()) return tocaOuPausa(true); toca(); }, pausa: () => { sala?.solta(); espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t), // uma ligação ou a tela de bloqueio param só este aparelho, e não a sala
   estado: () => ult ? { aberta: !$('#ouve').hidden, tocando, grava: !!gravando, nome: ult.nome, artista: ult.artista, em: agora() - comeca(), dura: acaba() - comeca(), vel } : { aberta: false } }, { safari: SAFARI });
 function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); largaLeve(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
 const mostraTom = () => {
@@ -1329,7 +1336,7 @@ function velocidade(v) {
 
 let arrasta = false;
 $('#arquivo').onchange = $('#pronta').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
-$('#toca').onclick = () => { if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
+$('#toca').onclick = () => { if (sala?.junta()) return; if (naSala()) return tocaOuPausa(); if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
 $('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
 // O iPhone não dá foco à barra, e às vezes cancela o toque antes de ela acabar de andar: quem diz que acabou é o change
 const mostraHora = t => { $('#hora').textContent = noRelogio(t); $('#tempo').value = t; poeAgulha(t); }; let soltaBarra;
@@ -1345,8 +1352,9 @@ $('#faixas').addEventListener('pointerdown', e => {
   const solta = m => { if (m.pointerId !== e.pointerId) return; for (const [n, f] of [['pointermove', anda], ['pointerup', solta], ['pointercancel', solta]]) removeEventListener(n, f); if (t === null) return; arrasta = false; if (m.type === 'pointercancel') return mostraHora(agora()); vaiPara(t); const cala = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', cala, { capture: true, once: true }); setTimeout(() => removeEventListener('click', cala, true), 60); };
   addEventListener('pointermove', anda); addEventListener('pointerup', solta); addEventListener('pointercancel', solta);
 });
-$('#desce').onclick = () => tom(-1); $('#sobe').onclick = () => tom(1); $('#original').onclick = () => { if (semitons) tom(-semitons); };
-$('#lento').onclick = () => velocidade(vel - .05); $('#rapido').onclick = () => velocidade(vel + .05); $('#normal').onclick = () => velocidade(1);
+const mudaTom = d => naSala() ? sala.toque({ tom: semitons + d }) : tom(d), mudaVel = v => naSala() ? sala.toque({ vel: v }) : velocidade(v);
+$('#desce').onclick = () => mudaTom(-1); $('#sobe').onclick = () => mudaTom(1); $('#original').onclick = () => { if (semitons) mudaTom(-semitons); };
+$('#lento').onclick = () => mudaVel(vel - .05); $('#rapido').onclick = () => mudaVel(vel + .05); $('#normal').onclick = () => mudaVel(1);
 $('#limpeza').onclick = () => { limpeza = !limpeza; isola(isoladas); };
 $('#guia').onclick = () => { guia = !guia; ligadas.guia = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); if (guia) falasProntas(); };
 $('#metro').onclick = () => { clique = !clique; ligadas.metro = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); };
@@ -1429,7 +1437,48 @@ if (!convidado() && self.indexedDB) {
 const completaCofre = id => naVez(id, async () => { const m = busca(id); if (!m || await temFaixas(m)) return; if (onde(id).leve) { await traz(m, (nome, ...x) => drive.doDrive(id, nome, ...x)); poeOnde(id, { leve: drive.bytes(id) }); } else await abreAsFaixas(id); }).catch(e => console.warn(e));
 const voltou = new URLSearchParams(location.search).get('drive'); if (voltou) { semCodigo(); alerta({ ligou: 'Google Drive ligado. As suas músicas vão sendo guardadas nele enquanto o app fica aberto.', recusou: 'O Google Drive não foi ligado. Para ligar, aceite a permissão na tela do Google.' }[voltou] || 'Não consegui ligar o Google Drive. Tente de novo ou ligue pelo computador: vale para o celular também.'); }
 
-fazendo(() => rodando && atual && !atual.link ? `Separando ${doisNomes(atual)}` : tocando ? `Ouvindo ${doisNomes(ult)}` : '');
+/* A sala de ensaio (sala.js). Aqui ela se liga ao tocador: os botões viram pedidos para a sala, e o toque que chega dela vale igual em todos os aparelhos.
+   A posição da sala conta a partir do som que subiu. Quem colocou uma música cortada tem o som inteiro, e deSala() é a diferença */
+const localDaSala = r => { const l = musicas(), meu = le('salaMinhas', {})[r.link]; return (l.find(m => m.id === meu) || l.find(m => m.veio === r.link) || l.find(m => m.nuvem?.id === r.id))?.id || (ult?.veio === r.link ? ult.id : fila.find(i => i.link?.codigo === r.link)?.id) || ''; };
+const deSala = () => { const r = sala?.atual(); return r && !busca(ult?.id)?.veio && !ult?.veio ? r.de : 0; }, naSala = () => !!sala?.segue(); let lacoDaSala = null, chamando = false, torto = 0, acertouEm = 0;
+const demora = () => atraso + (ctx?.outputLatency || 0); // quanto o som leva para sair deste aparelho
+// Em que ponto entrar, e daqui a quantos segundos, para o som sair junto com o dos outros. null: a sala está parada
+function horaDaSala(folga = .25) {
+  const r = sala.atual(), t = r && salaToque; if (!t?.toca) return null; const falta = (t.em - sala.agora()) / 1000 - demora(); if (falta >= folga) return { pos: t.pos + deSala(), falta };
+  const p = posicao(t, sala.agora() + (folga + demora()) * 1000, r.dura); return p === null ? null : { pos: p + deSala(), falta: folga };
+}
+let salaToque = null, tomPedido = '', atrasoVisto = 0;
+function tocaOuPausa(toque = !(salaToque?.toca && horaDaSala())) {
+  if (!toque) return sala.toque({ toca: false }); const p = (salaToque?.toca ? 0 : salaToque?.pos || 0), conta = guia && !!falas && !!comCompasso() && p <= .05 ? roteiroAgora().antes / vel * 1000 : 0; sala.toque({ toca: true, conta });
+}
+// Deixa este aparelho igual à sala. trocou: alguém mexeu no ponto, na velocidade ou no play
+function alinhaSala(t, trocou) {
+  salaToque = t; if (chamando) return false; const chave = [ult.id, t.tom, lote].join(); if (semitons !== t.tom && chave !== tomPedido) { tomPedido = chave; tom(t.tom - semitons); } // se a peça do tom não abrir neste aparelho, não insiste
+  if (vel !== t.vel) velocidade(t.vel); const l = t.laco && t.laco.map(v => v + deSala()); if (JSON.stringify(l) !== JSON.stringify(lacoDaSala)) { lacoDaSala = l; laco = l; contaLaco(); }
+  const h = horaDaSala(); if (!h) { if (tocando || espera) { espera = false; pausa(); botaoToca('Tocar'); } const alvo = (t.toca ? 0 : t.pos) + deSala(); if (!arrasta && Math.max(Math.abs(pos - alvo), Math.abs($('#tempo').value - alvo)) > .11) poeEm(alvo); return; }
+  if (separando && h.pos > pronto / TAXA - 3) { if (tocando) pausa(); espera = false; botaoToca('Esperando'); return; } // as trilhas ainda não chegaram a este ponto
+  if (atraso !== atrasoVisto) { atrasoVisto = atraso; acertouEm = 0; torto = 2; } // a peça do tom acabou de entrar, e o som daqui passou a sair mais tarde
+  if (tocando && !trocou) { // de tempos em tempos, confere se o som daqui não saiu do lugar
+    if (document.hidden || leve || ctx.currentTime < base + .3 || performance.now() - acertouEm < 4000) return; const devia = posicao(t, sala.agora(), acaba() - deSala()), esta = pos + (ctx.currentTime - demora() - base) * vel - deSala(); if (devia === null) return;
+    torto = Math.abs(devia - esta) > .07 && !(t.laco && Math.abs(devia - esta) > (t.laco[1] - t.laco[0]) / 2) ? torto + 1 : 0; if (torto < 3) return;
+  }
+  if (sala.travado()) return; torto = 0; acertouEm = performance.now(); chamando = true; if (tocando) pausa(); toca().catch(e => console.warn(e)).finally(() => { chamando = false; });
+}
+const mostraArea = (qual, vai = true) => { const s = qual === 'sala'; $('#escolhe').classList.toggle('naSala', s); $('#sala').hidden = !s; $('#abaSala').setAttribute('aria-pressed', s); $('#abaEstudo').setAttribute('aria-pressed', !s); if (vai && !$('#ouve').hidden && matchMedia('(max-width:959px)').matches) vaiParaLista(); };
+if (convidado()) $('#areas').hidden = true; else {
+  sala = salaDeEnsaio({
+    $, cria, botao, folha, avisa, icone, quem: quemSou, podeEntrar, entrar, localDe: localDaSala, titulo: doisNomes, alinha: alinhaSala, musicas: () => musicas().filter(m => m.id && !fila.some(i => i.id === m.id)), temInteira: r => { const m = busca(localDaSala(r)); return !!m && !onde(m.id).longe && !(separando && ult.id === m.id); },
+    estado: () => ({ aberta: !!ult && !$('#ouve').hidden, id: ult?.id, tocando, ocupado: !!gravando || !!cortando || revisao.aberta() || corrigindo }), acordaSom() { ligaSom(); ctx.resume().catch(() => {}); }, cala(sim) { mudoSala = sim; geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); }, para() { espera = false; pausa(); botaoToca('Tocar'); laco = lacoDaSala = null; contaLaco(); }, mostraSala: () => mostraArea('sala'),
+    async abre(r) { const id = localDaSala(r); if (id && ult?.id === id && !$('#ouve').hidden) return; aba = 'letra'; /* no ensaio, todos acompanham a cifra */ if (id && busca(id)) return abreDaLista(id); if (fila.some(i => i.link?.codigo === r.link && i.estado !== 'erro')) return; fila = fila.filter(i => i.link?.codigo !== r.link); if (!$('#ouve').hidden) vaiParaLista(); await recebe(r.link); },
+    async sobe(id, passo) {
+      const m = busca(id), mix = mixDaLista(m), { link } = await fazLink({ mix, fim: '', signal: new AbortController().signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id), subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo });
+      return { link: new URL(link).searchParams.get('c'), de: m.corte?.[0] || 0, tom: mix.semitons, vel: mix.vel };
+    },
+  });
+  $('#abaEstudo').onclick = () => mostraArea('estudo', false); $('#abaSala').onclick = () => { mostraArea('sala', false); if (!sala.dentro()) sala.busca(); }; if (sala.convite()) mostraArea('sala');
+}
+
+fazendo(() => rodando && atual && !atual.link ? `Separando ${doisNomes(atual)}` : tocando ? `${naSala() ? 'Na sala de ensaio, ouvindo' : 'Ouvindo'} ${doisNomes(ult)}` : '');
 await varre(); await venceu();
 // O que ficou pela metade continua sozinho, da parte em que parou. Se nenhum modo coube na memória, espera a pessoa pedir
 if (!ocupado && !convidado()) for (const { feitas, levou, ...p } of pendentes()) fila.push({ ...p, estado: semModo ? 'erro' : 'espera', erro: SEM_MEMORIA, abre: false });
