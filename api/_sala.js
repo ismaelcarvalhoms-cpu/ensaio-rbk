@@ -19,9 +19,11 @@ export function misturaDe(x, antes, n, quem) {
 }
 /* O que cada pessoa pode: toca (play, pausa, ponto, tom, velocidade e repetição), trilhas (isolar e volumes de todos), musicas (colocar, abrir e tirar) e fala (escrever no chat). Quem criou pode tudo.
    info.regra vale para todos; excecoes, por pessoa, ganham dela. todos é o nome antigo da regra, das salas da Versão 43 */
-export const PODERES = ['toca', 'trilhas', 'musicas', 'fala'];
-export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true, fala: info.regra?.fala ?? true });
-export const podeDe = (info, excecao, dono) => Object.fromEntries(Object.entries(regraDe(info)).map(([k, r]) => [k, dono || (excecao?.[k] ?? r)]));
+export const PODERES = ['toca', 'trilhas', 'musicas', 'poe', 'traz', 'fala']; // poe: colocar músicas novas. traz: trazer repertórios do portal, que começa só com quem criou
+export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true, poe: info.regra?.poe ?? info.regra?.musicas ?? info.todos ?? true, traz: info.regra?.traz ?? false, fala: info.regra?.fala ?? true });
+// Antes da Versão 47, trocar e colocar músicas eram uma permissão só. A escolha antiga vale para as duas até alguém mexer
+export const inteira = e => e && 'musicas' in e && !('poe' in e) ? { ...e, poe: e.musicas } : e || {};
+export const podeDe = (info, excecao, dono) => Object.fromEntries(Object.entries(regraDe(info)).map(([k, r]) => [k, dono || (inteira(excecao)[k] ?? r)]));
 /* Um repertório do portal dentro da sala. Aqui ficam só os nomes; a letra e a cifra, que são grandes, ficam à parte e vão quando alguém abre a ficha. A mesma música em dois repertórios é uma ficha só */
 export const repertorioDe = (r, quem, agora) => ({ id: r.id, nome: r.nome, data: r.data, por: quem, em: agora, musicas: r.musicas.filter(m => m.id).map(({ id, titulo, artista, tom, bpm, bloco, cifra, letra, versoes }) => ({ id, titulo, artista, tom, bpm, ...bloco && { bloco }, texto: !!(cifra || letra), ...versoes?.length && { versoes: versoes.map(({ cifra, ...v }) => v) } })) });
 export const fichasDe = r => Object.fromEntries(r.musicas.filter(m => m.id).map(m => [m.id, { titulo: m.titulo, artista: m.artista, tom: m.tom, bpm: m.bpm, video: m.video, cifra: m.cifra, letra: m.letra, ...m.versoes?.length && { versoes: m.versoes.map(({ id, cifra }) => ({ id, cifra })) } }]));
