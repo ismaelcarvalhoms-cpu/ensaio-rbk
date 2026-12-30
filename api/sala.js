@@ -1,28 +1,31 @@
 // A sala de ensaio: várias pessoas com a mesma música aberta, tocando no mesmo ponto. Tudo passa por POST { acao, ... }.
 // O som não passa por aqui: cada aparelho baixa as trilhas pelo link do Enviar (m.js) e toca as suas. Aqui fica só quem está na sala, as músicas dela e o toque (_sala.js).
-// Usa o mesmo banco do acesso. sala:CODIGO guarda os dados e as músicas, gente:CODIGO quem entrou, sp:CODIGO quem está agora, e sv:CODIGO um número que sobe a cada mudança. Uma sala sem uso some em 30 dias.
+// Usa o mesmo banco do acesso. sala:CODIGO guarda os dados e as músicas, gente:CODIGO quem entrou, sp:CODIGO quem está agora, fichas:CODIGO a letra e a cifra dos repertórios, chat:CODIGO a conversa, e sv:CODIGO um número que sobe a cada mudança. Uma sala sem uso some em 30 dias.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { ligado, banco, objeto, podeUsar, deOnde, noRegistro, resumo } from './_acesso.js';
+import { ligado, banco, objeto, podeUsar, leConfig, deOnde, noRegistro, resumo } from './_acesso.js';
+import { lePortal } from './_portal.js';
 import { loja, naLoja } from './_blob.js';
-import { CABEM, MUSICAS, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe } from './_sala.js';
+import { CABEM, MUSICAS, REPERTORIOS, CONVERSA, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks } from './_sala.js';
 const responde = (x, status = 200) => Response.json(x, { status, headers: { 'cache-control': 'no-store' } }), erro = (e, status = 400) => responde({ erro: e }, status);
 const texto = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '', dorme = ms => new Promise(ok => setTimeout(ok, ms));
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODIGO = /^[A-HJKMNP-Z2-9]{6}$/, SEG = DIAS * 86400, ESPERA = +process.env.SALA_ESPERA || 8000; // a espera cabe no limite de qualquer plano da Vercel
 const codigoNovo = () => Array.from({ length: 6 }, () => LETRAS[randomInt(LETRAS.length)]).join(''), sorteio = () => randomBytes(6).toString('base64url'), idDe = passe => createHash('sha256').update(String(passe)).digest('base64url').slice(0, 12);
-const grava = (c, ...cs) => banco(...cs, ['INCR', `sv:${c}`], ...['sala', 'gente', 'sp', 'sv'].map(k => ['EXPIRE', `${k}:${c}`, SEG]));
+const CAIXAS = ['sala', 'gente', 'sp', 'fichas', 'chat', 'sv'], grava = (c, ...cs) => banco(...cs, ['INCR', `sv:${c}`], ...CAIXAS.map(k => ['EXPIRE', `${k}:${c}`, SEG]));
 class Nao extends Error { constructor(e, status = 400) { super(e); this.status = status; } }
 
 async function le(c) {
-  const [s, g, v] = await banco(['HGETALL', `sala:${c}`], ['HGETALL', `gente:${c}`], ['HGETALL', `sp:${c}`]), o = objeto(s); if (!o.info) throw new Nao('fechou', 404);
+  const [s, g, v, f] = await banco(['HGETALL', `sala:${c}`], ['HGETALL', `gente:${c}`], ['HGETALL', `sp:${c}`], ['HGETALL', `chat:${c}`]), o = objeto(s); if (!o.info) throw new Nao('fechou', 404);
   const abertos = l => Object.fromEntries(Object.entries(objeto(l)).map(([k, t]) => [k, JSON.parse(t)])), agora = Date.now(), musicas = Object.entries(o).filter(([k]) => k.startsWith('m:')).map(([, t]) => JSON.parse(t)).filter(m => m.subiu + LINK > agora).sort((a, b) => a.quando - b.quando);
-  const toque = o.toque ? JSON.parse(o.toque) : null; return { info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith('p:')).map(([k, t]) => [k.slice(2), JSON.parse(t)])), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
+  const grupo = p => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(p)).map(([k, t]) => [k.slice(p.length), JSON.parse(t)])), links = grupo('a:'), conversa = Object.entries(abertos(f)).sort(([a], [b]) => a < b ? -1 : 1);
+  const toque = o.toque ? JSON.parse(o.toque) : null; return { links, conversa, reps: Object.values(grupo('r:')), info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: grupo('p:'), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
 }
 const ehDono = (s, eu) => !!eu.p && eu.p === s.info.dono, podeQue = (s, eu, id) => podeDe(s.info, s.excecoes[eu.p || id], ehDono(s, eu)); // a exceção vale para o cadastro, em qualquer aparelho; sem login, só para aquele aparelho
+const dela = (f, eu, id) => f.p ? f.p === eu.p : f.quem === id; // quem escreveu a mensagem, em qualquer aparelho do mesmo login
 // O que cada pessoa vê. Os números de cadastro ficam só no servidor
 function vista(c, s, id) {
   const eu = s.gente[id]; if (!eu) throw new Nao('saiu', 403); const agora = Date.now(), primeiro = {}; for (const [k, g] of Object.entries(s.gente).sort(([a], [b]) => a < b ? -1 : 1)) if (g.p) primeiro[g.p] ??= k; // o mesmo login em dois aparelhos é uma pessoa só
-  const gente = Object.entries(s.gente).map(([k, g]) => { const p = s.perto[k] || {}; return { id: k, pessoa: primeiro[g.p] || k, nome: g.nome, ap: g.ap, dono: ehDono(s, g), pode: podeQue(s, g, k), aqui: agora - (p.visto || 0) < VIVO, pronta: p.pronta || '', visto: p.visto || g.entrou }; }).filter(g => g.aqui || agora - g.visto < 864e5).sort((a, b) => b.aqui - a.aqui || a.nome.localeCompare(b.nome)).map(({ visto, ...g }) => g);
-  const v = { codigo: c, nome: s.info.nome, regra: regraDe(s.info), juntas: s.info.juntas !== false, dono: ehDono(s, eu), pode: podeQue(s, eu, id), eu: id, gente, musicas: s.musicas.map(({ quando, mix, ...m }) => m), toque: s.toque, mix: s.info.juntas !== false && s.toque && s.mix?.musica === s.toque.musica ? s.mix : null }; return { ...v, marca: createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16) };
+  const gente = Object.entries(s.gente).map(([k, g]) => { const p = s.perto[k] || {}; return { id: k, pessoa: primeiro[g.p] || k, nome: g.nome, ap: g.ap, dono: ehDono(s, g), pode: podeQue(s, g, k), aqui: agora - (p.visto || 0) < VIVO, pronta: p.pronta || '', ...p.fone && { fone: true }, visto: p.visto || g.entrou }; }).filter(g => g.aqui || agora - g.visto < 864e5).sort((a, b) => b.aqui - a.aqui || a.nome.localeCompare(b.nome)).map(({ visto, ...g }) => g);
+  const v = { codigo: c, nome: s.info.nome, regra: regraDe(s.info), juntas: s.info.juntas !== false, dono: ehDono(s, eu), pode: podeQue(s, eu, id), eu: id, gente, reps: comLinks(s.reps, s.links, s.musicas), chat: s.conversa.slice(-60).map(([k, f]) => ({ id: k, nome: f.nome, texto: f.texto, t: f.t, minha: dela(f, eu, id) })), musicas: s.musicas.map(({ quando, mix, ...m }) => m), toque: s.toque, mix: s.info.juntas !== false && s.toque && s.mix?.musica === s.toque.musica ? s.mix : null }; return { ...v, marca: createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16) };
 }
 const mostra = async (c, id, mais) => responde({ ...vista(c, await le(c), id), ...mais, agora: Date.now() });
 
@@ -65,7 +68,8 @@ async function entraNa(q, c, p, nome, velho) {
 const poe = (c, f, v) => ['HSET', `sala:${c}`, f, JSON.stringify(v)], INTEIRA = { v: Object.fromEntries(['voz', 'bateria', 'baixo', 'guitarra', 'piano', 'outros'].map(id => [id, 100])) };
 // A música abre para todos com as trilhas do jeito que estavam em quem colocou
 const abreJunto = (c, m, eu) => [poe(c, 'toque', { ...abre(m, Date.now(), sorteio()), quem: eu.nome }), poe(c, 'mix', { ...m.mix || misturaDe(INTEIRA), n: sorteio(), quem: '', musica: m.link })];
-const PRECISA = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'musicas', tira: 'musicas' }; // o que cada pedido exige. chama, o convite, é de todos
+const temFicha = (s, id) => !!id && s.reps.some(r => r.musicas.some(m => m.id === id));
+const PRECISA = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'musicas', tira: 'musicas', fala: 'fala' }; // o que cada pedido exige. chama, o convite, é de todos
 const dentro = {
   // O play, a pausa, o ponto da música, a velocidade, o tom e a repetição
   async toque(q, x, c, s, eu) {
@@ -78,17 +82,35 @@ const dentro = {
   async abre(q, x, c, s, eu) { const m = s.musicas.find(m => m.link === x.link); if (!m) return erro('semmusica', 404); await grava(c, ...abreJunto(c, m, eu)); },
   // Uma música que já subiu por um link. O nome e a duração vêm do link, e não de quem pede
   async musica(q, x, c, s, eu) {
-    if (!/^[\w-]{12}$/.test(x.link || '')) return erro('pedido'); if (s.musicas.length >= MUSICAS) return erro('cheiademusica', 409); const r = await fetch(naLoja(`e/${x.link}.json`)); if (!r.ok) return erro('semmusica', 404); const j = await r.json(), num = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
-    const m = { link: x.link, id: j.id, titulo: texto(j.titulo, 200) || 'Música', dura: num(j.dados?.dura, 1, 1000, 1), de: num(x.de, 0, 1000, 0), tom: Math.round(num(x.tom, -12, 12, 0)), vel: num(x.vel, .5, 1.5, 1), mix: misturaDe(x.mix), por: eu.nome, subiu: num(j.subiu, 0, Date.now(), 0), quando: Date.now() };
-    const parada = !s.toque || posicao(s.toque, Date.now(), s.musicas.find(m => m.link === s.toque.musica).dura) === null || !s.toque.toca && !s.toque.pos; await grava(c, poe(c, `m:${m.link}`, m), ...parada ? abreJunto(c, m, eu) : []); // sem nada andando, ela já abre para todos
+    if (!/^[\w-]{12}$/.test(x.link || '')) return erro('pedido'); const ficha = texto(x.ficha, 80); if (ficha && !temFicha(s, ficha)) return erro('semficha', 404); const velho = ficha && s.links[ficha]; if (s.musicas.length >= MUSICAS) return erro('cheiademusica', 409); const r = await fetch(naLoja(`e/${x.link}.json`)); if (!r.ok) return erro('semmusica', 404); const j = await r.json(), num = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
+    const m = { link: x.link, id: j.id, titulo: texto(j.titulo, 200) || 'Música', dura: num(j.dados?.dura, 1, 1000, 1), de: num(x.de, 0, 1000, 0), tom: Math.round(num(x.tom, -12, 12, 0)), vel: num(x.vel, .5, 1.5, 1), mix: misturaDe(x.mix), por: eu.nome, ...ficha && { ficha }, subiu: num(j.subiu, 0, Date.now(), 0), quando: Date.now() };
+    const parada = !s.toque || posicao(s.toque, Date.now(), s.musicas.find(m => m.link === s.toque.musica).dura) === null || !s.toque.toca && !s.toque.pos; await grava(c, poe(c, `m:${m.link}`, m), ...ficha ? [poe(c, `a:${ficha}`, m.link)] : [], ...velho && velho !== m.link && velho !== s.toque?.musica ? [['HDEL', `sala:${c}`, `m:${velho}`]] : [], ...parada ? abreJunto(c, m, eu) : []); // sem nada andando, ela já abre para todos
   },
-  async tira(q, x, c, s) { if (!s.musicas.some(m => m.link === x.link)) return erro('semmusica', 404); await grava(c, ['HDEL', `sala:${c}`, `m:${x.link}`, ...s.toque?.musica === x.link ? ['toque'] : []]); },
+  async tira(q, x, c, s) { if (!s.musicas.some(m => m.link === x.link)) return erro('semmusica', 404); await grava(c, ['HDEL', `sala:${c}`, `m:${x.link}`, ...Object.keys(s.links).filter(k => s.links[k] === x.link).map(k => `a:${k}`), ...s.toque?.musica === x.link ? ['toque'] : []]); },
+  // A letra e a cifra de uma música do repertório. Só lê
+  async ficha(q, x, c, s) { const id = texto(x.id, 80); if (!temFicha(s, id)) return erro('semficha', 404); const [t] = await banco(['HGET', `fichas:${c}`, id]); return t ? responde({ ficha: { id, ...JSON.parse(t) } }) : erro('semficha', 404); },
+  // O chat da sala. Cada mensagem é uma ficha com a hora no nome, e só as últimas ficam
+  async fala(q, x, c, s, eu, id) {
+    const t = typeof x.texto === 'string' ? x.texto.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 500) : '', agora = Date.now(); if (!t) return erro('pedido'); if (s.conversa.filter(([, f]) => dela(f, eu, id) && agora - f.t < 10000).length >= 8) return erro('calma', 429);
+    const velhas = s.conversa.slice(0, Math.max(0, s.conversa.length + 1 - CONVERSA)).map(([k]) => k); await grava(c, ['HSET', `chat:${c}`, `${agora}-${sorteio()}`, JSON.stringify({ nome: eu.nome, p: eu.p, quem: id, t: agora, texto: t })], ...velhas.length ? [['HDEL', `chat:${c}`, ...velhas]] : []);
+  },
+  // Quem escreveu apaga a sua; quem criou a sala apaga qualquer uma
+  async apaga(q, x, c, s, eu, id) { const m = s.conversa.find(([k]) => k === x.id); if (!m) return erro('pedido'); if (!dela(m[1], eu, id) && !ehDono(s, eu)) return erro('naomanda', 403); await grava(c, ['HDEL', `chat:${c}`, x.id]); },
   async chama(q, x, c, s, eu) {
     if (!eu.p) return erro('entrar', 401); const solta = await freio(q), login = texto(x.login, 40).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '.'), [id] = await banco(['HGET', 'logins', login || '-']); if (!id) return erro('semlogin', 404); await solta();
     await banco(['HSET', `chamado:${id}`, c, JSON.stringify({ de: eu.nome })], ['EXPIRE', `chamado:${id}`, SEG], ['HDEL', `sala:${c}`, `x:${id}`]);
   },
 };
 const doDono = {
+  // Traz um repertório do portal para a sala, ou lê de novo um que já está nela. As músicas já enviadas continuam ligadas às fichas
+  async repertorio(q, x, c, s, eu) {
+    const { p } = await podeUsar(q); if (!p || p.id !== eu.p || !(p.tipo === 'adm' || p.tipo === 'usuario' && p.portal)) return erro('semportal', 403); const { portal } = await leConfig() || {}; if (!portal) return erro('portaldesligado', 409);
+    let r; try { ({ repertorio: r } = await lePortal(portal, texto(x.id, 80) || '-')); } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); } if (!r) return erro('semrepertorio', 404);
+    if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const fichas = Object.entries(fichasDe(r)).flatMap(([k, f]) => [k, JSON.stringify(f)]);
+    await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, Date.now())), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
+  },
+  // Tira o repertório. As músicas que já subiram continuam na sala, soltas
+  async tiraRep(q, x, c, s) { const r = s.reps.find(r => r.id === x.id); if (!r) return erro('pedido'); const sobram = new Set(s.reps.filter(y => y !== r).flatMap(y => y.musicas.map(m => m.id))), saem = r.musicas.map(m => m.id).filter(k => !sobram.has(k)); await grava(c, ['HDEL', `sala:${c}`, `r:${r.id}`, ...saem.map(k => `a:${k}`)], ...saem.length ? [['HDEL', `fichas:${c}`, ...saem]] : []); },
   // O que todos podem. Mudar aqui vale para todos mesmo: a escolha feita pessoa por pessoa, naquele item, sai
   async regra(q, x, c, s) {
     if (!PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const { todos, ...info } = s.info, limpas = Object.entries(s.excecoes).map(([k, { [x.qual]: _, ...e }]) => poe(c, `p:${k}`, e)); await grava(c, poe(c, 'info', { ...info, regra: { ...regraDe(s.info), [x.qual]: x.sim } }), ...limpas);
@@ -96,12 +118,12 @@ const doDono = {
   async pessoa(q, x, c, s) { const g = Object.hasOwn(s.gente, x.quem || '') && s.gente[x.quem]; if (!g || ehDono(s, g) || !PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const k = g.p || x.quem; await grava(c, poe(c, `p:${k}`, { ...s.excecoes[k], [x.qual]: x.sim })); },
   async juntas(q, x, c, s) { if (typeof x.sim !== 'boolean') return erro('pedido'); await grava(c, poe(c, 'info', { ...s.info, juntas: x.sim })); },
   async tiraGente(q, x, c, s, eu, id) { const g = s.gente[x.quem]; if (!g || x.quem === id) return erro('pedido'); const ids = g.p && g.p !== s.info.dono ? Object.keys(s.gente).filter(k => s.gente[k].p === g.p) : [x.quem]; await grava(c, ['HDEL', `gente:${c}`, ...ids], ['HDEL', `sp:${c}`, ...ids], ...g.p && g.p !== s.info.dono ? [poe(c, `x:${g.p}`, 1), ['HDEL', `salas:${g.p}`, c]] : []); },
-  async fecha(q, x, c, s, eu) { await banco(...['sala', 'gente', 'sp', 'sv'].map(k => ['DEL', `${k}:${c}`]), ['HDEL', `salas:${eu.p}`, c]); return responde({ ok: true }); },
+  async fecha(q, x, c, s, eu) { await banco(...CAIXAS.map(k => ['DEL', `${k}:${c}`]), ['HDEL', `salas:${eu.p}`, c]); return responde({ ok: true }); },
 };
 // Fica esperando uma mudança por até 8 segundos e responde na hora em que ela acontece. calmo: a sala está parada há um tempo, e a pergunta ao banco é mais espaçada
 async function ouve(x, c, id) {
-  const ate = Date.now() + ESPERA, [ficha, cru] = await banco(['HGET', `gente:${c}`, id], ['HGET', `sp:${c}`, id]); if (!ficha) { await le(c); return erro('saiu', 403); } const p = cru ? JSON.parse(cru) : {}, pronta = texto(x.pronta, 12), agora = Date.now(), mudou = agora - (p.visto || 0) > VIVO || (p.pronta || '') !== pronta;
-  const visto = ['HSET', `sp:${c}`, id, JSON.stringify({ visto: agora, pronta })]; if (mudou) await grava(c, visto); else await banco(visto);
+  const ate = Date.now() + ESPERA, [ficha, cru] = await banco(['HGET', `gente:${c}`, id], ['HGET', `sp:${c}`, id]); if (!ficha) { await le(c); return erro('saiu', 403); } const p = cru ? JSON.parse(cru) : {}, pronta = texto(x.pronta, 12), fone = x.fone === true, agora = Date.now(), mudou = agora - (p.visto || 0) > VIVO || (p.pronta || '') !== pronta || !!p.fone !== fone;
+  const visto = ['HSET', `sp:${c}`, id, JSON.stringify({ visto: agora, pronta, ...fone && { fone } })]; if (mudou) await grava(c, visto); else await banco(visto);
   for (let v = null, fim = false; ;) {
     const n = await versao(c); if (n === null) return erro('fechou', 404);
     if (n !== v || fim) { v = n; const o = vista(c, await le(c), id); if (o.marca !== x.marca) return responde({ ...o, agora: Date.now() }); }
