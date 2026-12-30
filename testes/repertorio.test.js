@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leLista, leLinha, idVideo, linkVideo } from '../public/lista.js';
-import { lePortal, enderecoPortal, assinaPortal } from '../api/_portal.js';
+import { achaMusica, lePortal, enderecoPortal, assinaPortal } from '../api/_portal.js';
 import { lerCifra, tomDaCifra } from '../public/cifrada.js';
 import { junta, tirou } from '../public/ligado.js';
 import { folhaDoTexto, espelha, soLetra, desliza } from '../public/folhatexto.js';
@@ -91,4 +91,13 @@ test('o portal trocou a cifra de uma música editada aqui: a edição e os acert
 test('o limitador do ganho não deixa passar do máximo e não mexe no que está abaixo dele', () => {
   const T = 44100, seno = g => Float32Array.from({ length: 128 * 400 }, (_, i) => g * Math.sin(2 * Math.PI * 220 * i / T)), roda = x => { const l = limitador(T); for (let i = 0; i < x.length; i += 128) l([x.subarray(i, i + 128)]); return x; }, n = Math.round(T * .005);
   const alto = roda(seno(3.5)); assert.ok(alto.every(v => Math.abs(v) <= .971)); const era = seno(.9), baixo = roda(seno(.9)); for (let i = n; i < era.length; i += 97) assert.ok(Math.abs(baixo[i] - era[i - n]) < 1e-5);
+});
+test('a música do portal sem cadastro ou sem nome é procurada, e o que falta é dito', () => {
+  const c = { musicas: { a: { titulo: 'Canção' }, b: { apagada: 1 }, c: { artista: 'X' }, n1: { titulo: 'Louve', cifra: 'G  D' }, z: { titulo: 'Outra', apagada: 1 }, d1: { titulo: 'Dupla' }, d2: { titulo: 'dupla', cifra: 'C  F  G' } }, avulsas: { q9: { titulo: 'Avulsa', cifra: 'E' } }, pessoas: { p1: { nome: 'Maria' } }, repertorios: {} }, x = (m, nome, i) => { const r = achaMusica(c, { m, ...i }, nome); return [r.k, r.titulo, r.falta]; };
+  assert.deepEqual(x('a'), ['a', 'Canção', undefined]); assert.deepEqual(x('b'), ['b', '', 'apagada']); assert.deepEqual(x('c9x2'), ['c9x2', '', 'cadastro']); assert.deepEqual(x('q9'), ['q9', 'Avulsa', undefined]); assert.deepEqual(x('p1'), ['p1', '', 'cadastro']);
+  assert.deepEqual(x('b', 'LOUVE!'), ['n1', 'Louve', 'outra']); assert.deepEqual(x('louve-2'), ['n1', 'Louve', 'outra']); assert.deepEqual(x('c9x2', 'dupla'), ['d2', 'dupla', 'outra']); assert.deepEqual(x('c9x2', 'Outra'), ['c9x2', 'Outra', 'cadastro']); assert.deepEqual(x('c9x2', '', { titulo: 'Do item' }), ['c9x2', 'Do item', undefined]);
+  // o cadastro dentro do item, dentro do repertório ou em uma lista
+  assert.equal(achaMusica(c, { m: 'x1', musica: { titulo: 'Louve', artista: 'Lu Alone', video: 'v' } }).m.artista, 'Lu Alone'); assert.equal(achaMusica(c, { m: 'x1', titulo: 'Louve', artista: 'Lu Alone' }).m.artista, 'Lu Alone');
+  for (const caixas of [{ repertorios: { r: { blocos: [], novas: { x1: { titulo: 'Louve' } } } } }, { sugestoes: [{ id: 'x1', titulo: 'Louve' }] }, { a: { b: { c: [{ m: 'x1', titulo: 'Louve' }] } } }]) assert.equal(achaMusica({ musicas: {}, ...caixas }, { m: 'x1' }).titulo, 'Louve');
+  assert.match(achaMusica(c, { m: 'zz1', tom: 'D' }).pista, /item: m, tom\. cadastro: não veio\. caixas: musicas/);
 });

@@ -82,7 +82,7 @@ export function salaDeEnsaio(app) {
 
   /* Os pedidos vão um de cada vez, na ordem dos toques */
   function manda(acao, x = {}) {
-    mexeu = Date.now(); const c = S?.codigo; if (!c) return Promise.resolve(); const precisa = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'poe', tira: 'musicas', repertorio: 'traz', fala: 'fala' }[acao]; if (precisa && !S.pode[precisa]) { avisa(DIZ.naomanda, 'Entendi', () => {}, 4000); return Promise.resolve(); }
+    mexeu = Date.now(); const c = S?.codigo; if (!c) return Promise.resolve(); const precisa = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'poe', tira: 'musicas', repertorio: 'traz', nomeia: 'traz', fala: 'fala' }[acao]; if (precisa && !S.pode[precisa]) { avisa(DIZ.naomanda, 'Entendi', () => {}, 4000); return Promise.resolve(); }
     return cordao = cordao.then(async () => { try { const r = await pede(acao, { ...x, codigo: c, passe }); if (S?.codigo === c && r.marca) recebe(r); return r; } catch (e) { console.warn(e); if (e.codigo !== 'mudou') avisa(e.codigo ? explica(e) : `A tela da sala não atualizou. Feche e abra o app. Detalhe: ${String(e.message).slice(0, 120)}`, 'Entendi', () => {}, e.codigo ? 5000 : 0); return { erro: e.codigo || 'interno' }; } });
   }
   const toque = x => { const m = atual(); if (m) return manda('toque', { ...x, musica: m.link }); }, mandaTrilhas = mix => manda('trilhas', { mix, musica: S?.toque?.musica }); // o mesmo pedido, para as trilhas
@@ -235,8 +235,8 @@ export function salaDeEnsaio(app) {
   // A música que saiu de uma ficha ficou pronta: vai sozinha para a sala
   function cuidaFichas() { dizFichas(); if (subindo || !S) return; for (const [id, x] of Object.entries(espera)) { if (x.c !== S.codigo) continue; const a = app.andamento(id); if (!a) poeEspera(id, null); else if (a === 'pronta') { poeEspera(id, null); poeMusica(app.musicas().find(m => m.id === id), x.ficha); return; } } }
   // Só diz que atualizou quando a leitura é de agora, e conta o que veio de diferente
-  const oQueMudou = ({ em, mudaram = [], sairam = [] }) => {
-    const hora = horaDe(em), diz = l => l.length > 3 ? `${l.slice(0, 2).join(', ')} e mais ${l.length - 2}` : junta(l), f = [mudaram.length && `Mudou: ${diz(mudaram)}.`, sairam.length && `Saiu: ${diz(sairam)}.`].filter(Boolean);
+  const oQueMudou = ({ em, mudaram = [], sairam = [], semNome = 0 }) => {
+    const hora = horaDe(em), diz = l => l.length > 3 ? `${l.slice(0, 2).join(', ')} e mais ${l.length - 2}` : junta(l), f = [mudaram.length && `Mudou: ${diz(mudaram)}.`, sairam.length && `Saiu: ${diz(sairam)}.`, semNome && `${semNome === 1 ? '1 música veio' : `${semNome} músicas vieram`} sem nome: toque nela para escrever.`].filter(Boolean);
     return [f.length ? `Ágape lido às ${hora}. ${f.join(' ')}` : `Ágape lido às ${hora}. Nenhuma música deste repertório mudou lá.`, 'Certo', () => {}, 9000];
   };
   function umRepertorio(r) {
@@ -268,7 +268,16 @@ export function salaDeEnsaio(app) {
       i.onchange = () => { const a = i.files[0]; if (!a) return; ajuda?.desiste(m.id); const leva = levar(); j.close(); poeEspera(app.separa(a, leva), { c: S.codigo, ficha: leva }); pinta(); avisa(`Separando "${m.titulo}". Ela entra na sala sozinha.`, 'Certo', () => {}, 6000); };
       acoes.prepend(cria('p', m.venceu ? 'O áudio ficou 7 dias na internet e saiu. Envie de novo.' : 'Falta o áudio. O app separa as trilhas neste aparelho e coloca na sala sozinho. Deixe o app aberto até terminar.', 'nota'), ...tem ? [botao('Usar a que já separei', 'bt', () => { j.close(); poeMusica(tem, levar()); })] : [], l, botao('Escolher outra já separada', 'fLink', () => { j.close(); escolhe(levar()); })); const daAjuda = ajuda?.ficha(m, f, levar, j); if (daAjuda) l.after(daAjuda);
     } else if (!m.link) acoes.prepend(cria('p', S.pode.poe ? 'Falta o áudio desta música. Para enviar, entre com o seu login.' : 'Falta o áudio desta música. Quem pode colocar músicas na sala envia.', 'nota'));
-    corpo.prepend(acoes);
+    corpo.prepend(acoes); if (m.falta && podeTrazer()) corpo.prepend(daNome(m, j));
+  }
+  // O Ágape mandou a música sem nome. Quem pode trazer repertórios escreve aqui, e o app procura no Ágape a que tem esse nome
+  const FALTA = { cadastro: 'O Ágape não mandou o cadastro desta música, só o código dela.', apagada: 'O cadastro desta música está apagado no Ágape.', titulo: 'O cadastro desta música está sem título no Ágape.', outra: 'No Ágape, o repertório aponta para um cadastro que não existe mais. Usei a música de lá com o mesmo nome.' };
+  function daNome(m, j) {
+    const d = cria('div', '', 'fNome'), i = campo({ value: m.titulo === 'Música sem nome' ? '' : m.titulo, maxLength: 90, required: true, placeholder: 'Como ela se chama no Ágape' });
+    d.append(cria('p', `${FALTA[m.falta] || ''} Código: ${m.id}`, 'nota'), ...m.pista ? [cria('small', `Detalhe: ${m.pista}`, 'nota')] : [], formulario(m.falta === 'outra' ? 'Trocar o nome' : 'Salvar o nome', [['Nome da música', i]], async () => {
+      const x = await manda('nomeia', { ficha: m.id, nome: i.value.trim() }); if (!x?.lido) throw Object.assign(new Error('nome'), { codigo: x?.erro }); fichas.clear(); j.close(); const n = umaFicha(m.id);
+      avisa(n?.falta === 'outra' ? `Achei "${n.titulo}" no Ágape${n.texto ? ', com a letra ou a cifra' : ', sem letra e sem cifra'}.` : `Nome salvo. Não achei "${n?.titulo || i.value}" no Ágape com letra e cifra.`, 'Certo', () => {}, 9000);
+    }, 'bt claro')); return d;
   }
   /* A cifra que vale na sala. O portal pode mandar mais de uma por música, com quem assinou cada uma; a mais votada vale para todos */
   const umaFicha = id => S?.reps.flatMap(r => r.musicas).find(m => m.id === id), lidaEm = id => Math.max(0, ...S.reps.filter(r => r.musicas.some(m => m.id === id)).map(r => r.em));
