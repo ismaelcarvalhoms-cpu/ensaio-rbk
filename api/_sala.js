@@ -1,7 +1,7 @@
 // As contas da sala de ensaio, sem banco nem rede. O "_" no nome faz a Vercel não abrir este arquivo ao público. Usado por sala.js.
 // O toque é o que a sala está ouvindo: { musica, toca, pos, em, vel, tom, laco, n, quem }. "pos" é o ponto da música, em segundos, no instante "em" do relógio do servidor.
 // Com isso, cada aparelho calcula sozinho onde a música está, e ninguém precisa receber o som dos outros. A conta posicao() é igual à de public/sala.js.
-export const ANTES = 1800, CABEM = 30, MUSICAS = 20, VIVO = 25000, DIAS = 30, LINK = 7 * 864e5; // ANTES: o play vale daqui a 1,8 segundo, para dar tempo de o aviso chegar a todos
+export const ANTES = 1800, CABEM = 30, MUSICAS = 40, REPERTORIOS = 10, CONVERSA = 100, VIVO = 25000, DIAS = 30, LINK = 7 * 864e5; // ANTES: o play vale daqui a 1,8 segundo, para dar tempo de o aviso chegar a todos
 const entre = (v, a, b) => Math.min(b, Math.max(a, v)), n3 = v => Math.round(v * 1000) / 1000;
 export function posicao(t, agora, dura) {
   if (!t.toca) return t.pos; let p = t.pos + Math.max(0, agora - t.em) / 1000 * t.vel; const [a, b] = t.laco || []; if (b && t.pos < b && p >= b) p = a + (p - a) % (b - a);
@@ -17,11 +17,16 @@ export function misturaDe(x, antes, n, quem) {
   for (const id of [...minhas, 'metro', 'guia']) { const g = num(x.ganho?.[id], -12, 12); if (g) ganho[id] = g; } for (const id in antes?.ganho) if (!(id in v) && !(id in marca)) ganho[id] = antes.ganho[id];
   return { v: { ...antes?.v, ...v }, fora: lista(x.fora, antes?.fora), iso: lista(x.iso, antes?.iso), ganho, marca, n, quem };
 }
-/* O que cada pessoa pode: toca (play, pausa, ponto, tom, velocidade e repetição), trilhas (isolar e volumes de todos) e musicas (colocar, abrir e tirar). Quem criou pode tudo.
+/* O que cada pessoa pode: toca (play, pausa, ponto, tom, velocidade e repetição), trilhas (isolar e volumes de todos), musicas (colocar, abrir e tirar) e fala (escrever no chat). Quem criou pode tudo.
    info.regra vale para todos; excecoes, por pessoa, ganham dela. todos é o nome antigo da regra, das salas da Versão 43 */
-export const PODERES = ['toca', 'trilhas', 'musicas'];
-export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true });
+export const PODERES = ['toca', 'trilhas', 'musicas', 'fala'];
+export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true, fala: info.regra?.fala ?? true });
 export const podeDe = (info, excecao, dono) => Object.fromEntries(Object.entries(regraDe(info)).map(([k, r]) => [k, dono || (excecao?.[k] ?? r)]));
+/* Um repertório do portal dentro da sala. Aqui ficam só os nomes; a letra e a cifra, que são grandes, ficam à parte e vão quando alguém abre a ficha. A mesma música em dois repertórios é uma ficha só */
+export const repertorioDe = (r, quem, agora) => ({ id: r.id, nome: r.nome, data: r.data, por: quem, em: agora, musicas: r.musicas.filter(m => m.id).map(({ id, titulo, artista, tom, bpm, bloco, cifra, letra }) => ({ id, titulo, artista, tom, bpm, ...bloco && { bloco }, texto: !!(cifra || letra) })) });
+export const fichasDe = r => Object.fromEntries(r.musicas.filter(m => m.id).map(m => [m.id, { titulo: m.titulo, artista: m.artista, tom: m.tom, bpm: m.bpm, video: m.video, cifra: m.cifra, letra: m.letra }]));
+// link: a música já subiu e está no ar. venceu: subiu, mas os 7 dias acabaram. Sem nenhum dos dois, falta enviar
+export const comLinks = (reps, links, musicas) => { const vivos = new Set(musicas.map(m => m.link)); return [...reps].sort((a, b) => (b.data || '').localeCompare(a.data || '') || b.em - a.em).map(r => ({ ...r, musicas: r.musicas.map(m => { const l = links[m.id]; return !l ? m : vivos.has(l) ? { ...m, link: l } : { ...m, venceu: true }; }) })); };
 /* Um pedido da pessoa sobre o toque: { toca, pos, vel, tom, laco, conta }. conta: milésimos da contagem da voz guia antes do começo. Devolve o toque novo, ou null se o pedido não serve */
 export function aplica(t, x, agora, dura, n) {
   const bom = v => typeof v === 'number' && Number.isFinite(v), novo = { ...t }; let ancora = false, quer = t.toca && posicao(t, agora, dura) !== null; if (t.toca && !quer) Object.assign(novo, { toca: false, pos: 0, em: agora });
