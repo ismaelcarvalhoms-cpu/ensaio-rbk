@@ -25,7 +25,7 @@ export async function POST(pedido) {
     if (x?.tamanho) {
       if (!(x.tamanho > 0 && x.tamanho <= MAIOR)) return responde({ erro: 'grande' }, 413);
       const { blobs } = await pede('?limit=1000'); if (blobs.reduce((s, b) => s + b.size, 0) + x.tamanho > CABE) return responde({ erro: 'cheio' }, 507);
-      const id = randomUUID(), pathname = `m/${id}.zip`;
+      const id = randomUUID(), pathname = `${x.sala === true ? 's' : 'm'}/${id}.zip`; // s: música de uma sala, que já chega trancada
       return responde({ id, para: `${API}/?${new URLSearchParams({ pathname })}`, cabecalhos: { authorization: `Bearer ${autoriza(pathname, Math.ceil(x.tamanho))}`, 'x-api-version': '13', 'x-vercel-blob-access': 'public', 'x-content-type': 'application/zip' } });
     }
     if (!ID.test(x?.id) || typeof x.titulo !== 'string' || !x.dados || typeof x.dados !== 'object') return responde({ erro: 'pedido' }, 400);

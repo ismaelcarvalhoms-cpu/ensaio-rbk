@@ -4,7 +4,7 @@ import { paraZap, noPc } from './envia.js';
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } }, guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
 const DIZ = {
   rede: 'Sem internet. Confira a conexão e tente de novo.', entrar: 'Entre com o seu login para usar a sala.', nome: 'Escreva o seu nome.', semsala: 'Não achei esta sala. Confira o código.', cheia: 'A sala está cheia: cabem 30 pessoas.', demais: 'Você já tem 10 salas. Feche uma para criar outra.', muitas: 'Foram muitas tentativas. Espere 15 minutos.',
-  donosemportal: 'Quem criou a sala está sem acesso ao Ágape Music.', fechou: 'Esta sala foi fechada.', saiu: 'Você não está mais nesta sala.', naomanda: 'Quem criou a sala não liberou isso para você.', semmusica: 'Esta música não está mais na internet. Coloque de novo na sala.', cheiaderep: 'Cabem 10 repertórios na sala. Tire um para trazer outro.', semficha: 'Esta música não está mais nos repertórios da sala.', calma: 'Muitas mensagens seguidas. Espere alguns segundos.', cheiademusica: 'Cabem 40 músicas enviadas na sala. Tire uma para colocar outra.', semlogin: 'Não achei ninguém com este login.', desligado: 'A sala precisa do cadastro de pessoas ligado no app.', semlink: 'O envio de músicas não está ligado neste app.', mudou: 'A sala mudou de música.',
+  velha: 'O app deste aparelho está antigo. Feche, abra de novo e coloque a música outra vez.', donosemportal: 'Quem criou a sala está sem acesso ao Ágape Music.', fechou: 'Esta sala foi fechada.', saiu: 'Você não está mais nesta sala.', naomanda: 'Quem criou a sala não liberou isso para você.', semmusica: 'Esta música não está mais na internet. Coloque de novo na sala.', cheiaderep: 'Cabem 10 repertórios na sala. Tire um para trazer outro.', semficha: 'Esta música não está mais nos repertórios da sala.', calma: 'Muitas mensagens seguidas. Espere alguns segundos.', cheiademusica: 'Cabem 40 músicas enviadas na sala. Tire uma para colocar outra.', semlogin: 'Não achei ninguém com este login.', desligado: 'A sala precisa do cadastro de pessoas ligado no app.', semlink: 'O envio de músicas não está ligado neste app.', mudou: 'A sala mudou de música.',
 };
 /* Onde a música está, em segundos, no instante "agora" do servidor. É a mesma conta de api/_sala.js. null: acabou */
 export function posicao(t, agora, dura) {
@@ -302,21 +302,21 @@ export function salaDeEnsaio(app) {
     if (app.quem()) { const i = campo({ autocapitalize: 'none', spellcheck: false, required: true }), f = formulario('Chamar', [['Ou chame pelo login de quem usa o app', i]], async () => { const r = await pede('chama', { codigo: S.codigo, passe, login: i.value }); if (r) { f.querySelector('.salaErro').textContent = 'Chamado. O convite aparece no app da pessoa, em Sala de ensaio.'; i.value = ''; } }, 'bt claro'); fim.before(f); }
   }
   function escolhe(ficha) {
-    const l = app.musicas(); if (!l.length) return folha('Nenhuma música pronta', 'Separe uma música em Meu estudo. Depois ela aparece aqui para colocar na sala.', ['Entendi']);
-    const j = folha('Colocar na sala', 'As trilhas sobem para a internet por 7 dias, para os outros aparelhos baixarem.', ['Cancelar']), u = lista(l.map(m => { const a = botao('', 'abre', () => { j.close(); poeMusica(m, ficha); }); a.append(cria('b', app.titulo(m))); const li = cria('li'); li.append(a); return li; })); u.classList.add('salaEscolhe'); j.lastChild.before(u);
+    const l = app.musicas().filter(m => !m.privada); if (!l.length) return folha('Nenhuma música pronta', 'Separe uma música em Meu estudo. Depois ela aparece aqui para colocar na sala.', ['Entendi']);
+    const j = folha('Colocar na sala', 'Só quem está na sala consegue abrir. As trilhas ficam 7 dias na internet, trancadas, e saem antes se você tirar a música da sala.', ['Cancelar']), u = lista(l.map(m => { const a = botao('', 'abre', () => { j.close(); poeMusica(m, ficha); }); a.append(cria('b', app.titulo(m))); const li = cria('li'); li.append(a); return li; })); u.classList.add('salaEscolhe'); j.lastChild.before(u);
   }
   async function poeMusica(m, ficha) {
     if (subindo || !S) return; const c = S.codigo; subindo = { titulo: app.titulo(m), ficha: ficha?.id, diz: 'Preparando as trilhas', feito: null }; pinta();
     try {
-      if (ficha) app.poeFicha(m.id, ficha); const { link, de, tom, vel, mix } = await app.sobe(m.id, (d, f) => { if (!subindo) return; subindo.diz = d; subindo.feito = f; dizFichas(); const li = $('#salaSobe'); if (!li) return; li.querySelector('small').textContent = d; const p = li.querySelector('progress'); if (f == null) p.removeAttribute('value'); else p.value = f; });
-      guarda('salaMinhas', Object.fromEntries([...Object.entries(le('salaMinhas', {})).slice(-60), [link, m.id]])); if (S?.codigo === c) await manda('musica', { link, de, tom, vel, mix, ...ficha && { ficha: ficha.id } });
+      if (ficha) app.poeFicha(m.id, ficha); const { link, ...posta } = await app.sobe(m.id, (d, f) => { if (!subindo) return; subindo.diz = d; subindo.feito = f; dizFichas(); const li = $('#salaSobe'); if (!li) return; li.querySelector('small').textContent = d; const p = li.querySelector('progress'); if (f == null) p.removeAttribute('value'); else p.value = f; });
+      guarda('salaMinhas', Object.fromEntries([...Object.entries(le('salaMinhas', {})).slice(-60), [link, m.id]])); if (S?.codigo === c) await manda('musica', { link, ...posta, ...ficha && { ficha: ficha.id } });
     } catch (e) { console.warn(e); avisa(e.codigo ? explica(e) : e.message && e.name !== 'Error' && e.name !== 'TypeError' ? e.message : 'Não consegui colocar a música na sala. Tente de novo.', 'Entendi', () => {}); } finally { subindo = null; pinta(); }
   }
   pinta(); busca();
   return {
     poeAjuda(faz) { ajuda = faz({ sala: () => S, pinta, dizFichas, pegaFicha, umaFicha, poeEspera, queVale, linkDoVideo, prontas: app.musicas, podeEnviar: () => S.pode.poe && !!app.quem(), noCaminho: id => subindo?.ficha === id || !!daqui(id) }); pinta(); },
     mudouAjuda: () => ajuda?.mudou(),
-    veste, sobreCifra, abreFicha: id => { const m = umaFicha(id); if (m) abreFicha(m); },
+    baixa: async link => ({ ...await pede('baixa', { codigo: S.codigo, passe, link }), livre: S.manda }), veste, sobreCifra, abreFicha: id => { const m = umaFicha(id); if (m) abreFicha(m); },
     segue, toque, mandaTrilhas, negado: () => avisa(DIZ.naomanda, 'Entendi', () => {}, 4000), agora, atual, busca, convite: () => convite, volta: () => le('salaAtual', ''), dentro: () => !!S, calada: () => calada,
     solta() { if (segue()) { solto = true; pintaBarra(); } }, junta() { if (solto) { solto = false; aplica(); return true; } return false; }, travou() { travado = true; pintaBarra(); }, travado: () => travado, destrava() { if (travado) { travado = false; pintaBarra(); } }, confere: () => { conta(); aplica(); },
   };
