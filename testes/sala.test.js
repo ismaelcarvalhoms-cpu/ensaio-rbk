@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANTES, posicao, abre, aplica, misturaDe, regraDe, podeDe } from '../api/_sala.js';
+import { ANTES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks } from '../api/_sala.js';
 import { readFileSync } from 'node:fs';
 const M = { link: 'AAAAAAAAAAAA', dura: 100 }, parada = abre(M, 0, 'a'), T = 1e6;
 test('o play vale daqui a pouco, igual para todos, e a pausa guarda o ponto', () => {
@@ -30,6 +30,11 @@ test('a mistura da sala guarda o que vale e não apaga a trilha que a outra pess
   const b = misturaDe({ v: { voz: 80, baixo: 10 }, fora: ['baixo'], marca: { guia: { liga: true, soa: true, vol: 60 } } }, a, 'm', 'Beto'); assert.deepEqual([b.v, b.iso, b.fora, b.ganho], [{ voz: 80, minhaab1: 30, baixo: 10 }, ['minhaab1'], ['baixo'], {}]); assert.deepEqual([b.marca.metro.vol, b.marca.guia.liga], [20, true]); for (const x of [null, {}, { v: 3 }, { v: { voz: 'x' } }]) assert.equal(misturaDe(x), null);
 });
 test('a escolha feita para uma pessoa ganha da regra de todos, e quem criou pode tudo', () => {
-  assert.deepEqual(regraDe({}), { toca: true, trilhas: true, musicas: true }); assert.deepEqual(regraDe({ todos: false }), { toca: false, trilhas: true, musicas: false }); const info = { regra: { toca: false, trilhas: false, musicas: true } };
-  assert.deepEqual(podeDe(info, { toca: true, musicas: false }), { toca: true, trilhas: false, musicas: false }); assert.deepEqual(podeDe(info, { musicas: false }, true), { toca: true, trilhas: true, musicas: true });
+  assert.deepEqual(regraDe({}), { toca: true, trilhas: true, musicas: true, fala: true }); assert.deepEqual(regraDe({ todos: false }), { toca: false, trilhas: true, musicas: false, fala: true }); const info = { regra: { toca: false, trilhas: false, musicas: true } };
+  assert.deepEqual(podeDe(info, { toca: true, musicas: false }), { toca: true, trilhas: false, musicas: false, fala: true }); assert.deepEqual(podeDe(info, { musicas: false }, true), { toca: true, trilhas: true, musicas: true, fala: true });
+});
+test('o repertório do portal vira fichas: sem música, com música no ar e com o link vencido', () => {
+  const r = { id: 'r1', nome: 'Domingo', data: '2026-12-27', musicas: [{ id: 'a', titulo: 'A', artista: 'X', tom: 'G', bpm: '70', video: 'v', cifra: 'G D', letra: 'oi' }, { id: 'b', titulo: 'B', artista: '', tom: '', bpm: '', video: '', cifra: '', letra: '' }, { id: 'c', titulo: 'C' }, { id: '', titulo: 'sem número' }] }, s = repertorioDe(r, 'Ana', 5);
+  assert.deepEqual(s.musicas.map(m => [m.id, m.texto]), [['a', true], ['b', false], ['c', false]]); assert.ok(!JSON.stringify(s).includes('G D')); assert.equal(fichasDe(r).a.cifra, 'G D'); assert.deepEqual(Object.keys(fichasDe(r)), ['a', 'b', 'c']);
+  const velho = { ...s, id: 'r0', data: '2026-12-20' }, [um, dois] = comLinks([velho, s], { a: 'L1', b: 'L2' }, [{ link: 'L1' }]); assert.equal(um.id, 'r1'); assert.equal(dois.id, 'r0'); assert.deepEqual(um.musicas.map(m => [m.link, m.venceu]), [['L1', undefined], [undefined, true], [undefined, undefined]]);
 });
