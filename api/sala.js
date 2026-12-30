@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { ligado, banco, objeto, podeUsar, leConfig, deOnde, noRegistro, resumo } from './_acesso.js';
 import { lePortal } from './_portal.js';
 import { loja, naLoja } from './_blob.js';
-import { CABEM, MUSICAS, REPERTORIOS, CONVERSA, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks } from './_sala.js';
+import { CABEM, MUSICAS, REPERTORIOS, CONVERSA, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks, contaVotos } from './_sala.js';
 const responde = (x, status = 200) => Response.json(x, { status, headers: { 'cache-control': 'no-store' } }), erro = (e, status = 400) => responde({ erro: e }, status);
 const texto = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '', dorme = ms => new Promise(ok => setTimeout(ok, ms));
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODIGO = /^[A-HJKMNP-Z2-9]{6}$/, SEG = DIAS * 86400, ESPERA = +process.env.SALA_ESPERA || 8000; // a espera cabe no limite de qualquer plano da Vercel
@@ -17,15 +17,17 @@ async function le(c) {
   const [s, g, v, f] = await banco(['HGETALL', `sala:${c}`], ['HGETALL', `gente:${c}`], ['HGETALL', `sp:${c}`], ['HGETALL', `chat:${c}`]), o = objeto(s); if (!o.info) throw new Nao('fechou', 404);
   const abertos = l => Object.fromEntries(Object.entries(objeto(l)).map(([k, t]) => [k, JSON.parse(t)])), agora = Date.now(), musicas = Object.entries(o).filter(([k]) => k.startsWith('m:')).map(([, t]) => JSON.parse(t)).filter(m => m.subiu + LINK > agora).sort((a, b) => a.quando - b.quando);
   const grupo = p => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(p)).map(([k, t]) => [k.slice(p.length), JSON.parse(t)])), links = grupo('a:'), conversa = Object.entries(abertos(f)).sort(([a], [b]) => a < b ? -1 : 1);
-  const toque = o.toque ? JSON.parse(o.toque) : null; return { links, conversa, reps: Object.values(grupo('r:')), info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: grupo('p:'), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
+  const toque = o.toque ? JSON.parse(o.toque) : null; return { links, conversa, votos: grupo('v:'), reps: Object.values(grupo('r:')), info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: grupo('p:'), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
 }
 const ehDono = (s, eu) => !!eu.p && eu.p === s.info.dono, podeQue = (s, eu, id) => podeDe(s.info, s.excecoes[eu.p || id], ehDono(s, eu)); // a exceção vale para o cadastro, em qualquer aparelho; sem login, só para aquele aparelho
 const dela = (f, eu, id) => f.p ? f.p === eu.p : f.quem === id; // quem escreveu a mensagem, em qualquer aparelho do mesmo login
+// Os votos de quem ainda está na sala: um por pessoa, em qualquer aparelho do mesmo login
+const votosDe = (s, ficha) => { const daSala = new Set(Object.entries(s.gente).map(([k, g]) => g.p || k)), c = `${ficha}\n`; return Object.fromEntries(Object.entries(s.votos).filter(([k]) => k.startsWith(c)).map(([k, v]) => [k.slice(c.length), v]).filter(([k]) => daSala.has(k))); };
 // O que cada pessoa vê. Os números de cadastro ficam só no servidor
 function vista(c, s, id) {
   const eu = s.gente[id]; if (!eu) throw new Nao('saiu', 403); const agora = Date.now(), primeiro = {}; for (const [k, g] of Object.entries(s.gente).sort(([a], [b]) => a < b ? -1 : 1)) if (g.p) primeiro[g.p] ??= k; // o mesmo login em dois aparelhos é uma pessoa só
   const gente = Object.entries(s.gente).map(([k, g]) => { const p = s.perto[k] || {}; return { id: k, pessoa: primeiro[g.p] || k, nome: g.nome, ap: g.ap, dono: ehDono(s, g), pode: podeQue(s, g, k), aqui: agora - (p.visto || 0) < VIVO, pronta: p.pronta || '', ...p.fone && { fone: true }, visto: p.visto || g.entrou }; }).filter(g => g.aqui || agora - g.visto < 864e5).sort((a, b) => b.aqui - a.aqui || a.nome.localeCompare(b.nome)).map(({ visto, ...g }) => g);
-  const v = { codigo: c, nome: s.info.nome, regra: regraDe(s.info), juntas: s.info.juntas !== false, dono: ehDono(s, eu), pode: podeQue(s, eu, id), eu: id, gente, reps: comLinks(s.reps, s.links, s.musicas), chat: s.conversa.slice(-60).map(([k, f]) => ({ id: k, nome: f.nome, texto: f.texto, t: f.t, minha: dela(f, eu, id) })), musicas: s.musicas.map(({ quando, mix, ...m }) => m), toque: s.toque, mix: s.info.juntas !== false && s.toque && s.mix?.musica === s.toque.musica ? s.mix : null }; return { ...v, marca: createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16) };
+  const v = { codigo: c, nome: s.info.nome, regra: regraDe(s.info), juntas: s.info.juntas !== false, dono: ehDono(s, eu), pode: podeQue(s, eu, id), eu: id, gente, reps: comLinks(s.reps, s.links, s.musicas).map(r => ({ ...r, musicas: r.musicas.map(m => m.versoes ? { ...m, ...contaVotos(m.versoes, votosDe(s, m.id)), meu: s.votos[`${m.id}\n${eu.p || id}`] || '' } : m) })), chat: s.conversa.slice(-60).map(([k, f]) => ({ id: k, nome: f.nome, texto: f.texto, t: f.t, minha: dela(f, eu, id) })), musicas: s.musicas.map(({ quando, mix, ...m }) => m), toque: s.toque, mix: s.info.juntas !== false && s.toque && s.mix?.musica === s.toque.musica ? s.mix : null }; return { ...v, marca: createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16) };
 }
 const mostra = async (c, id, mais) => responde({ ...vista(c, await le(c), id), ...mais, agora: Date.now() });
 
@@ -89,6 +91,8 @@ const dentro = {
   async tira(q, x, c, s) { if (!s.musicas.some(m => m.link === x.link)) return erro('semmusica', 404); await grava(c, ['HDEL', `sala:${c}`, `m:${x.link}`, ...Object.keys(s.links).filter(k => s.links[k] === x.link).map(k => `a:${k}`), ...s.toque?.musica === x.link ? ['toque'] : []]); },
   // A letra e a cifra de uma música do repertório. Só lê
   async ficha(q, x, c, s) { const id = texto(x.id, 80); if (!temFicha(s, id)) return erro('semficha', 404); const [t] = await banco(['HGET', `fichas:${c}`, id]); return t ? responde({ ficha: { id, ...JSON.parse(t) } }) : erro('semficha', 404); },
+  // A escolha da cifra: cada pessoa tem um voto por música, e pode mudar ou tirar (versao vazia). Um campo por voto: dois ao mesmo tempo não se apagam
+  async vota(q, x, c, s, eu, id) { const f = texto(x.ficha, 80), m = s.reps.flatMap(r => r.musicas).find(m => m.id === f), k = `v:${f}\n${eu.p || id}`; if (!m?.versoes || x.versao && !m.versoes.some(v => v.id === x.versao)) return erro('semficha', 404); await grava(c, x.versao ? poe(c, k, x.versao) : ['HDEL', `sala:${c}`, k]); },
   // O chat da sala. Cada mensagem é uma ficha com a hora no nome, e só as últimas ficam
   async fala(q, x, c, s, eu, id) {
     const t = typeof x.texto === 'string' ? x.texto.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 500) : '', agora = Date.now(); if (!t) return erro('pedido'); if (s.conversa.filter(([, f]) => dela(f, eu, id) && agora - f.t < 10000).length >= 8) return erro('calma', 429);
@@ -105,12 +109,12 @@ const doDono = {
   // Traz um repertório do portal para a sala, ou lê de novo um que já está nela. As músicas já enviadas continuam ligadas às fichas
   async repertorio(q, x, c, s, eu) {
     const { p } = await podeUsar(q); if (!p || p.id !== eu.p || !(p.tipo === 'adm' || p.tipo === 'usuario' && p.portal)) return erro('semportal', 403); const { portal } = await leConfig() || {}; if (!portal) return erro('portaldesligado', 409);
-    let r; try { ({ repertorio: r } = await lePortal(portal, texto(x.id, 80) || '-')); } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); } if (!r) return erro('semrepertorio', 404);
+    let r; try { ({ repertorio: r } = await lePortal(portal, texto(x.id, 80) || '-', { assinaturas: true })); } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); } if (!r) return erro('semrepertorio', 404);
     if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const fichas = Object.entries(fichasDe(r)).flatMap(([k, f]) => [k, JSON.stringify(f)]);
     await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, Date.now())), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
   },
   // Tira o repertório. As músicas que já subiram continuam na sala, soltas
-  async tiraRep(q, x, c, s) { const r = s.reps.find(r => r.id === x.id); if (!r) return erro('pedido'); const sobram = new Set(s.reps.filter(y => y !== r).flatMap(y => y.musicas.map(m => m.id))), saem = r.musicas.map(m => m.id).filter(k => !sobram.has(k)); await grava(c, ['HDEL', `sala:${c}`, `r:${r.id}`, ...saem.map(k => `a:${k}`)], ...saem.length ? [['HDEL', `fichas:${c}`, ...saem]] : []); },
+  async tiraRep(q, x, c, s) { const r = s.reps.find(r => r.id === x.id); if (!r) return erro('pedido'); const sobram = new Set(s.reps.filter(y => y !== r).flatMap(y => y.musicas.map(m => m.id))), saem = r.musicas.map(m => m.id).filter(k => !sobram.has(k)); await grava(c, ['HDEL', `sala:${c}`, `r:${r.id}`, ...saem.map(k => `a:${k}`), ...Object.keys(s.votos).filter(k => saem.some(f => k.startsWith(`${f}\n`))).map(k => `v:${k}`)], ...saem.length ? [['HDEL', `fichas:${c}`, ...saem]] : []); },
   // O que todos podem. Mudar aqui vale para todos mesmo: a escolha feita pessoa por pessoa, naquele item, sai
   async regra(q, x, c, s) {
     if (!PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const { todos, ...info } = s.info, limpas = Object.entries(s.excecoes).map(([k, { [x.qual]: _, ...e }]) => poe(c, `p:${k}`, e)); await grava(c, poe(c, 'info', { ...info, regra: { ...regraDe(s.info), [x.qual]: x.sim } }), ...limpas);
