@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { ligado, banco, objeto, podeUsar, leConfig, deOnde, noRegistro, resumo } from './_acesso.js';
 import { lePortal } from './_portal.js';
 import { loja, naLoja } from './_blob.js';
-import { CABEM, MUSICAS, REPERTORIOS, CONVERSA, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks, contaVotos } from './_sala.js';
+import { CABEM, MUSICAS, REPERTORIOS, CONVERSA, VIVO, DIAS, LINK, PODERES, posicao, abre, aplica, misturaDe, regraDe, podeDe, inteira, repertorioDe, fichasDe, comLinks, contaVotos } from './_sala.js';
 const responde = (x, status = 200) => Response.json(x, { status, headers: { 'cache-control': 'no-store' } }), erro = (e, status = 400) => responde({ erro: e }, status);
 const texto = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '', dorme = ms => new Promise(ok => setTimeout(ok, ms));
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODIGO = /^[A-HJKMNP-Z2-9]{6}$/, SEG = DIAS * 86400, ESPERA = +process.env.SALA_ESPERA || 8000; // a espera cabe no limite de qualquer plano da Vercel
@@ -71,7 +71,16 @@ const poe = (c, f, v) => ['HSET', `sala:${c}`, f, JSON.stringify(v)], INTEIRA = 
 // A música abre para todos com as trilhas do jeito que estavam em quem colocou
 const abreJunto = (c, m, eu) => [poe(c, 'toque', { ...abre(m, Date.now(), sorteio()), quem: eu.nome }), poe(c, 'mix', { ...m.mix || misturaDe(INTEIRA), n: sorteio(), quem: '', musica: m.link })];
 const temFicha = (s, id) => !!id && s.reps.some(r => r.musicas.some(m => m.id === id));
-const PRECISA = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'musicas', tira: 'musicas', fala: 'fala' }; // o que cada pedido exige. chama, o convite, é de todos
+const PRECISA = { toque: 'toca', trilhas: 'trilhas', abre: 'musicas', musica: 'poe', tira: 'musicas', portal: 'traz', repertorio: 'traz', fala: 'fala' }; // o que cada pedido exige. chama, o convite, é de todos
+// Lê o portal para a sala. O acesso é o da própria pessoa ou, para quem foi liberado na sala, o de quem a criou. Se o ADM tirar o de quem criou, os liberados perdem junto
+const temAcesso = p => !!p && !p.bloqueada && (p.tipo === 'adm' || p.tipo === 'usuario' && !!p.portal);
+async function doPortal(q, c, s, eu, id) {
+  const { p } = await podeUsar(q); if (!(p && p.id === eu.p && temAcesso(p))) {
+    if (ehDono(s, eu)) return { falha: erro('semportal', 403) }; const k = `tp:${c}`, [d, , n] = await banco(['HGET', 'pessoas', s.info.dono], ['SET', k, 0, 'EX', 600, 'NX'], ['INCR', k]); if (!d || !temAcesso(JSON.parse(d))) return { falha: erro('donosemportal', 403) }; if (n > 40) return { falha: erro('muitas', 429) };
+  }
+  const { portal } = await leConfig() || {}; if (!portal) return { falha: erro('portaldesligado', 409) };
+  try { return { r: await lePortal(portal, id, { assinaturas: true }) }; } catch (e) { console.warn(e); return { falha: e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502) }; }
+}
 const dentro = {
   // O play, a pausa, o ponto da música, a velocidade, o tom e a repetição
   async toque(q, x, c, s, eu) {
@@ -83,12 +92,20 @@ const dentro = {
   },
   async abre(q, x, c, s, eu) { const m = s.musicas.find(m => m.link === x.link); if (!m) return erro('semmusica', 404); await grava(c, ...abreJunto(c, m, eu)); },
   // Uma música que já subiu por um link. O nome e a duração vêm do link, e não de quem pede
-  async musica(q, x, c, s, eu) {
-    if (!/^[\w-]{12}$/.test(x.link || '')) return erro('pedido'); const ficha = texto(x.ficha, 80); if (ficha && !temFicha(s, ficha)) return erro('semficha', 404); const velho = ficha && s.links[ficha]; if (s.musicas.length >= MUSICAS) return erro('cheiademusica', 409); const r = await fetch(naLoja(`e/${x.link}.json`)); if (!r.ok) return erro('semmusica', 404); const j = await r.json(), num = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
+  async musica(q, x, c, s, eu, id) {
+    if (!/^[\w-]{12}$/.test(x.link || '')) return erro('pedido'); const ficha = texto(x.ficha, 80); if (ficha && !temFicha(s, ficha)) return erro('semficha', 404); const velho = ficha && s.links[ficha], troca = podeQue(s, eu, id).musicas; if (!troca && s.musicas.some(m => m.link === velho || m.link === x.link)) return erro('naomanda', 403); if (s.musicas.length >= MUSICAS) return erro('cheiademusica', 409); const r = await fetch(naLoja(`e/${x.link}.json`)); if (!r.ok) return erro('semmusica', 404); const j = await r.json(), num = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
     const m = { link: x.link, id: j.id, titulo: texto(j.titulo, 200) || 'Música', dura: num(j.dados?.dura, 1, 1000, 1), de: num(x.de, 0, 1000, 0), tom: Math.round(num(x.tom, -12, 12, 0)), vel: num(x.vel, .5, 1.5, 1), mix: misturaDe(x.mix), por: eu.nome, ...ficha && { ficha }, subiu: num(j.subiu, 0, Date.now(), 0), quando: Date.now() };
-    const parada = !s.toque || posicao(s.toque, Date.now(), s.musicas.find(m => m.link === s.toque.musica).dura) === null || !s.toque.toca && !s.toque.pos; await grava(c, poe(c, `m:${m.link}`, m), ...ficha ? [poe(c, `a:${ficha}`, m.link)] : [], ...velho && velho !== m.link && velho !== s.toque?.musica ? [['HDEL', `sala:${c}`, `m:${velho}`]] : [], ...parada ? abreJunto(c, m, eu) : []); // sem nada andando, ela já abre para todos
+    const parada = !s.toque || posicao(s.toque, Date.now(), s.musicas.find(m => m.link === s.toque.musica).dura) === null || !s.toque.toca && !s.toque.pos; await grava(c, poe(c, `m:${m.link}`, m), ...ficha ? [poe(c, `a:${ficha}`, m.link)] : [], ...velho && velho !== m.link && velho !== s.toque?.musica ? [['HDEL', `sala:${c}`, `m:${velho}`]] : [], ...parada && (troca || !s.toque) ? abreJunto(c, m, eu) : []); // sem nada andando, ela já abre para todos. Quem só coloca não tira da tela a que está aberta
   },
   async tira(q, x, c, s) { if (!s.musicas.some(m => m.link === x.link)) return erro('semmusica', 404); await grava(c, ['HDEL', `sala:${c}`, `m:${x.link}`, ...Object.keys(s.links).filter(k => s.links[k] === x.link).map(k => `a:${k}`), ...s.toque?.musica === x.link ? ['toque'] : []]); },
+  // Os repertórios do portal, para escolher qual trazer
+  async portal(q, x, c, s, eu) { const { falha, r } = await doPortal(q, c, s, eu, ''); return falha || responde({ repertorios: r.repertorios }); },
+  // Traz um repertório do portal para a sala, ou lê de novo um que já está nela. As músicas já enviadas continuam ligadas às fichas
+  async repertorio(q, x, c, s, eu) {
+    const { falha, r: { repertorio: r } = {} } = await doPortal(q, c, s, eu, texto(x.id, 80) || '-'); if (falha) return falha; if (!r) return erro('semrepertorio', 404);
+    if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const fichas = Object.entries(fichasDe(r)).flatMap(([k, f]) => [k, JSON.stringify(f)]);
+    await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, Date.now())), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
+  },
   // A letra e a cifra de uma música do repertório. Só lê
   async ficha(q, x, c, s) { const id = texto(x.id, 80); if (!temFicha(s, id)) return erro('semficha', 404); const [t] = await banco(['HGET', `fichas:${c}`, id]); return t ? responde({ ficha: { id, ...JSON.parse(t) } }) : erro('semficha', 404); },
   // A escolha da cifra: cada pessoa tem um voto por música, e pode mudar ou tirar (versao vazia). Um campo por voto: dois ao mesmo tempo não se apagam
@@ -106,20 +123,13 @@ const dentro = {
   },
 };
 const doDono = {
-  // Traz um repertório do portal para a sala, ou lê de novo um que já está nela. As músicas já enviadas continuam ligadas às fichas
-  async repertorio(q, x, c, s, eu) {
-    const { p } = await podeUsar(q); if (!p || p.id !== eu.p || !(p.tipo === 'adm' || p.tipo === 'usuario' && p.portal)) return erro('semportal', 403); const { portal } = await leConfig() || {}; if (!portal) return erro('portaldesligado', 409);
-    let r; try { ({ repertorio: r } = await lePortal(portal, texto(x.id, 80) || '-', { assinaturas: true })); } catch (e) { console.warn(e); return e.fechado ? erro('portalfechado', 423) : erro('portalfora', 502); } if (!r) return erro('semrepertorio', 404);
-    if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const fichas = Object.entries(fichasDe(r)).flatMap(([k, f]) => [k, JSON.stringify(f)]);
-    await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, Date.now())), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
-  },
   // Tira o repertório. As músicas que já subiram continuam na sala, soltas
   async tiraRep(q, x, c, s) { const r = s.reps.find(r => r.id === x.id); if (!r) return erro('pedido'); const sobram = new Set(s.reps.filter(y => y !== r).flatMap(y => y.musicas.map(m => m.id))), saem = r.musicas.map(m => m.id).filter(k => !sobram.has(k)); await grava(c, ['HDEL', `sala:${c}`, `r:${r.id}`, ...saem.map(k => `a:${k}`), ...Object.keys(s.votos).filter(k => saem.some(f => k.startsWith(`${f}\n`))).map(k => `v:${k}`)], ...saem.length ? [['HDEL', `fichas:${c}`, ...saem]] : []); },
   // O que todos podem. Mudar aqui vale para todos mesmo: a escolha feita pessoa por pessoa, naquele item, sai
   async regra(q, x, c, s) {
-    if (!PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const { todos, ...info } = s.info, limpas = Object.entries(s.excecoes).map(([k, { [x.qual]: _, ...e }]) => poe(c, `p:${k}`, e)); await grava(c, poe(c, 'info', { ...info, regra: { ...regraDe(s.info), [x.qual]: x.sim } }), ...limpas);
+    if (!PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const { todos, ...info } = s.info, limpas = Object.entries(s.excecoes).map(([k, e]) => [k, inteira(e)]).map(([k, { [x.qual]: _, ...e }]) => poe(c, `p:${k}`, e)); await grava(c, poe(c, 'info', { ...info, regra: { ...regraDe(s.info), [x.qual]: x.sim } }), ...limpas);
   },
-  async pessoa(q, x, c, s) { const g = Object.hasOwn(s.gente, x.quem || '') && s.gente[x.quem]; if (!g || ehDono(s, g) || !PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const k = g.p || x.quem; await grava(c, poe(c, `p:${k}`, { ...s.excecoes[k], [x.qual]: x.sim })); },
+  async pessoa(q, x, c, s) { const g = Object.hasOwn(s.gente, x.quem || '') && s.gente[x.quem]; if (!g || ehDono(s, g) || !PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const k = g.p || x.quem; await grava(c, poe(c, `p:${k}`, { ...x.qual === 'musicas' && { poe: podeQue(s, g, x.quem).poe }, ...inteira(s.excecoes[k]), [x.qual]: x.sim })); },
   async juntas(q, x, c, s) { if (typeof x.sim !== 'boolean') return erro('pedido'); await grava(c, poe(c, 'info', { ...s.info, juntas: x.sim })); },
   async tiraGente(q, x, c, s, eu, id) { const g = s.gente[x.quem]; if (!g || x.quem === id) return erro('pedido'); const ids = g.p && g.p !== s.info.dono ? Object.keys(s.gente).filter(k => s.gente[k].p === g.p) : [x.quem]; await grava(c, ['HDEL', `gente:${c}`, ...ids], ['HDEL', `sp:${c}`, ...ids], ...g.p && g.p !== s.info.dono ? [poe(c, `x:${g.p}`, 1), ['HDEL', `salas:${g.p}`, c]] : []); },
   async fecha(q, x, c, s, eu) { await banco(...CAIXAS.map(k => ['DEL', `${k}:${c}`]), ['HDEL', `salas:${eu.p}`, c]); return responde({ ok: true }); },
