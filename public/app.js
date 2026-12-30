@@ -1548,4 +1548,5 @@ pintaLista(); arrumaNomes(); if (codigoDoLink) recebe(codigoDoLink).finally(cont
 const pedida = /^#abre=([\w-]+)$/.exec(location.hash)?.[1]; // veio da tela Repertórios, para abrir uma música já separada
 if (pedida) { history.replaceState(history.state, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
 document.documentElement.dataset.pronto = '1'; if (LEVE) navigator.storage?.persist?.().catch(() => {}); confereSom().catch(e => console.warn(e)); drive?.comeca(); enxugaDepois(5000);
+if (quemSou()?.tipo === 'adm') import('./ajudantetela.js').then(a => a.comeca({ cria, botao, folha, avisa, quem: quemSou, poeNaFila, separa: separaFicha, sala })).catch(e => console.warn(e)); // Puxar do meu PC: só o ADM carrega. Sem esta linha, a função inteira some do app
 navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); // abre o app sem internet
