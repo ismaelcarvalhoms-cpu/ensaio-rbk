@@ -15,8 +15,9 @@ export async function pinga(chave = chaveGuardada()) {
   try { const r = await chama('/ping', chave, { signal: corta.signal }); if (r.status === 401) return 'chave'; return r.ok && (await r.json()).ok === true ? 'ligado' : 'fora'; }
   catch { return semResposta(); } finally { clearTimeout(relogio); }
 }
-export const ajudanteLigado = async () => await pinga() === 'ligado';
-export const mostraSeLigado = async botao => { botao.hidden = !await ajudanteLigado(); };
+export const ajudanteLigado = async () => andando > 0 || await pinga() === 'ligado'; // ocupado com um áudio, ele pode não responder: está ligado
+// Só o ADM, e só no navegador em que a chave foi guardada
+export const podePuxar = pessoa => pessoa?.tipo === 'adm' && !!chaveGuardada();
 
 const DIZ = {
   link: 'Esse link não foi aceito. Confira e cole de novo.', download: 'Não deu para preparar esse áudio. Tente outro link ou tente de novo em instantes.', chave: 'A chave do Ajudante mudou. Cole a nova nos Ajustes do ADM.',
@@ -25,8 +26,15 @@ const DIZ = {
 };
 export const explicaAjudante = e => DIZ[e.codigo] || DIZ.download;
 const erro = codigo => Object.assign(new Error(codigo), { codigo });
-// Pede o áudio do link e devolve o arquivo. sinal: para a pessoa poder cancelar
-export async function puxa(link, { sinal } = {}) {
+// O Ajudante atende um pedido por vez: os outros esperam aqui
+let vez = Promise.resolve(), andando = 0;
+// Pede o áudio do link e devolve o arquivo. sinal: para a pessoa poder cancelar, mesmo na espera
+export function puxa(link, { sinal } = {}) {
+  andando++; const pedido = vez.then(() => baixa(link, sinal)).finally(() => { andando--; }); vez = pedido.catch(() => {});
+  return new Promise((ok, nao) => { sinal?.addEventListener('abort', () => nao(erro('cancelado')), { once: true }); pedido.then(ok, nao); });
+}
+async function baixa(link, sinal) {
+  if (sinal?.aborted) throw erro('cancelado');
   const chave = chaveGuardada(); if (!chave) throw erro('chave');
   try {
     const r = await chama('/baixar', chave, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link }), signal: sinal });

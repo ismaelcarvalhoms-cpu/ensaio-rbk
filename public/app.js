@@ -17,7 +17,6 @@ import { mesa as mesaMetronomo } from './mesa.js';
 import { daPessoa, andamento, tempos } from './revisa.js';
 import { firma, VERSAO } from './compasso.js';
 import { registra, fazendo, convidado, demonstracao, quemSou, podeEntrar, entrar, temPortal, pede as pedeAcesso, explica } from './acesso.js';
-import { mostraSeLigado, puxa, explicaAjudante } from './ajudante.js';
 import { salaDeEnsaio, posicao } from './sala.js';
 import { linhasDaFicha, desenhaLinha, meiosAteOSom, temposDaFicha, rotaDaFicha, andaTom } from './fichacifra.js';
 import { onde as ondeNaFolha, quando as quandoNaFolha, gravacoes } from './anda.js';
@@ -1370,19 +1369,6 @@ function velocidade(v) {
 
 let arrasta = false;
 $('#arquivo').onchange = $('#pronta').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
-// Puxar do meu PC: o Ajudante, no computador da pessoa, prepara o áudio do link, e ele entra na fila como um arquivo escolhido
-$('#puxa').onclick = () => {
-  const j = cria('dialog', '', 'folha'), f = cria('form', '', 'entraForm'), l = cria('label', 'Cole o link aqui'), i = cria('input'), anda = cria('progress'), diz = cria('p', '', 'nota'), erro = cria('p', '', 'entraErro'), vai = cria('button', 'Puxar', 'bt'), sai = botao('Cancelar', 'bt claro', () => j.close()), h = cria('h2', 'Puxar do meu PC'); let corta = null;
-  h.id = 'puxaTitulo'; j.setAttribute('aria-labelledby', h.id); Object.assign(i, { type: 'text', inputMode: 'url', autocomplete: 'off', spellcheck: false, required: true, maxLength: 2000 }); sai.type = 'button'; sai.style.marginTop = '10px'; anda.id = 'puxando'; anda.style.marginTop = '16px'; anda.setAttribute('aria-label', 'Preparando o áudio'); diz.setAttribute('role', 'status'); erro.setAttribute('role', 'alert');
-  const ocupado = sim => { vai.disabled = i.readOnly = sim; anda.hidden = !sim; diz.textContent = sim ? 'Preparando o áudio no seu PC... Pode levar de 20 segundos a 2 minutos.' : ''; diz.hidden = !sim; }; ocupado(false);
-  f.onsubmit = async e => {
-    e.preventDefault(); const link = i.value.trim(); if (corta || !link) return; const meu = corta = new AbortController(); erro.textContent = ''; ocupado(true);
-    try { const arquivo = await puxa(link, { sinal: meu.signal }); if (meu.signal.aborted) return; corta = null; j.close(); poeNaFila([arquivo]); }
-    catch (x) { corta = null; if (meu.signal.aborted) return; ocupado(false); erro.textContent = explicaAjudante(x); i.focus(); i.select(); }
-  };
-  j.oncancel = e => { if (corta) e.preventDefault(); }; j.onclose = () => { corta?.abort(); j.remove(); }; // o Esc não joga fora o que está andando: para isso há o Cancelar
-  l.append(i); f.append(l, anda, diz, erro, vai, sai); j.append(h, f); document.body.append(j); j.showModal(); i.focus();
-};
 $('#toca').onclick = () => { if (sala?.junta()) return; if (naSala()) return tocaOuPausa(); if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
 $('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
 // O iPhone não dá foco à barra, e às vezes cancela o toque antes de ela acabar de andar: quem diz que acabou é o change
@@ -1562,5 +1548,5 @@ pintaLista(); arrumaNomes(); if (codigoDoLink) recebe(codigoDoLink).finally(cont
 const pedida = /^#abre=([\w-]+)$/.exec(location.hash)?.[1]; // veio da tela Repertórios, para abrir uma música já separada
 if (pedida) { history.replaceState(history.state, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
 document.documentElement.dataset.pronto = '1'; if (LEVE) navigator.storage?.persist?.().catch(() => {}); confereSom().catch(e => console.warn(e)); drive?.comeca(); enxugaDepois(5000);
-if (!convidado()) mostraSeLigado($('#puxa')); // só onde a chave do Ajudante foi guardada
+if (quemSou()?.tipo === 'adm') import('./ajudantetela.js').then(a => a.comeca({ cria, botao, folha, avisa, quem: quemSou, poeNaFila, separa: separaFicha, sala })).catch(e => console.warn(e)); // Puxar do meu PC: só o ADM carrega. Sem esta linha, a função inteira some do app
 navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); // abre o app sem internet
