@@ -15,10 +15,10 @@ const CAIXAS = ['sala', 'gente', 'sp', 'fichas', 'chat', 'av', 'sv'], grava = (c
 class Nao extends Error { constructor(e, status = 400) { super(e); this.status = status; } }
 
 async function le(c) {
-  const [s, g, v, f] = await banco(['HGETALL', `sala:${c}`], ['HGETALL', `gente:${c}`], ['HGETALL', `sp:${c}`], ['HGETALL', `chat:${c}`]), o = objeto(s); if (!o.info) throw new Nao('fechou', 404);
+  const [ordem, s, g, v, f] = await banco(['GET', `sv:${c}`], ['HGETALL', `sala:${c}`], ['HGETALL', `gente:${c}`], ['HGETALL', `sp:${c}`], ['HGETALL', `chat:${c}`]), o = objeto(s); if (!o.info) throw new Nao('fechou', 404);
   const abertos = l => Object.fromEntries(Object.entries(objeto(l)).map(([k, t]) => [k, JSON.parse(t)])), agora = Date.now(), musicas = Object.entries(o).filter(([k]) => k.startsWith('m:')).map(([, t]) => JSON.parse(t)).filter(m => m.subiu + LINK > agora).sort((a, b) => a.quando - b.quando);
   const grupo = p => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(p)).map(([k, t]) => [k.slice(p.length), JSON.parse(t)])), links = grupo('a:'), conversa = Object.entries(abertos(f)).sort(([a], [b]) => a < b ? -1 : 1);
-  const toque = o.toque ? JSON.parse(o.toque) : null; return { links, conversa, votos: grupo('v:'), reps: Object.values(grupo('r:')), info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: grupo('p:'), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
+  const toque = o.toque ? JSON.parse(o.toque) : null; return { ordem: +ordem || 0, links, conversa, votos: grupo('v:'), reps: Object.values(grupo('r:')), info: JSON.parse(o.info), gente: abertos(g), perto: abertos(v), musicas, excecoes: grupo('p:'), mix: o.mix ? JSON.parse(o.mix) : null, toque: toque && musicas.some(m => m.link === toque.musica) ? toque : null };
 }
 const ehDono = (s, eu) => !!eu.p && eu.p === s.info.dono, manda = (s, eu) => ehDono(s, eu) || !!eu.p && !!eu.adm, podeQue = (s, eu, id) => podeDe(s.info, s.excecoes[eu.p || id], manda(s, eu)); // manda: quem criou a sala ou o ADM do app, que pode tudo em qualquer sala. // a exceção vale para o cadastro, em qualquer aparelho; sem login, só para aquele aparelho
 const dela = (f, eu, id) => f.p ? f.p === eu.p : f.quem === id; // quem escreveu a mensagem, em qualquer aparelho do mesmo login
@@ -30,7 +30,8 @@ function vista(c, s, id) {
   const gente = Object.entries(s.gente).map(([k, g]) => { const p = s.perto[k] || {}; return { id: k, pessoa: primeiro[g.p] || k, nome: g.nome, ap: g.ap, dono: ehDono(s, g), ...g.adm && { adm: true }, pode: podeQue(s, g, k), aqui: agora - (p.visto || 0) < VIVO, pronta: p.pronta || '', ...p.fone && { fone: true }, visto: p.visto || g.entrou }; }).filter(g => g.aqui || agora - g.visto < 864e5).sort((a, b) => b.aqui - a.aqui || a.nome.localeCompare(b.nome)).map(({ visto, ...g }) => g);
   const v = { codigo: c, nome: s.info.nome, regra: regraDe(s.info), juntas: s.info.juntas !== false, dono: ehDono(s, eu), manda: manda(s, eu), tema: TEMAS.includes(s.info.tema) ? s.info.tema : TEMAS[0], pode: podeQue(s, eu, id), eu: id, gente, reps: comLinks(s.reps, s.links, s.musicas).map(r => ({ ...r, musicas: r.musicas.map(m => m.versoes ? { ...m, ...contaVotos(m.versoes, votosDe(s, m.id)), meu: s.votos[`${m.id}\n${eu.p || id}`] || '' } : m) })), chat: s.conversa.slice(-60).map(([k, f]) => ({ id: k, nome: f.nome, texto: f.texto, t: f.t, minha: dela(f, eu, id) })), musicas: s.musicas.map(({ quando, mix, chave, dados, ...m }) => ({ ...m, ...chave && { privada: true } })), toque: s.toque, mix: s.info.juntas !== false && s.toque && s.mix?.musica === s.toque.musica ? s.mix : null }; return { ...v, marca: createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16) };
 }
-const mostra = async (c, id, mais) => responde({ ...vista(c, await le(c), id), ...mais, agora: Date.now() });
+// ordem: o número da mudança. É por ele, e não pela hora de cada servidor, que o aparelho sabe qual resposta é a mais nova
+const mostra = async (c, id, mais) => { const s = await le(c); return responde({ ...vista(c, s, id), ...mais, ordem: s.ordem, agora: Date.now() }); };
 
 // Contra quem tenta adivinhar códigos: 20 erros em 15 minutos por endereço
 async function freio(q) { const k = `ts:${resumo(deOnde(q).ip)}`, [, n] = await banco(['SET', k, 0, 'EX', 900, 'NX'], ['INCR', k]); if (n > 20) throw new Nao('muitas', 429); return () => banco(['DEL', k]); }
@@ -123,10 +124,11 @@ const dentro = {
   // Os repertórios do portal, para escolher qual trazer
   async portal(q, x, c, s, eu) { const { falha, r } = await doPortal(q, c, s, eu, ''); return falha || responde({ repertorios: r.repertorios }); },
   // Traz um repertório do portal para a sala, ou lê de novo um que já está nela. As músicas já enviadas continuam ligadas às fichas
-  async repertorio(q, x, c, s, eu) {
+  async repertorio(q, x, c, s, eu, id) {
     const { falha, r: { repertorio: r } = {} } = await doPortal(q, c, s, eu, texto(x.id, 80) || '-'); if (falha) return falha; if (!r) return erro('semrepertorio', 404);
-    if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const fichas = Object.entries(fichasDe(r)).flatMap(([k, f]) => [k, JSON.stringify(f)]);
-    await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, Date.now())), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
+    if (!s.reps.some(y => y.id === r.id) && s.reps.length >= REPERTORIOS) return erro('cheiaderep', 409); const novas = fichasDe(r), fichas = Object.entries(novas).flatMap(([k, f]) => [k, JSON.stringify(f)]), em = Date.now(), velho = s.reps.find(y => y.id === r.id), [l] = velho ? await banco(['HGETALL', `fichas:${c}`]) : [], antes = objeto(l);
+    await grava(c, poe(c, `r:${r.id}`, repertorioDe(r, eu.nome, em)), ...fichas.length ? [['HSET', `fichas:${c}`, ...fichas]] : []);
+    versoes.delete(c); return mostra(c, id, { lido: { id: r.id, em, ...velho && { mudaram: Object.keys(novas).filter(k => antes[k] !== JSON.stringify(novas[k])).map(k => novas[k].titulo), sairam: velho.musicas.filter(m => !novas[m.id]).map(m => m.titulo) } } }); // o que mudou no portal desde a última leitura
   },
   // A letra e a cifra de uma música do repertório. Só lê
   async ficha(q, x, c, s) { const id = texto(x.id, 80); if (!temFicha(s, id)) return erro('semficha', 404); const [t] = await banco(['HGET', `fichas:${c}`, id]); return t ? responde({ ficha: { id, ...JSON.parse(t) } }) : erro('semficha', 404); },
@@ -164,7 +166,7 @@ async function ouve(x, c, id) {
   const visto = ['HSET', `sp:${c}`, id, JSON.stringify({ visto: agora, pronta, ...fone && { fone }, ...x.fora === true && { fora: true } })]; if (mudou) await grava(c, visto); else await banco(visto);
   for (let v = null, fim = false; ;) {
     const n = await versao(c); if (n === null) return erro('fechou', 404);
-    if (n !== v || fim) { v = n; const o = vista(c, await le(c), id); if (o.marca !== x.marca) return responde({ ...o, agora: Date.now() }); }
+    if (n !== v || fim) { v = n; const s = await le(c), o = vista(c, s, id); if (o.marca !== x.marca) return responde({ ...o, ordem: s.ordem, agora: Date.now() }); }
     if (fim) return responde({ igual: true }); await dorme(x.calmo ? 1200 : 400); fim = Date.now() >= ate;
   }
 }
