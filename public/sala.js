@@ -38,7 +38,7 @@ export function salaDeEnsaio(app) {
     const eu = ++vez; let falhas = 0; corta?.abort();
     while (eu === vez && S && !dormindo) {
       const c = corta = new AbortController(), t0 = Date.now(), pronta = prontaAgora();
-      try { const r = await pede('ouve', { codigo: S.codigo, passe, marca: S.marca, pronta, fone, calmo: Date.now() - mexeu > 3e5 }, AbortSignal.any ? AbortSignal.any([c.signal, AbortSignal.timeout(20000)]) : c.signal); if (eu !== vez) return; falhas = 0; if (semRede) { semRede = false; pintaBarra(); } if (!r.igual) recebe(r); if (Date.now() - t0 < 300) await pausaDe(300); }
+      try { const r = await pede('ouve', { codigo: S.codigo, passe, marca: S.marca, pronta, fone, fora: document.hidden, calmo: Date.now() - mexeu > 3e5 }, AbortSignal.any ? AbortSignal.any([c.signal, AbortSignal.timeout(20000)]) : c.signal); if (eu !== vez) return; falhas = 0; if (semRede) { semRede = false; pintaBarra(); } if (!r.igual) recebe(r); if (Date.now() - t0 < 300) await pausaDe(300); }
       catch (e) {
         if (eu !== vez) return; if (c.signal.aborted) continue; if (['fechou', 'saiu'].includes(e.codigo)) { poePasse(S.codigo, null); larga(explica(e)); return; }
         if (++falhas > 1 && !semRede) { semRede = true; pintaBarra(); } await pausaDe(Math.min(8000, 600 * 2 ** falhas));
@@ -49,11 +49,11 @@ export function salaDeEnsaio(app) {
   const conta = () => { const p = prontaAgora(); if (S && p !== disse) { disse = p; corta?.abort(); } };
   // Sala esquecida aberta não gasta o servidor grátis: fora da tela por 1 minuto, ou 30 minutos sem ninguém mexer, com a música parada
   function cuida() {
-    if (!S) return; const { tocando } = app.estado(), quieta = Date.now() - mexeu; if (!dormindo && !tocando && !subindo && (quieta > 18e5 || document.hidden && quieta > 6e4)) { dormindo = true; vez++; corta?.abort(); pintaBarra(); }
-    conta(); aplica(); cuidaFichas(); cuidaCifra();
+    if (!S) return; const { tocando } = app.estado(), quieta = Date.now() - mexeu; if (!dormindo && !tocando && !subindo && (quieta > 18e5 || document.hidden && quieta > 6e4 && !(noPc() && bipa()))) { dormindo = true; vez++; corta?.abort(); pintaBarra(); }
+    conta(); aplica(); cuidaFichas(); cuidaCifra(); veste();
   }
   const acorda = () => { mexeu = Date.now(); if (!S || !dormindo) return; dormindo = false; pintaBarra(); acerta(3); escuta(); };
-  document.addEventListener('visibilitychange', () => { mexeu = Date.now(); if (!document.hidden) { acorda(); if (S) acerta(3).then(aplica); } }); for (const e of ['pointerdown', 'keydown']) addEventListener(e, acorda, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', () => { mexeu = Date.now(); if (S && document.hidden) fetch('/api/sala', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acao: 'longe', codigo: S.codigo, passe }) }).catch(() => {}); if (!document.hidden) { corta?.abort(); acorda(); if (S) acerta(3).then(aplica); } }); for (const e of ['pointerdown', 'keydown']) addEventListener(e, acorda, { passive: true, capture: true });
 
   function recebe(r) {
     if (S && r.agora < S.agora) return; const antes = S; S = r; // uma resposta mais velha que a última não volta a sala atrás
@@ -63,7 +63,7 @@ export function salaDeEnsaio(app) {
       abriu = m.link; solto = false; const e = app.estado(), era = antes?.toque && antes.musicas.find(x => x.link === antes.toque.musica); if (e.aberta && app.localDe(m) !== e.id && !(era && app.localDe(era) === e.id)) avisa(`A sala abriu "${m.titulo}"`, 'Abrir', abreAtual); else abreAtual();
     }
     else if (m && r.toque.toca && novo !== ultimoN && !app.estado().aberta && !raiz.hidden) abreAtual(); // alguém deu play e a pessoa está na tela da sala
-    if (antes?.codigo === r.codigo) chegouFala(antes, r); conta(); aplica(); pinta();
+    if (antes?.codigo === r.codigo) { chegouFala(antes, r); chegouMusica(antes, r); } conta(); aplica(); pinta();
   }
   function abreAtual() { const m = atual(); if (!m) return; solto = false; const e = app.estado(); if (e.ocupado) return avisa(`A sala abriu "${m.titulo}"`, 'Abrir', () => abreAtual()); app.abre(m).catch(x => console.warn(x)).finally(() => { conta(); aplica(); pintaBarra(); }); }
   // Ouvir só no meu fone, e a volta. Na ida, a música segue de onde está; na volta, o tocador fica outra vez igual ao da sala
@@ -88,9 +88,9 @@ export function salaDeEnsaio(app) {
 
   /* Entrar e sair */
   async function abreSala(faz) { // chamar de dentro de um toque: é ele que libera o som no iPhone
-    app.acordaSom(); const r = await faz(); passe = r.passe; poePasse(r.codigo, { passe, nome: r.nome }); guarda('salaAtual', r.codigo); convite = ''; const u = new URL(location.href); if (u.searchParams.has('sala')) { u.searchParams.delete('sala'); history.replaceState(history.state, '', u); }
+    app.acordaSom(); if (noPc()) try { (bipe ??= new AudioContext()).resume(); } catch (e) { console.warn(e); } const r = await faz(); passe = r.passe; poePasse(r.codigo, { passe, nome: r.nome }); guarda('salaAtual', r.codigo); convite = ''; const u = new URL(location.href); if (u.searchParams.has('sala')) { u.searchParams.delete('sala'); history.replaceState(history.state, '', u); }
     // no mesmo lugar, vários celulares tocando atrapalham: só o de quem criou começa com som
-    S = null; abriu = ultimoN = disse = ''; solto = fone = travado = dormindo = semRede = false; fichas.clear(); calada = le('salaSom', {})[r.codigo] ?? !r.dono; app.cala(calada); mexeu = Date.now(); await acerta(); recebe(r); if (lido() === undefined) marcaLido(); clearInterval(relogio); relogio = setInterval(cuida, 400); escuta(); acertaSempre(); return r;
+    S = null; abriu = ultimoN = disse = ''; solto = fone = travado = dormindo = semRede = false; fichas.clear(); calada = le('salaSom', {})[r.codigo] ?? !r.dono; app.cala(calada); mexeu = Date.now(); await acerta(); recebe(r); chega(); religaAvisos(); if (lido() === undefined) marcaLido(); clearInterval(relogio); relogio = setInterval(cuida, 400); escuta(); acertaSempre(); return r;
   }
   let sempre = 0; const acertaSempre = () => { clearInterval(sempre); sempre = setInterval(() => { if (S && !dormindo) acerta(3); }, 3e5); };
   function larga(motivo = '') { const tinha = desta() && !fone, mudo = calada || fone; vez++; fone = false; corta?.abort(); clearInterval(relogio); clearInterval(sempre); S = null; passe = ''; guarda('salaAtual', null); if (mudo) app.cala(calada = false); if (tinha) app.para(); diz = motivo; pinta(); busca(); }
@@ -119,7 +119,7 @@ export function salaDeEnsaio(app) {
   // As pessoas da sala. Quem entrou com o mesmo login em dois aparelhos aparece uma vez só, com os dois aparelhos
   const gente = () => { const l = new Map(); for (const g of S.gente) l.set(g.pessoa, [...l.get(g.pessoa) || [], g]); return [...l.values()].map(gs => { const on = gs.filter(g => g.aqui), m = atual(); return { id: gs[0].id, nome: gs[0].nome, dono: gs[0].dono, pode: gs[0].pode, eu: gs.some(g => g.id === S.eu), aqui: !!on.length, pronta: !!m && !!on.length && on.every(g => g.pronta === m.link), fone: !!on.length && on.every(g => g.fone), ap: [...new Set((on.length ? on : gs).map(g => g.ap))].filter(Boolean) }; }).sort((a, b) => b.aqui - a.aqui || b.eu - a.eu || a.nome.localeCompare(b.nome)); };
   const aqui = () => gente().filter(g => g.aqui), juntos = () => aqui().filter(g => !g.fone), prontos = () => juntos().filter(g => g.pronta).length, junta = l => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`;
-  const ficha = g => { const li = linha(g.eu ? `${g.nome} (você)` : g.nome, [g.dono ? 'criou a sala' : oQuePode(g.pode), junta(g.ap), g.fone ? 'ouvindo só no fone' : g.aqui && atual() ? g.pronta ? 'pronta para tocar' : 'carregando a música' : ''].filter(Boolean).join(', ')); li.classList.toggle('longe', !g.aqui); li.prepend(rosto(g)); if (S.dono && !g.dono) li.append(botao('Permissões', '', () => deCada(g.id), `Permissões de ${g.nome}`)); return li; };
+  const ficha = g => { const li = linha(g.eu ? `${g.nome} (você)` : g.nome, [g.dono ? 'criou a sala' : g.adm ? 'ADM' : oQuePode(g.pode), junta(g.ap), g.fone ? 'ouvindo só no fone' : g.aqui && atual() ? g.pronta ? 'pronta para tocar' : 'carregando a música' : ''].filter(Boolean).join(', ')); li.classList.toggle('longe', !g.aqui); li.prepend(rosto(g)); if (S.manda && !g.dono && !g.adm) li.append(botao('Permissões', '', () => deCada(g.id), `Permissões de ${g.nome}`)); return li; };
   const quemEsta = () => { const on = aqui(), off = gente().filter(g => !g.aqui); return [grupo(`Online agora: ${on.length}`, lista(on.map(ficha))), ...off.length ? [grupo('Fora da sala agora', lista(off.map(ficha)))] : []]; };
   const rosto = g => { const i = cria('i', [...g.nome.trim()][0]?.toUpperCase() || '?', 'rosto'); i.classList.toggle('on', g.aqui); i.setAttribute('aria-hidden', 'true'); return i; }, rostos = n => { const l = aqui(), s = cria('span', '', 'rostos'); s.append(...l.slice(0, n).map(rosto)); if (l.length > n) s.append(cria('i', `+${l.length - n}`, 'rosto')); return s; };
   // A lista de quem está online, por cima da música. Muda sozinha enquanto está aberta
@@ -135,13 +135,13 @@ export function salaDeEnsaio(app) {
     const poe = botao('Colocar uma música', ms.length || S.reps.length ? 'bt claro' : 'bt', () => escolhe()); poe.disabled = !!subindo; if (S.reps.length || podeTrazer()) d.append(grupo('Repertórios', ...S.reps.map(umRepertorio), ...podeTrazer() ? [botao('Trazer repertório do Ágape Music', S.reps.length ? 'bt claro' : 'bt', trazRepertorio)] : []));
     if (ms.length || !S.reps.length || S.pode.poe && app.quem()) d.append(grupo(S.reps.length ? 'Outras músicas' : 'Músicas da sala', ...ms.length ? [lista(ms)] : [cria('p', 'Escolha uma das suas músicas já separadas. Ela abre no aparelho de todos.', 'nota')], ...S.pode.poe && app.quem() ? [poe] : []));
     d.append(...quemEsta());
-    if (S.dono) d.append(grupo('Regras da sala', chave('Trilhas iguais para todos', 'Isolar, volumes, metrônomo e voz guia mudam para a sala inteira. Desligado, cada um mexe só no seu.', S.juntas, sim => manda('juntas', { sim }))), grupo('Todos podem', ...poderes().map(([k, t, s]) => chave(t, s, S.regra[k], sim => manda('regra', { qual: k, sim }))), cria('p', 'Para decidir de uma pessoa só, toque em Permissões, ao lado do nome dela.', 'nota')));
+    if (S.manda) d.append(grupo('Cor da sala', cria('p', 'Vale para todos que estão na sala.', 'nota'), cores()), grupo('Regras da sala', chave('Trilhas iguais para todos', 'Isolar, volumes, metrônomo e voz guia mudam para a sala inteira. Desligado, cada um mexe só no seu.', S.juntas, sim => manda('juntas', { sim }))), grupo('Todos podem', ...poderes().map(([k, t, s]) => chave(t, s, S.regra[k], sim => manda('regra', { qual: k, sim }))), cria('p', 'Para decidir de uma pessoa só, toque em Permissões, ao lado do nome dela.', 'nota')));
     else d.append(cria('p', `${S.juntas ? 'As trilhas são iguais para todos.' : 'Cada um mexe nas próprias trilhas.'} Você ${podeEu()}.`, 'nota'));
-    d.append(botao('Sair da sala', 'bt claro', sai)); if (S.dono) d.append(botao('Fechar a sala para todos', 'bt claro perigo', () => folha(`Fechar "${S.nome}"?`, 'A sala acaba para todos. As músicas continuam nos aparelhos em que já estão.', ['Fechar a sala', async () => { const c = S.codigo, r = await manda('fecha'); if (r?.ok) { poePasse(c, null); larga(); } }, 'bt claro perigo'], ['Cancelar']))); return d;
+    d.append(quadroAvisos(), botao('Sair da sala', 'bt claro', sai)); if (S.manda) d.append(botao('Fechar a sala para todos', 'bt claro perigo', () => folha(`Fechar "${S.nome}"?`, 'A sala acaba para todos. As músicas continuam nos aparelhos em que já estão.', ['Fechar a sala', async () => { const c = S.codigo, r = await manda('fecha'); if (r?.ok) { poePasse(c, null); larga(); } }, 'bt claro perigo'], ['Cancelar']))); return d;
   }
   function pinta() {
-    raiz.classList.toggle('dentro', !!S); const e = S ? parte('tela', [{ ...S, chat: S.chat.at(-1), agora: 0, marca: 0, mix: 0, toque: S.toque && [S.toque.musica, S.toque.toca] }, novas(), fone, subindo?.titulo, espera], dentro) : parte('tela', [0, listas, diz, convite, !!app.quem(), app.podeEntrar(), Object.keys(guardadas())], fora); if (e.parentElement !== raiz) raiz.replaceChildren(e);
-    $('#abaSala i').hidden = !S && !listas.chamados.length; pintaJanela(); pintaChat(); fichaViva?.(); pintaBarra();
+    raiz.classList.toggle('dentro', !!S); const e = S ? parte('tela', [{ ...S, chat: S.chat.at(-1), agora: 0, marca: 0, mix: 0, toque: S.toque && [S.toque.musica, S.toque.toca] }, novas(), fone, subindo?.titulo, espera, avisando(), bipa()], dentro) : parte('tela', [0, listas, diz, convite, !!app.quem(), app.podeEntrar(), Object.keys(guardadas())], fora); if (e.parentElement !== raiz) raiz.replaceChildren(e);
+    $('#abaSala i').hidden = !S && !listas.chamados.length; pintaJanela(); pintaChat(); fichaViva?.(); pintaBarra(); veste();
   }
   // Uma linha só, no alto da música aberta: quem está junto, o som deste aparelho e a volta para a sala
   function pintaBarra() {
@@ -152,7 +152,20 @@ export function salaDeEnsaio(app) {
     const { e } = partes.get('barra'); if (e.parentElement !== barra) barra.replaceChildren(e);
   }
   const PODER = [['toca', 'Dar play e pausa', 'Também voltar, avançar, repetir, tom e velocidade.'], ['trilhas', 'Mexer nas trilhas', 'Isolar e mudar volumes, e também o metrônomo e a voz guia.'], ['musicas', 'Trocar de música', 'Escolher qual música abre para todos, e tirar músicas da sala.'], ['poe', 'Colocar músicas novas', 'Enviar o áudio de uma música para a sala. Precisa entrar com login.'], ['traz', 'Trazer repertórios do Ágape Music', 'Ver a lista de repertórios do portal, trazer para a sala e atualizar.'], ['fala', 'Escrever no chat', 'Desligado, a pessoa só lê.']];
-  const podeTrazer = () => S.dono ? app.temPortal() : S.pode.traz, poderes = () => PODER.filter(([k]) => k !== 'traz' || app.temPortal()); // só quem tem o portal pode liberar o portal
+  // A cor da sala: a tela inteira muda enquanto a pessoa está na sala ou em uma música dela, e volta ao normal fora
+  const TEMAS = [['menta', 'Menta'], ['lavanda', 'Lavanda'], ['pessego', 'Pêssego']], pagina = document.documentElement, fita = document.querySelector('[name=theme-color]'); let vestida = '';
+  function veste() {
+    const e = app.estado(), sim = !!S && (!raiz.hidden || e.aberta && S.musicas.some(m => app.localDe(m) === e.id)), t = sim ? S.tema : '', k = `${t} ${pagina.dataset.tema}`; if (k === vestida) return; const era = vestida.split(' ')[0]; vestida = k;
+    if (t) pagina.dataset.sala = t; else delete pagina.dataset.sala; if (t || era) fita.content = getComputedStyle(pagina).getPropertyValue('--fundo').trim(); dispatchEvent(new Event('resize')); // as ondas se desenham de novo na cor nova
+  }
+  function cores() {
+    const d = cria('div', '', 'salaCores'); d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Cor da sala'); d.append(...TEMAS.map(([t, nome]) => { const b = botao('', '', () => manda('tema', { tema: t }), `Cor ${nome}`), i = cria('i'); i.dataset.cor = t; b.setAttribute('aria-pressed', S.tema === t); b.append(i, cria('span', nome)); return b; })); return d;
+  }
+  // A chegada: a cor da sala abre em círculo e cobre a tela, com o nome dela, e a pessoa já sai do outro lado
+  function chega() {
+    document.querySelector('.salaChega')?.remove(); const d = cria('div', '', 'salaChega'), t = cria('div'); d.setAttribute('role', 'status'); t.append(cria('small', 'Você entrou na sala'), cria('b', S.nome)); d.append(t); document.body.append(d); setTimeout(() => d.remove(), 1700);
+  }
+  const podeTrazer = () => S.manda ? app.temPortal() : S.pode.traz, poderes = () => PODER.filter(([k]) => k !== 'traz' || app.temPortal()); // só quem tem o portal pode liberar o portal
   const chave = (titulo, sub, sim, faz) => { const l = cria('label', '', 'chaveia'), t = cria('span', titulo), i = Object.assign(cria('input'), { type: 'checkbox', checked: sim }); t.append(cria('small', sub)); i.onchange = () => faz(i.checked); l.append(t, i); return l; };
   const oQuePode = p => { const nao = [!p.toca && 'play', !p.trilhas && S.juntas && 'trilhas', !p.musicas && 'trocar de música', !p.poe && 'colocar músicas', !p.fala && 'chat'].filter(Boolean), quantos = S.juntas ? 5 : 4; return [nao.length && (nao.length === quantos ? p.traz ? '' : 'só acompanha' : `sem ${junta(nao)}`), p.traz && 'traz repertórios'].filter(Boolean).join(', '); };
   const podeEu = () => { const p = S.pode, l = [p.toca && 'dá play e pausa', p.trilhas && S.juntas && 'mexe nas trilhas de todos', p.musicas && 'troca de música', p.poe && 'coloca músicas novas', p.traz && 'traz repertórios do Ágape', p.fala && 'escreve no chat'].filter(Boolean); return junta(l) || 'só acompanha'; };
@@ -167,11 +180,40 @@ export function salaDeEnsaio(app) {
   const marcaLido = () => { const t = S.chat.at(-1)?.t || S.agora; if (lido() !== t) guarda('salaLido', { ...Object.fromEntries(Object.entries(le('salaLido', {})).slice(-20)), [S.codigo]: t }); }, conversaAberta = () => !!conversa?.isConnected, umaLinha = m => `${m.minha ? 'Você' : m.nome}: ${m.texto.replace(/\s+/g, ' ')}`;
   const botaoChat = () => { const n = novas(), b = botao('', 'salaBalao', mostraChat, n ? `Chat da sala, ${n} ${n === 1 ? 'mensagem nova' : 'mensagens novas'}` : 'Chat da sala'); b.innerHTML = icone(BALAO); if (n) b.append(cria('i', n > 9 ? '9+' : String(n), 'salaNovas')); return b; };
   function linhaChat() { const b = botaoChat(), t = cria('span'), u = S.chat.at(-1); b.className = 'salaChat'; t.append(cria('b', 'Chat da sala'), cria('small', u ? umaLinha(u) : 'Ninguém escreveu ainda. Diga um oi.')); b.firstElementChild.after(t); return b; }
-  function chegouFala(antes, r) { const l = r.chat.filter(m => !m.minha && !antes.chat.some(x => x.id === m.id) && m.t > (antes.chat.at(-1)?.t || 0)); if (l.length && !conversaAberta() && !document.querySelector('dialog[open]')) avisa(umaLinha(l.at(-1)).slice(0, 90), 'Responder', mostraChat, 6000); }
+  /* Avisos. No computador, um bipe curto, mesmo com a aba atrás de outra. Com o app fechado ou fora da tela, a notificação do aparelho, para quem ligou */
+  let bipe = null; const bipa = () => le('salaBipe', true), PODE_AVISAR = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, avisando = () => PODE_AVISAR && Notification.permission === 'granted' && le('salaAvisos', false);
+  function toca2(forca = false) {
+    if (!bipe || !forca && (!bipa() || document.hidden && avisando())) return; bipe.resume().catch(() => {}); const t = bipe.currentTime + .02; // com a aba escondida, a notificação já tem o som dela
+    for (const [i, hz] of [880, 1318.5].entries()) { const o = bipe.createOscillator(), g = bipe.createGain(), a = t + i * .11; o.frequency.value = hz; g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(.16, a + .008); g.gain.exponentialRampToValueAtTime(.0005, a + .2); o.connect(g).connect(bipe.destination); o.start(a); o.stop(a + .22); }
+  }
+  function chegouMusica(antes, r) {
+    const meus = le('salaMinhas', {}), l = r.musicas.filter(m => !antes.musicas.some(x => x.link === m.link) && !meus[m.link]); if (!l.length) return; const m = l.at(-1); toca2(); if (r.toque?.musica !== m.link && !document.querySelector('dialog[open]')) avisa(`${m.por} colocou "${m.titulo}"`, 'Ver a sala', () => app.mostraSala(), 6000);
+  }
+  async function inscreve() {
+    const c = S.codigo, { chave } = await pede('avisos', { codigo: c, passe }), reg = await navigator.serviceWorker.ready, opcoes = { userVisibleOnly: true, applicationServerKey: chave }; let i = await reg.pushManager.getSubscription(); if (!i) i = await reg.pushManager.subscribe(opcoes);
+    await pede('avisos', { codigo: c, passe, inscricao: i.toJSON() });
+  }
+  const religaAvisos = () => { if (avisando()) inscreve().catch(e => console.warn(e)); }; // cada sala guarda os aparelhos dela
+  async function ligaAvisos(sim) {
+    if (!sim) { guarda('salaAvisos', false); await pede('avisos', { codigo: S.codigo, passe, inscricao: null }).catch(e => console.warn(e)); return (await navigator.serviceWorker.ready).pushManager.getSubscription().then(i => i?.unsubscribe()).catch(e => console.warn(e)); }
+    const p = await Notification.requestPermission(); // logo no toque: o iPhone exige
+    if (p !== 'granted') { avisa('As notificações estão bloqueadas para este app. Libere nos ajustes do aparelho, em Notificações, e tente de novo.', 'Entendi', () => {}, 9000); return; }
+    try { await inscreve(); guarda('salaAvisos', true); avisa('Notificações ligadas neste aparelho', 'Certo', () => {}, 4000); } catch (e) { console.warn(e); avisa('Não consegui ligar as notificações agora. Tente de novo.', 'Entendi', () => {}, 6000); }
+  }
+  function quadroAvisos() {
+    const l = [], ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, muda = f => async sim => { await f(sim); pinta(); };
+    if (noPc()) l.push(chave('Bipe', 'Um som curto quando chega mensagem ou música nova.', bipa(), muda(sim => { guarda('salaBipe', sim); if (sim) toca2(true); })));
+    if (PODE_AVISAR) l.push(chave('Notificações', 'Mensagem do chat e música nova, mesmo com o app fechado.', avisando(), muda(ligaAvisos)));
+    else l.push(cria('p', ios ? 'Para receber notificações no iPhone, instale o app: no Safari, toque em Compartilhar e em Adicionar à Tela de Início. Abra por lá, entre na sala e ligue aqui. Precisa do iOS 16.4 ou mais novo.' : 'Este navegador não recebe notificações. Use o Chrome, ou instale o app.', 'nota'));
+    return grupo('Avisos neste aparelho', ...l);
+  }
+  // Tocou na notificação com o app aberto
+  navigator.serviceWorker?.addEventListener('message', e => { const { aviso } = e.data || {}; if (!aviso) return; if (S?.codigo === aviso.sala) { if (aviso.tipo === 'fala') mostraChat(); else app.mostraSala(); } else if (!S && /^[A-Z0-9]{6}$/.test(aviso.sala || '')) { convite = aviso.sala; pinta(); app.mostraSala(); } });
+  function chegouFala(antes, r) { const l = r.chat.filter(m => !m.minha && !antes.chat.some(x => x.id === m.id) && m.t > (antes.chat.at(-1)?.t || 0)); if (l.length) toca2(); if (l.length && !conversaAberta() && !document.querySelector('dialog[open]')) avisa(umaLinha(l.at(-1)).slice(0, 90), 'Responder', mostraChat, 6000); }
   const horaDe = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   function pintaChat() {
     if (!S || !conversaAberta()) return; const u = conversa.querySelector('.conversa'), noFim = u.scrollHeight - u.scrollTop - u.clientHeight < 60, chave = JSON.stringify([S.chat.map(m => m.id), S.pode.fala]); marcaLido(); if (u.dataset.chave === chave) return; u.dataset.chave = chave;
-    u.replaceChildren(...S.chat.length ? S.chat.map((m, i) => { const li = cria('li', '', m.minha ? 'minha' : ''), a = S.chat[i - 1]; if (!m.minha && !(a && a.nome === m.nome && !a.minha && m.t - a.t < 3e5)) li.append(cria('b', m.nome)); const p = cria('p', m.texto); p.append(cria('small', horaDe(m.t))); li.append(p); if (m.minha || S.dono) p.onclick = () => { if (String(getSelection())) return; const x = li.querySelector('.apagaFala'); if (x) x.remove(); else li.append(botao('Apagar', 'apagaFala', () => manda('apaga', { id: m.id }), 'Apagar esta mensagem para todos')); }; return li; }) : [cria('li', 'Ninguém escreveu ainda.', 'nota')]);
+    u.replaceChildren(...S.chat.length ? S.chat.map((m, i) => { const li = cria('li', '', m.minha ? 'minha' : ''), a = S.chat[i - 1]; if (!m.minha && !(a && a.nome === m.nome && !a.minha && m.t - a.t < 3e5)) li.append(cria('b', m.nome)); const p = cria('p', m.texto); p.append(cria('small', horaDe(m.t))); li.append(p); if (m.minha || S.manda) p.onclick = () => { if (String(getSelection())) return; const x = li.querySelector('.apagaFala'); if (x) x.remove(); else li.append(botao('Apagar', 'apagaFala', () => manda('apaga', { id: m.id }), 'Apagar esta mensagem para todos')); }; return li; }) : [cria('li', 'Ninguém escreveu ainda.', 'nota')]);
     conversa.querySelector('form').hidden = !S.pode.fala; conversa.querySelector('.semFala').hidden = S.pode.fala; if (noFim || S.chat.at(-1)?.minha) u.scrollTop = u.scrollHeight;
   }
   function mostraChat() {
@@ -195,7 +237,7 @@ export function salaDeEnsaio(app) {
       if (!m.link) { sub.className = 'pendente'; sub.dataset.ficha = m.id; } if (S.toque?.musica === m.link && m.link) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.titulo), sub); const quem = m.versoes && [assinada(versaoDe(m, m.vale)), m.versoes.length > 1 && `${m.versoes.length} cifras para escolher`].filter(Boolean).join('. '); if (quem) a.append(cria('small', quem)); li.append(a); if (m.tom) { const k = cria('span', m.tom, 'salaTom'); k.setAttribute('aria-label', `Tom ${m.tom}`); li.append(k); } li.append(botao(m.link || !(S.pode.poe && app.quem()) ? 'Cifra' : 'Enviar', '', () => abreFicha(m), m.link ? `Ver a letra e a cifra de ${m.titulo}` : `Enviar a música ${m.titulo}`));
       const b = m.bloco && m.bloco !== bloco ? [cria('li', bloco = m.bloco, 'salaBloco')] : []; return [...b, li];
     })); d.append(s, u);
-    if (S.dono || podeTrazer()) { const pe = cria('div', '', 'salaPe'), quando = new Date(r.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); pe.append(cria('small', `Lido do Ágape em ${quando}`)); if (podeTrazer()) { const b = botao('Atualizar', '', async () => { b.disabled = true; b.textContent = 'Lendo'; const x = await manda('repertorio', { id: r.id }); b.disabled = false; b.textContent = 'Atualizar'; if (!x?.erro) { fichas.clear(); avisa('Repertório atualizado', 'Certo', () => {}, 3000); } }, `Atualizar ${r.nome}`); pe.append(b); } if (S.dono) pe.append(botao('Tirar', '', () => folha(`Tirar "${r.nome}" da sala?`, 'As fichas saem para todos. As músicas já enviadas continuam em Outras músicas. No Ágape Music nada muda.', ['Tirar', () => manda('tiraRep', { id: r.id }), 'bt claro perigo'], ['Cancelar']), `Tirar ${r.nome}`)); d.append(pe); }
+    if (S.manda || podeTrazer()) { const pe = cria('div', '', 'salaPe'), quando = new Date(r.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); pe.append(cria('small', `Lido do Ágape em ${quando}`)); if (podeTrazer()) { const b = botao('Atualizar', '', async () => { b.disabled = true; b.textContent = 'Lendo'; const x = await manda('repertorio', { id: r.id }); b.disabled = false; b.textContent = 'Atualizar'; if (!x?.erro) { fichas.clear(); avisa('Repertório atualizado', 'Certo', () => {}, 3000); } }, `Atualizar ${r.nome}`); pe.append(b); } if (S.manda) pe.append(botao('Tirar', '', () => folha(`Tirar "${r.nome}" da sala?`, 'As fichas saem para todos. As músicas já enviadas continuam em Outras músicas. No Ágape Music nada muda.', ['Tirar', () => manda('tiraRep', { id: r.id }), 'bt claro perigo'], ['Cancelar']), `Tirar ${r.nome}`)); d.append(pe); }
     return d;
   }
   async function trazRepertorio() {
@@ -267,7 +309,7 @@ export function salaDeEnsaio(app) {
   }
   pinta(); busca();
   return {
-    sobreCifra, abreFicha: id => { const m = umaFicha(id); if (m) abreFicha(m); },
+    veste, sobreCifra, abreFicha: id => { const m = umaFicha(id); if (m) abreFicha(m); },
     segue, toque, mandaTrilhas, negado: () => avisa(DIZ.naomanda, 'Entendi', () => {}, 4000), agora, atual, busca, convite: () => convite, volta: () => le('salaAtual', ''), dentro: () => !!S, calada: () => calada,
     solta() { if (segue()) { solto = true; pintaBarra(); } }, junta() { if (solto) { solto = false; aplica(); return true; } return false; }, travou() { travado = true; pintaBarra(); }, travado: () => travado, destrava() { if (travado) { travado = false; pintaBarra(); } }, confere: () => { conta(); aplica(); },
   };

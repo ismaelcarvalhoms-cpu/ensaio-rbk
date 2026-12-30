@@ -19,6 +19,8 @@ export function misturaDe(x, antes, n, quem) {
 }
 /* O que cada pessoa pode: toca (play, pausa, ponto, tom, velocidade e repetição), trilhas (isolar e volumes de todos), musicas (colocar, abrir e tirar) e fala (escrever no chat). Quem criou pode tudo.
    info.regra vale para todos; excecoes, por pessoa, ganham dela. todos é o nome antigo da regra, das salas da Versão 43 */
+// As cores da sala, em tons pastéis. A primeira é a de toda sala que ninguém mudou
+export const TEMAS = ['menta', 'lavanda', 'pessego'];
 export const PODERES = ['toca', 'trilhas', 'musicas', 'poe', 'traz', 'fala']; // poe: colocar músicas novas. traz: trazer repertórios do portal, que começa só com quem criou
 export const regraDe = info => ({ toca: info.regra?.toca ?? info.todos ?? true, trilhas: info.regra?.trilhas ?? true, musicas: info.regra?.musicas ?? info.todos ?? true, poe: info.regra?.poe ?? info.regra?.musicas ?? info.todos ?? true, traz: info.regra?.traz ?? false, fala: info.regra?.fala ?? true });
 // Antes da Versão 47, trocar e colocar músicas eram uma permissão só. A escolha antiga vale para as duas até alguém mexer
