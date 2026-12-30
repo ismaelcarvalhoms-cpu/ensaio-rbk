@@ -94,3 +94,5 @@
 @media(max-width:959px){.rep .cab{display:flex;flex-wrap:nowrap;gap:6px}#edicao{display:contents}#edicao>.edita{grid-area:f;flex-wrap:wrap;align-content:flex-start;gap:6px;padding:10px 0 0 10px}#edicao>.edita>b{flex:1 0 100%}#edicao>.edita .pil{flex:1 0 100%}#edicao>:is(.linhas,.tudo){grid-area:l;margin-top:10px;min-height:0;overflow-y:auto}#edicao>.acorde{grid-area:l;align-self:end;z-index:3;max-height:calc(100% - 90px);background:var(--fundo)}#edicao>.linhas:has(+.acorde:not([hidden])){padding-bottom:70vh}#ouve:has(#quadro:empty) #edicao>.edita{flex-wrap:nowrap;padding:10px 0 0}#ouve:has(#quadro:empty) #edicao>.edita>b{flex:1}#ouve:has(#quadro:empty) #edicao>.edita .pil{flex:none}}
 @media(max-width:959px){.editaRep:has(#quadro:empty) #video{display:none}}
 @media(max-width:959px) and (max-height:500px){#edicao>.edita{flex-wrap:nowrap;padding:6px 0 0}#edicao>.edita>b{display:none}#edicao>.edita .pil{flex:1}#edicao>:is(.linhas,.tudo){margin-top:0}}
+.entraPistas.r-semLista{margin:26px 0 18px}.r-semLista+h2{margin:0}
+@media(min-width:960px){.entraPistas.r-semLista{display:none}.r-semLista+h2{margin-top:20px}}

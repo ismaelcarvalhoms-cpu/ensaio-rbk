@@ -1,5 +1,6 @@
 // A entrada do app: confere quem está usando, pede a senha e conta ao ADM o que a pessoa fez. O app.js só começa depois que este arquivo libera.
 // Sem o ADM ligado no servidor, tudo segue aberto. Quem chega por um link de música entra como convidado: abre só as músicas que recebeu.
+import { rosto } from './pista.js';
 const $ = s => document.querySelector(s), raiz = document.documentElement, DIA = 864e5;
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } };
 const guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
@@ -45,10 +46,12 @@ export function duasSenhas(faz, botao = 'Guardar e entrar', antes = []) {
   const [l1, s1] = campo('Nova senha', { type: 'password', autocomplete: 'new-password', minLength: 8 }), [l2, s2] = campo('Repita a nova senha', { type: 'password', autocomplete: 'new-password' });
   s2.oninput = s1.oninput = () => s2.setCustomValidity(s2.value && s1.value !== s2.value ? 'As duas senhas estão diferentes.' : ''); return formulario(botao, [...antes, l1, cria('p', 'Pelo menos 8 letras ou números.', 'nota'), l2], () => faz(s1.value));
 }
+// As pistas da entrada: onde o som começa, para e volta em cada uma
+export const entraPistas = () => { const d = cria('div', '', 'entraPistas'); d.setAttribute('aria-hidden', 'true'); for (const [id, a, b, c] of [['voz', 34, 42, 88], ['bateria', 62, 68, 100], ['baixo', 48, 56, 81], ['guitarra', 22, 37, 94], ['piano', 71, 79, 100]]) { const i = cria('i'); i.dataset.id = id; i.style.cssText = `--a:${a}%;--b:${b}%;--c:${c}%`; d.append(i); } return d; };
 const tela = (...partes) => {
   let s = $('#entrada'); if (!s) { s = cria('section', '', '', { id: 'entrada' }); s.setAttribute('aria-label', 'Entrada'); document.body.prepend(s); }
   const topo = cria('div', '', 'entraTopo'), dev = cria('p', '', 'entraDev'), m = cria('b', '', 'imc'); topo.append(cria('i', '', 'simbolo'), cria('b', 'Ensaio RBK')); m.append(cria('i', 'i'), 'Moisés-Conecta'); dev.append('Ferramenta da ', cria('i', '', 'mascote'), m);
-  const c = cria('div', '', 'entraCaixa'); c.append(topo, ...partes, dev); s.replaceChildren(c); return s;
+  const c = cria('div', '', 'entraCaixa'); c.append(topo, entraPistas(), ...partes, dev); s.replaceChildren(c); return s;
 };
 export const privacidade = (texto = 'O que o ADM vê') => { const d = cria('details', '', 'nota'); d.append(cria('summary', texto), cria('p', AVISO)); return d; };
 const trocaSenha = ok => tela(cria('h2', 'Crie a sua senha'), cria('p', `Olá, ${pessoa.nome}. A senha que você recebeu só serve para a primeira entrada.`, 'entraFrase'), duasSenhas(async nova => { const { pessoa: p } = await pede('senha', { nova }); anota(p); ok(); }));
@@ -78,7 +81,7 @@ const abreApp = () => { $('#entrada')?.remove(); raiz.dataset.dentro = '1'; docu
 function pintaPerfil() {
   $('#perfil')?.remove(); $('#entrar')?.remove(); $('#folhaPerfil')?.remove(); if (podeEntrar()) { const e = cria('button', 'Entrar', '', { id: 'entrar', title: 'Entrar com o seu login' }); e.onclick = entrar; $('#tema').before(e); } if (!pessoa) return;
   const b = cria('button', [...pessoa.nome][0].toUpperCase(), '', { id: 'perfil', title: `Seu perfil: ${pessoa.nome}` }); b.setAttribute('aria-label', b.title); $('#tema').before(b);
-  const j = cria('dialog', '', 'folha', { id: 'folhaPerfil' }), { nome, login, tipo, ate } = pessoa, sai = cria('button', 'Sair deste aparelho', 'bt claro'), fecha = cria('button', 'Fechar', 'bt claro'), partes = [cria('h2', nome), cria('p', [tipo === 'visitante' ? 'Visitante' : tipo === 'adm' ? `ADM, login ${login}` : `Login ${login}`, ate ? `acesso até ${new Date(ate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${faltam(ate)}` : ''].filter(Boolean).join(' · '), 'nota')];
+  const j = cria('dialog', '', 'folha', { id: 'folhaPerfil' }), { nome, login, tipo, ate } = pessoa, sai = cria('button', 'Sair deste aparelho', 'bt claro'), fecha = cria('button', 'Fechar', 'bt claro'), cabeca = cria('div', '', 'pessoaTopo'), quem = cria('div'), partes = [cabeca]; cabeca.append(rosto(nome), quem); quem.append(cria('h2', nome), cria('p', [tipo === 'visitante' ? 'Visitante' : tipo === 'adm' ? `ADM, login ${login}` : `Login ${login}`, ate ? `acesso até ${new Date(ate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${faltam(ate)}` : ''].filter(Boolean).join(', '), 'nota'));
   if (tipo === 'adm') partes.push(cria('a', 'Abrir a área de ADM', 'bt', { href: 'adm.html' }));
   if (tipo !== 'visitante') { const d = cria('details'), [l, i] = campo('Senha atual', { type: 'password', autocomplete: 'current-password' }), f = duasSenhas(async nova => { const { pessoa: p } = await pede('senha', { atual: i.value, nova }); anota(p); f.replaceWith(cria('p', 'Senha trocada. Nos outros aparelhos, entre com a nova.', 'nota')); }, 'Trocar a senha', [l]); d.append(cria('summary', 'Trocar a minha senha'), f); partes.push(d); }
   sai.onclick = async () => { sai.disabled = true; try { await pede('sai'); } catch (e) { if (e.codigo === 'rede') { sai.disabled = false; sai.textContent = 'Sem internet. Tente de novo'; return; } } anota(null); location.reload(); };
