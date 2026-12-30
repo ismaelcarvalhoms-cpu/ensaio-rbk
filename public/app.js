@@ -92,7 +92,7 @@ const anotaQuieto = m => { const l = musicas(), i = l.findIndex(x => x.id === m.
 // Quando cada música mudou neste aparelho: decide qual versão vale se ela também mudou em outro
 const anota = m => { anotaQuieto(m); guarda('mexidas', { ...le('mexidas', {}), [m.id]: Date.now() }); drive?.aconteceu(); };
 const anotaSozinho = m => { anotaQuieto(m); drive?.aconteceu(); }; // o que o app acha sozinho vai para o Drive, mas não conta como mudança da pessoa
-let drive = null, sala = null;
+let drive = null, sala = null, mixAtiva = false, mixN = '', mixBase = ''; // mixAtiva: as trilhas desta música são as da sala. mixN e mixBase: a última mistura que chegou, e como ela ficou aqui
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
   if (preparo?.id === id) preparo.larga();
@@ -361,7 +361,7 @@ async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda e
   const viva = (atual?.id === musica.id && atual.pronto) || (chegando?.id === musica.id && chegando.pronto); // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
   pos = comeca(); isoladas = []; cortando = null; saindo = false; fechaAjuste(); enderecos = {}; falhouMinha = ''; { const j = musica.jeito || {}, alvo = j.semitons || 0; if (semitons !== alvo) tom(alvo - semitons); else mostraTom(); velocidade(j.vel || 1); clique = j.clique ?? clique; guia = j.guia ?? guia; limpeza = j.limpeza ?? limpeza; }
-  extras = { ...busca(musica.id)?.extras }; niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
+  mixN = ''; extras = { ...busca(musica.id)?.extras }; niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
   for (const id in ganhos) if (!NOMES[id]) { ganhos[id].disconnect(); delete ganhos[id]; } ligadas = { metro: true, guia: true }; for (const id of trilhas()) ligadas[id] = true; for (const id of musica.jeito?.fora || []) if (id in ligadas) ligadas[id] = false; jeitoAberto = jeitoAgora(); fazLinhas(); if (guia) falasProntas();
   $('#formNome').hidden = true; salvouAgora = null; pintaPrazo(); pintaOutra(); pintaNome(); medidasDoTempo(); poeAgulha(pos); comecaOndas();
   faxina?.terminate(); esperas.clear(); reforcos = {}; faxina = new Worker('limpa.js', { type: 'module' }); 
@@ -443,7 +443,7 @@ const emDb = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} dB`, GANHO 
 function botaoGanho(id) {
   const nome = id === 'geral' ? 'Música' : MARCAS[id]?.nome || nomeDe(id), g = cria('div', '', 'ganho'); let fecha = 0, segura = 0, mudou = false;
   const abre = sim => { clearTimeout(fecha); g.classList.toggle('abre', sim); if (sim) fecha = setTimeout(() => abre(false), 6000); pinta(); };
-  const guardaGanho = () => { if (!mudou) return; mudou = false; contaMix(); const m = busca(ult.id); if (m) { anota({ ...m, extras: Object.keys(extras).length ? { ...extras } : undefined }); ult = busca(ult.id); } };
+  const guardaGanho = () => { if (!mudou) return; mudou = false; contaMix(); const m = busca(ult.id); if (m && !(mixAtiva && id !== 'geral')) { const novo = mixAtiva ? { ...m.extras, geral: extras.geral } : { ...extras }; if (!novo.geral) delete novo.geral; anota({ ...m, extras: Object.keys(novo).length ? novo : undefined }); ult = busca(ult.id); } };
   const poe = v => { v = Math.max(-GANHO, Math.min(GANHO, v)); if (v === (extras[id] || 0)) return; if (v) extras[id] = v; else delete extras[id]; mudou = true; abre(true); if (ctx) volumes(); };
   const passo = (texto, d, diz) => { const b = botao(texto, '', e => { if (!e.detail) { poe((extras[id] || 0) + d); guardaGanho(); } }, `${diz} 1 decibel: ${nome}`), solta = () => { clearTimeout(segura); segura = 0; guardaGanho(); }; // segurar repete
     b.onpointerdown = e => { if (e.button) return; solta(); const vai = espera => { poe((extras[id] || 0) + d); segura = setTimeout(() => vai(110), espera); }; vai(450); }; b.onpointerup = b.onpointerleave = b.onpointercancel = solta; b.oncontextmenu = e => e.preventDefault(); return b; };
@@ -545,7 +545,7 @@ async function pedeIA() {
 }
 async function falasProntas() { try {
   falas ??= await abreFalas(decodifica); const usa = (ult?.partes || []).map(p => p[1]).filter(k => !falas[k]); if (usa.some(k => MAIS[k])) Object.assign(falas, await abreFalas(decodifica, true));
-  for (const k of usa) { const f = ult?.falasMinhas?.[k]; if (f && !falas[k]) falas[k] = await abreFala(decodifica, f.som, f.forte); } if (tocando && guia) { zeraClique(); marcaTempo(); } } catch (e) { console.warn(e); $('#resultado').textContent = 'A voz guia não abriu. Confira a internet e ligue de novo.'; guia = false; contaPulso(); } }
+  for (const k of usa) { const f = ult?.falasMinhas?.[k]; if (f && !falas[k]) falas[k] = await abreFala(decodifica, f.som, f.forte); } if (tocando && guia) { zeraClique(); marcaTempo(); } } catch (e) { console.warn(e); $('#resultado').textContent = 'A voz guia não abriu. Confira a internet e ligue de novo.'; guia = false; if (mixAtiva) mixBase = JSON.stringify(mixDaqui()); contaPulso(); } }
 
 /* A saída de cada trilha: só no L, só no R ou nos dois. É a ligação dos cabos desta pessoa: vale para todas as músicas neste aparelho e não vai nos links.
    lados: { código: de -100 (L) a 100 (R), resto: o das trilhas sem escolha própria } */
@@ -863,11 +863,11 @@ function contaMix() {
   const vazia = !x.isoladas.length && x.fora.length === trilhas().length; $('#mixDiz').textContent = montando ? montando.diz : separando ? ult.veio || chegando?.id === ult.id ? '' : 'Dá para baixar quando a separação terminar' : falhouMix;
   $('#baixaMix').lastChild.textContent = montando ? 'Cancelar' : 'Baixar'; $('#baixaMix').setAttribute('aria-label', montando ? 'Cancelar' : 'Baixar a mixagem'); $('#baixaMix').classList.toggle('para', !!montando); $('#baixaMix').title = resumoMix(x); $('#baixaMix').disabled = !montando && (separando || vazia); $('#mandaMix').disabled = !!montando || separando || vazia; $('#guardaMix').disabled = separando; $('#guardaMix').hidden = nomeando;
   const c = $('#mixes'), minhas = Object.keys(ult.minhas || {}), crua = !x.isoladas.length && Object.keys(NOMES).every(id => ligadas[id] && x.volumes[id] === 100) && minhas.every(id => !ligadas[id]), pinta = JSON.stringify([ult.id, l.map(m => m.nome), atualMix?.nome, crua, separando]); if (c.dataset.pinta === pinta) return; c.dataset.pinta = pinta; // não refaz os botões enquanto o volume corre
-  const original = cria('button', 'Original', 'ficha'); original.title = 'Todas as trilhas no volume da gravação'; original.setAttribute('aria-pressed', crua && !atualMix); original.onclick = () => poeMix({ volumes: {}, fora: minhas, isoladas: [], semitons, vel });
-  c.replaceChildren(original, ...separando ? [] : l.map(m => { const b = cria('button', m.nome, 'ficha'); b.setAttribute('aria-pressed', m === atualMix); b.title = resumoMix(m); b.onclick = () => poeMix(m); return b; }));
+  const original = cria('button', 'Original', 'ficha'); original.title = 'Todas as trilhas no volume da gravação'; original.setAttribute('aria-pressed', crua && !atualMix); original.onclick = () => poeMix({ volumes: {}, fora: minhas, isoladas: [], semitons, vel }, true);
+  c.replaceChildren(original, ...separando ? [] : l.map(m => { const b = cria('button', m.nome, 'ficha'); b.setAttribute('aria-pressed', m === atualMix); b.title = resumoMix(m); b.onclick = () => poeMix(m, true); return b; }));
   if (atualMix && !separando) { let certo = 0; const a = cria('button', 'Apagar', 'ficha some1'); a.setAttribute('aria-label', `Apagar a mixagem ${atualMix.nome}`); a.onclick = () => { if (!certo) { a.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; a.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); guardaMixes(l.filter(m => m !== atualMix)); }; c.append(a); }
 }
-const anotaVolumes = () => { const m = busca(ult.id); if (m) anota({ ...m, volumes: { ...niveis }, destaque }); };
+const anotaVolumes = () => { const m = busca(ult.id); if (m && !mixAtiva) anota({ ...m, volumes: { ...niveis }, destaque }); };
 const poeVolume = (id, v) => { niveis[id] = v; const c = botoes[id].vol; c.value = v; c.style.setProperty('--pos', `${v}%`); };
 const contaDestaque = () => { for (const id in botoes) { const b = botoes[id].realca, meu = destaque?.id === id; b.setAttribute('aria-pressed', meu); b.setAttribute('aria-label', `Destacar: ${nomeDe(id)}`); b.title = meu ? 'Tirar o destaque e devolver os volumes' : 'Destacar: abaixa as outras pela metade'; } };
 /* Destaque: uma trilha vai para a frente e as outras caem para a metade. Outro toque devolve os volumes de antes.
@@ -877,14 +877,14 @@ function destaca(id) {
   destaque = id && { id, antes, muda: !ligadas[id] }; if (id) ligadas[id] = true;
   for (const x of trilhas()) poeVolume(x, !id ? antes[x] ?? 100 : x === id ? 100 : Math.round((antes[x] ?? 100) / 2)); anotaVolumes(); isola([]);
 }
-function poeMix(m) {
-  destaque = null;
+function poeMix(m, meu) { // meu: a pessoa tocou em uma mixagem guardada, e na sala isso vale para todos
+  destaque = null; if (!meu) mixN = '';
   for (const id of trilhas()) { poeVolume(id, m.volumes[id] ?? 100); ligadas[id] = !m.fora.includes(id); }
-  anotaVolumes(); if (m.semitons !== semitons) tom(m.semitons - semitons); velocidade(m.vel); isola(trilhas().filter(id => soEssas(m).includes(id)));
+  anotaVolumes(); if (meu && naSala()) { if (m.semitons !== semitons || m.vel !== vel) sala.toque({ tom: m.semitons, vel: m.vel }); } else { if (m.semitons !== semitons) tom(m.semitons - semitons); velocidade(m.vel); } isola(trilhas().filter(id => soEssas(m).includes(id)));
 }
 /* O jeito em que a música ficou: tom, velocidade, trilhas desligadas, metrônomo, voz guia e limpeza. Fica com ela e volta ao abrir, aqui ou em outro aparelho */
 const jeitoAgora = () => ({ semitons, vel, fora: Object.keys(ligadas).filter(id => ligadas[id] === false), clique, guia, limpeza }); let jeitoAberto = null;
-function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (naSala()) { j.semitons = m.jeito?.semitons || 0; j.vel = m.jeito?.vel || 1; } // o tom e a velocidade da sala não mudam a música da pessoa
+function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (naSala()) { j.semitons = m.jeito?.semitons || 0; j.vel = m.jeito?.vel || 1; if (mixAtiva) { const { fora = [], clique: c = j.clique, guia: g = j.guia } = m.jeito || jeitoAberto || {}; Object.assign(j, { fora, clique: c, guia: g }); } } // o tom e a velocidade da sala não mudam a música da pessoa
   if (iguais(j, m.jeito || jeitoAberto)) return; anota({ ...m, jeito: j }); ult = busca(ult.id); }
 let esperaJeito = 0; $('#ouve').addEventListener('click', () => { clearTimeout(esperaJeito); esperaJeito = setTimeout(anotaJeito, 400); });
 function fechaNome() { nomeando = false; $('#nomeMix').hidden = true; contaMix(); }
@@ -1017,7 +1017,7 @@ async function chegaDoLink(item) {
       else if (separando && ult.id === item.id) { await abrindo; chegou(item.pronto); } primeiro = false;
     } });
     if (item.cancelado) throw new Cancelou();
-    await abrindo; anota({ ...item.ouve, nome: item.nome, artista: item.artista, nomeou: item.nomeou, quando: Date.now(), ...(ult?.id === item.id && { volumes: { ...niveis }, destaque }) }); semCodigo();
+    await abrindo; anota({ ...item.ouve, nome: item.nome, artista: item.artista, nomeou: item.nomeou, quando: Date.now(), ...(ult?.id === item.id && !mixAtiva && { volumes: { ...niveis }, destaque }) }); semCodigo();
   } catch (e) {
     await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
     if ([Cancelou, Aviso, SemLink].some(c => e instanceof c)) throw e; console.warn(e); throw new Aviso(/quota/i.test(e.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : 'A internet falhou no meio do caminho. Toque no link de novo.');
@@ -1464,15 +1464,36 @@ function alinhaSala(t, trocou) {
   }
   if (sala.travado()) return; torto = 0; acertouEm = performance.now(); chamando = true; if (tocando) pausa(); toca().catch(e => console.warn(e)).finally(() => { chamando = false; });
 }
+/* As trilhas iguais para todos. O que chega da sala entra na tela, e o que a pessoa muda aqui vai para a sala, se ela puder. Nada disso fica guardado na música dela */
+let arrastaVol = false, mandandoMix = false; const mixDaqui = () => { const { volumes: v, fora, isoladas: iso, extras: { geral, ...ganho } } = mixAgora(); return { v, fora, iso, ganho: Object.fromEntries(Object.entries(ganho).filter(([id, g]) => g && (id in v || id in MARCAS)).sort()), marca: marcaDaqui() }; };
+const marcaDaqui = (ls = ligadas, ns = niveis, ligada = id => MARCAS[id].liga()) => Object.fromEntries(Object.keys(MARCAS).map(id => [id, { liga: !!ligada(id), soa: ls[id] !== false, vol: ns[id] ?? MARCAS[id].padrao }]));
+function poeMixDaSala(m) {
+  const todas = [...trilhas(), ...Object.keys(MARCAS)]; destaque = null; const antes = JSON.stringify([isoladas, trilhas().map(id => !!ligadas[id])]), ganho = Object.fromEntries(todas.filter(id => m.ganho?.[id]).map(id => [id, m.ganho[id]])), mudouGanho = todas.some(id => (ganho[id] || 0) !== (extras[id] || 0)); extras = { ...extras.geral && { geral: extras.geral }, ...ganho };
+  for (const id of trilhas()) { ligadas[id] = !m.fora.includes(id); niveis[id] = m.v[id] ?? 100; } if (m.marca && JSON.stringify(m.marca) !== JSON.stringify(marcaDaqui())) poeMarca(m.marca); if (mudouGanho) refazLinhas(); for (const id of trilhas()) poeVolume(id, niveis[id]); const iso = trilhas().filter(id => m.iso.includes(id));
+  if (JSON.stringify([iso, trilhas().map(id => !!ligadas[id])]) !== antes || mudouGanho) isola(iso); else { contaDestaque(); volumes(); contaMix(); }
+}
+function poeMarca(x) {
+  const falava = guia; clique = x.metro.liga; guia = x.guia.liga; for (const id in MARCAS) { ligadas[id] = x[id].soa; niveis[id] = x[id].vol; marcas[id]?.remove(); delete marcas[id]; }
+  if (clique || guia) ligaSom(); contaPulso(); if (ctx) volumes(); zeraClique(); if (tocando) marcaTempo(); if (guia && !falava) falasProntas();
+}
+function devolveMix() { // saiu da sala, ou cada um voltou a mexer no seu: a música volta ao jeito da pessoa
+  mixAtiva = false; mixN = mixBase = ''; const m = ult && busca(ult.id); if (!m) return; const fora = (m.jeito || jeitoAberto)?.fora || []; poeMixDaSala({ v: m.volumes || {}, fora, iso: [], ganho: m.extras, marca: marcaDaqui(Object.fromEntries(fora.map(id => [id, false])), m.volumes || {}, id => (m.jeito || jeitoAberto)?.[id === 'metro' ? 'clique' : 'guia']) }); destaque = m.destaque || null; contaDestaque();
+}
+function trilhasDaSala(m, posso) {
+  if (!m || !ult) { if (mixAtiva && !gravando && !cortando && !corrigindo && !revisao.aberta()) devolveMix(); return; } if (arrastaVol || mandandoMix) return; mixAtiva = true; const daqui = JSON.stringify(mixDaqui()), mexi = !!mixN && daqui !== mixBase;
+  if (mexi && !posso) { sala.negado(); mixN = ''; } if (m.n !== mixN && !(mexi && posso)) { poeMixDaSala(m); mixBase = JSON.stringify(mixDaqui()); mixN = m.n; return; }
+  if (mexi && posso) { mixN = m.n; mixBase = daqui; mandandoMix = true; Promise.resolve(sala.mandaTrilhas(JSON.parse(daqui))).then(r => { if (r?.erro) mixN = ''; }).finally(() => { mandandoMix = false; sala.confere(); }); }
+}
+{ const conta = () => { if (mixAtiva) setTimeout(() => sala.confere(), 30); }; $('#ouve').addEventListener('click', conta); $('#faixas').addEventListener('pointerdown', e => { if (e.target.closest('.volume,.ganho')) arrastaVol = true; }); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (arrastaVol) { arrastaVol = false; conta(); } }); $('#faixas').addEventListener('change', () => { arrastaVol = false; conta(); }); }
 const mostraArea = (qual, vai = true) => { const s = qual === 'sala'; $('#escolhe').classList.toggle('naSala', s); $('#sala').hidden = !s; $('#abaSala').setAttribute('aria-pressed', s); $('#abaEstudo').setAttribute('aria-pressed', !s); if (vai && !$('#ouve').hidden && matchMedia('(max-width:959px)').matches) vaiParaLista(); };
 if (convidado()) $('#areas').hidden = true; else {
   sala = salaDeEnsaio({
-    $, cria, botao, folha, avisa, icone, quem: quemSou, podeEntrar, entrar, localDe: localDaSala, titulo: doisNomes, alinha: alinhaSala, musicas: () => musicas().filter(m => m.id && !fila.some(i => i.id === m.id)), temInteira: r => { const m = busca(localDaSala(r)); return !!m && !onde(m.id).longe && !(separando && ult.id === m.id); },
+    $, cria, botao, folha, avisa, icone, quem: quemSou, podeEntrar, entrar, localDe: localDaSala, titulo: doisNomes, alinha: alinhaSala, trilhas: trilhasDaSala, musicas: () => musicas().filter(m => m.id && !fila.some(i => i.id === m.id)), temInteira: r => { const m = busca(localDaSala(r)); return !!m && !onde(m.id).longe && !(separando && ult.id === m.id); },
     estado: () => ({ aberta: !!ult && !$('#ouve').hidden, id: ult?.id, tocando, ocupado: !!gravando || !!cortando || revisao.aberta() || corrigindo }), acordaSom() { ligaSom(); ctx.resume().catch(() => {}); }, cala(sim) { mudoSala = sim; geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); }, para() { espera = false; pausa(); botaoToca('Tocar'); laco = lacoDaSala = null; contaLaco(); }, mostraSala: () => mostraArea('sala'),
     async abre(r) { const id = localDaSala(r); if (id && ult?.id === id && !$('#ouve').hidden) return; aba = 'letra'; /* no ensaio, todos acompanham a cifra */ if (id && busca(id)) return abreDaLista(id); if (fila.some(i => i.link?.codigo === r.link && i.estado !== 'erro')) return; fila = fila.filter(i => i.link?.codigo !== r.link); if (!$('#ouve').hidden) vaiParaLista(); await recebe(r.link); },
     async sobe(id, passo) {
       const m = busca(id), mix = mixDaLista(m), { link } = await fazLink({ mix, fim: '', signal: new AbortController().signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id), subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo });
-      return { link: new URL(link).searchParams.get('c'), de: m.corte?.[0] || 0, tom: mix.semitons, vel: mix.vel };
+      return { link: new URL(link).searchParams.get('c'), de: m.corte?.[0] || 0, tom: mix.semitons, vel: mix.vel, mix: { v: mix.volumes, fora: mix.fora, iso: mix.isoladas, ganho: mix.extras || m.extras || {}, marca: ult?.id === id ? marcaDaqui() : marcaDaqui(Object.fromEntries((m.jeito?.fora || []).map(x => [x, false])), m.volumes || {}, x => m.jeito?.[x === 'metro' ? 'clique' : 'guia']) } };
     },
   });
   $('#abaEstudo').onclick = () => mostraArea('estudo', false); $('#abaSala').onclick = () => { mostraArea('sala', false); if (!sala.dentro()) sala.busca(); }; if (sala.convite()) mostraArea('sala');
