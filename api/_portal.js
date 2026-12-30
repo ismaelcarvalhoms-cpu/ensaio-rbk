@@ -19,7 +19,8 @@ export function versoesDe(l, atual = '') {
   if (vs.length && !vs.some(v => v.valendo)) { const v = vs.find(v => v.cifra === t); if (v) v.valendo = true; else if (t) vs.unshift({ id: 'atual', cifra: t, autor: '', em: 0, valendo: true, assinou: [] }); } return vs;
 }
 export async function lePortal(origem, id = '', { assinaturas = false } = {}) {
-  const r = await fetch(`${origem}/api/dados`, { redirect: 'error', headers: assinaPortal(), signal: AbortSignal.timeout(9000) }); if (r.status === 423) throw Object.assign(new Error('Portal 423'), { fechado: true }); if (!r.ok) throw new Error(`Portal ${r.status}`);
+  const r = await fetch(`${origem}/api/dados`, { redirect: 'error', cache: 'no-store', headers: { ...assinaPortal(), 'cache-control': 'no-cache' }, // sempre a leitura de agora, nunca uma cópia guardada no caminho
+    signal: AbortSignal.timeout(9000) }); if (r.status === 423) throw Object.assign(new Error('Portal 423'), { fechado: true }); if (!r.ok) throw new Error(`Portal ${r.status}`);
   const c = (await r.json())?.caixas, M = c?.musicas, L = c?.letras || {}, reps = Object.values(c?.repertorios || {}).filter(x => x && !x.apagada && !x.exemplo && Array.isArray(x.blocos)); if (!M) throw new Error('Portal sem músicas');
   const itens = b => (Array.isArray(b?.itens) ? b.itens : []).filter(i => i?.m && i.m !== 'video-da-oferta'), quantas = x => x.blocos.reduce((s, b) => s + itens(b).length, 0);
   const cabeca = x => ({ id: String(x.id), nome: curto(x.nome, 80) || curto(x.tema, 80) || 'Repertório', data: /^\d{4}-\d\d-\d\d$/.test(x.data) ? x.data : '' });
