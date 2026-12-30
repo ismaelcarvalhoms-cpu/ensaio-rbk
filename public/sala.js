@@ -60,7 +60,7 @@ export function salaDeEnsaio(app) {
     const novo = r.toque?.n || ''; if (JSON.stringify(antes?.toque) !== JSON.stringify(r.toque)) mexeu = Date.now();
     const m = atual(); if (fone) { if (m && abriu !== m.link) { if (antes) avisa(`A sala abriu "${m.titulo}"`, 'Voltar para a sala', soNoFone, 8000); abriu = m.link; } }
     else if (m && abriu !== m.link) { // música nova na sala: abre em todos. Quem está em outra música, só dele, é avisado
-      abriu = m.link; solto = false; const e = app.estado(), era = antes?.toque && antes.musicas.find(x => x.link === antes.toque.musica); if (e.aberta && app.localDe(m) !== e.id && !(era && app.localDe(era) === e.id)) avisa(`A sala abriu "${m.titulo}"`, 'Abrir', abreAtual); else abreAtual();
+      abriu = m.link; solto = false; const e = app.estado(), era = antes?.toque && antes.musicas.find(x => x.link === antes.toque.musica); if (quis !== m.link && e.aberta && app.localDe(m) !== e.id && !(era && app.localDe(era) === e.id)) avisa(`A sala abriu "${m.titulo}"`, 'Abrir', abreAtual); else abreAtual();
     }
     else if (m && r.toque.toca && novo !== ultimoN && !app.estado().aberta && !raiz.hidden) abreAtual(); // alguém deu play e a pessoa está na tela da sala
     if (antes?.codigo === r.codigo) { chegouFala(antes, r); chegouMusica(antes, r); } conta(); aplica(); pinta();
@@ -72,9 +72,10 @@ export function salaDeEnsaio(app) {
     if (!fone) { app.para(); if (desta()) aplica(); else if (atual()) { abriu = atual().link; abreAtual(); } } else { aplica(); avisa('Agora só o seu aparelho toca o que você mexer', 'Certo', () => {}, 5000); } pinta();
   }
   // Tocar em uma música da lista: abre para todos, ou só aqui quando a pessoa está no fone
+  let quis = ''; // a música que esta pessoa acabou de escolher: aqui ela abre na hora, mesmo que a tela esteja em outra, como a que ainda está separando
   function abreDaSala(m) {
     app.acordaSom(); if (fone) return void app.abre(m).catch(e => console.warn(e)).finally(pintaBarra); if (S.toque?.musica === m.link) return abreAtual();
-    if (S.pode.musicas) return manda('abre', { link: m.link }); avisa('Quem criou a sala não liberou trocar a música de todos.', 'Ouvir só no meu fone', () => { soNoFone(); abreDaSala(m); }, 8000);
+    if (S.pode.musicas) { quis = m.link; return manda('abre', { link: m.link }).finally(() => { if (quis === m.link) quis = ''; }); } avisa('Quem criou a sala não liberou trocar a música de todos.', 'Ouvir só no meu fone', () => { soNoFone(); abreDaSala(m); }, 8000);
   }
   // Deixa o tocador igual ao toque da sala
   function aplica() { app.trilhas(segue() && S.juntas ? S.mix : null, !!S?.pode.trilhas); if (!segue()) return pintaBarra(); const t = S.toque, trocou = t.n !== ultimoN; if (app.alinha(t, trocou) !== false) ultimoN = t.n; pintaBarra(); }
