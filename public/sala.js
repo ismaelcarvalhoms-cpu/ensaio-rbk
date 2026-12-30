@@ -50,7 +50,7 @@ export function salaDeEnsaio(app) {
   // Sala esquecida aberta não gasta o servidor grátis: fora da tela por 1 minuto, ou 30 minutos sem ninguém mexer, com a música parada
   function cuida() {
     if (!S) return; const { tocando } = app.estado(), quieta = Date.now() - mexeu; if (!dormindo && !tocando && !subindo && (quieta > 18e5 || document.hidden && quieta > 6e4)) { dormindo = true; vez++; corta?.abort(); pintaBarra(); }
-    conta(); aplica(); cuidaFichas();
+    conta(); aplica(); cuidaFichas(); cuidaCifra();
   }
   const acorda = () => { mexeu = Date.now(); if (!S || !dormindo) return; dormindo = false; pintaBarra(); acerta(3); escuta(); };
   document.addEventListener('visibilitychange', () => { mexeu = Date.now(); if (!document.hidden) { acorda(); if (S) acerta(3).then(aplica); } }); for (const e of ['pointerdown', 'keydown']) addEventListener(e, acorda, { passive: true, capture: true });
@@ -141,7 +141,7 @@ export function salaDeEnsaio(app) {
   }
   function pinta() {
     raiz.classList.toggle('dentro', !!S); const e = S ? parte('tela', [{ ...S, chat: S.chat.at(-1), agora: 0, marca: 0, mix: 0, toque: S.toque && [S.toque.musica, S.toque.toca] }, novas(), fone, subindo?.titulo, espera], dentro) : parte('tela', [0, listas, diz, convite, !!app.quem(), app.podeEntrar(), Object.keys(guardadas())], fora); if (e.parentElement !== raiz) raiz.replaceChildren(e);
-    $('#abaSala i').hidden = !S && !listas.chamados.length; pintaJanela(); pintaChat(); pintaBarra();
+    $('#abaSala i').hidden = !S && !listas.chamados.length; pintaJanela(); pintaChat(); fichaViva?.(); pintaBarra();
   }
   // Uma linha só, no alto da música aberta: quem está junto, o som deste aparelho e a volta para a sala
   function pintaBarra() {
@@ -191,7 +191,7 @@ export function salaDeEnsaio(app) {
     t.append(cria('b', r.nome), cria('small', [dia, `${r.musicas.length} ${r.musicas.length === 1 ? 'música' : 'músicas'}`, faltam ? `${faltam} sem áudio` : 'todas prontas'].filter(Boolean).join(', '))); s.append(t); let bloco = '';
     const u = lista(r.musicas.flatMap(m => {
       const a = botao('', 'abre', () => { m.link ? abreDaSala(S.musicas.find(x => x.link === m.link)) : abreFicha(m); }, m.link ? `${fone ? 'Abrir só aqui' : 'Abrir para todos'}: ${m.titulo}` : `Ver a ficha: ${m.titulo}`), sub = cria('small', m.link ? [m.artista, 'pronta para tocar'].filter(Boolean).join(', ') : estadoDaFicha(m)), li = cria('li');
-      if (!m.link) { sub.className = 'pendente'; sub.dataset.ficha = m.id; } if (S.toque?.musica === m.link && m.link) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.titulo), sub); li.append(a); if (m.tom) { const k = cria('span', m.tom, 'salaTom'); k.setAttribute('aria-label', `Tom ${m.tom}`); li.append(k); } li.append(botao(m.link || !(S.pode.musicas && app.quem()) ? 'Cifra' : 'Enviar', '', () => abreFicha(m), m.link ? `Ver a letra e a cifra de ${m.titulo}` : `Enviar a música ${m.titulo}`));
+      if (!m.link) { sub.className = 'pendente'; sub.dataset.ficha = m.id; } if (S.toque?.musica === m.link && m.link) a.setAttribute('aria-current', 'true'); a.append(cria('b', m.titulo), sub); const quem = m.versoes && [assinada(versaoDe(m, m.vale)), m.versoes.length > 1 && `${m.versoes.length} cifras para escolher`].filter(Boolean).join('. '); if (quem) a.append(cria('small', quem)); li.append(a); if (m.tom) { const k = cria('span', m.tom, 'salaTom'); k.setAttribute('aria-label', `Tom ${m.tom}`); li.append(k); } li.append(botao(m.link || !(S.pode.musicas && app.quem()) ? 'Cifra' : 'Enviar', '', () => abreFicha(m), m.link ? `Ver a letra e a cifra de ${m.titulo}` : `Enviar a música ${m.titulo}`));
       const b = m.bloco && m.bloco !== bloco ? [cria('li', bloco = m.bloco, 'salaBloco')] : []; return [...b, li];
     })); d.append(s, u);
     if (S.dono) { const pe = cria('div', '', 'salaPe'), quando = new Date(r.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); pe.append(cria('small', `Lido do Ágape em ${quando}`)); if (app.temPortal()) { const b = botao('Atualizar', '', async () => { b.disabled = true; b.textContent = 'Lendo'; const x = await manda('repertorio', { id: r.id }); b.disabled = false; b.textContent = 'Atualizar'; if (!x?.erro) { fichas.clear(); avisa('Repertório atualizado', 'Certo', () => {}, 3000); } }, `Atualizar ${r.nome}`); pe.append(b); } pe.append(botao('Tirar', '', () => folha(`Tirar "${r.nome}" da sala?`, 'As fichas saem para todos. As músicas já enviadas continuam em Outras músicas. No Ágape Music nada muda.', ['Tirar', () => manda('tiraRep', { id: r.id }), 'bt claro perigo'], ['Cancelar']), `Tirar ${r.nome}`)); d.append(pe); }
@@ -205,17 +205,45 @@ export function salaDeEnsaio(app) {
     } catch (e) { console.warn(e); diz.textContent = explica(e); }
   }
   async function abreFicha(m) {
-    const j = folha(m.titulo, [m.artista, m.tom && `Tom ${m.tom}`, m.bpm && `${m.bpm} BPM`].filter(Boolean).join(', ') || 'Ágape Music', ['Fechar']), corpo = cria('div', '', 'salaFicha'), fim = j.lastChild, texto = cria('div', '', 'fTexto'); j.classList.add('fichaAberta'); texto.append(cria('p', 'Abrindo a letra e a cifra', 'nota')); corpo.append(texto); fim.before(corpo);
-    let f = fichas.get(m.id); if (!f) try { ({ ficha: f } = await pede('ficha', { codigo: S.codigo, passe, id: m.id })); fichas.set(m.id, f); } catch (e) { console.warn(e); texto.replaceChildren(cria('p', explica(e), 'salaErro')); return; } if (!j.isConnected || !S) return;
-    texto.replaceChildren(...f.cifra || f.letra ? app.desenhaFicha(f, f.tom) : [cria('p', 'Esta música está sem letra e sem cifra no Ágape Music.', 'nota')]);
-    const { video, ...leva } = f, acoes = cria('div', '', 'fAcoes'), ocupada = subindo?.ficha === m.id || !!daqui(m.id); if (/^[\w-]{11}$/.test(idDoVideo(video))) acoes.append(Object.assign(cria('a', 'Abrir no YouTube', 'fLink'), { href: `https://www.youtube.com/watch?v=${idDoVideo(video)}`, target: '_blank', rel: 'noopener' }));
+    const j = folha(m.titulo, [m.artista, m.tom && `Tom ${m.tom}`, m.bpm && `${m.bpm} BPM`].filter(Boolean).join(', ') || 'Ágape Music', ['Fechar']), corpo = cria('div', '', 'salaFicha'), fim = j.lastChild, texto = cria('div', '', 'fTexto'), quais = cria('div', '', 'fQuais'); j.classList.add('fichaAberta'); texto.append(cria('p', 'Abrindo a letra e a cifra', 'nota')); corpo.append(quais, texto); fim.before(corpo);
+    let f; try { f = await pegaFicha(m.id); } catch (e) { console.warn(e); texto.replaceChildren(cria('p', explica(e), 'salaErro')); return; } if (!j.isConnected || !S) return;
+    fichaViva = asCifras(m.id, f, texto, quais);
+    const { video } = f, levar = () => queVale(f, umaFicha(m.id)), acoes = cria('div', '', 'fAcoes'), ocupada = subindo?.ficha === m.id || !!daqui(m.id); if (/^[\w-]{11}$/.test(idDoVideo(video))) acoes.append(Object.assign(cria('a', 'Abrir no YouTube', 'fLink'), { href: `https://www.youtube.com/watch?v=${idDoVideo(video)}`, target: '_blank', rel: 'noopener' }));
     if (!m.link && ocupada) acoes.prepend(cria('p', 'Esta música está sendo preparada neste aparelho. Ela entra na sala sozinha.', 'nota'));
     else if (!m.link && S.pode.musicas && app.quem()) {
       const tem = app.comFicha(f), l = cria('label', 'Enviar a música (MP3 ou MP4)', tem ? 'bt claro' : 'bt'), i = Object.assign(cria('input', '', 'some'), { type: 'file', accept: 'audio/*,video/*,.mp3,.m4a,.wav,.flac,.aac,.mp4,.mov' }); l.append(i); l.tabIndex = 0; l.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
-      i.onchange = () => { const a = i.files[0]; if (!a) return; j.close(); poeEspera(app.separa(a, leva), { c: S.codigo, ficha: leva }); pinta(); avisa(`Separando "${m.titulo}". Ela entra na sala sozinha.`, 'Certo', () => {}, 6000); };
-      acoes.prepend(cria('p', m.venceu ? 'O áudio ficou 7 dias na internet e saiu. Envie de novo.' : 'Falta o áudio. O app separa as trilhas neste aparelho e coloca na sala sozinho. Deixe o app aberto até terminar.', 'nota'), ...tem ? [botao('Usar a que já separei', 'bt', () => { j.close(); poeMusica(tem, leva); })] : [], l, botao('Escolher outra já separada', 'fLink', () => { j.close(); escolhe(leva); }));
+      i.onchange = () => { const a = i.files[0]; if (!a) return; const leva = levar(); j.close(); poeEspera(app.separa(a, leva), { c: S.codigo, ficha: leva }); pinta(); avisa(`Separando "${m.titulo}". Ela entra na sala sozinha.`, 'Certo', () => {}, 6000); };
+      acoes.prepend(cria('p', m.venceu ? 'O áudio ficou 7 dias na internet e saiu. Envie de novo.' : 'Falta o áudio. O app separa as trilhas neste aparelho e coloca na sala sozinho. Deixe o app aberto até terminar.', 'nota'), ...tem ? [botao('Usar a que já separei', 'bt', () => { j.close(); poeMusica(tem, levar()); })] : [], l, botao('Escolher outra já separada', 'fLink', () => { j.close(); escolhe(levar()); }));
     } else if (!m.link) acoes.prepend(cria('p', S.pode.musicas ? 'Falta o áudio desta música. Para enviar, entre com o seu login.' : 'Falta o áudio desta música. Quem pode trocar as músicas da sala envia.', 'nota'));
     corpo.prepend(acoes);
+  }
+  /* A cifra que vale na sala. O portal pode mandar mais de uma por música, com quem assinou cada uma; a mais votada vale para todos */
+  const umaFicha = id => S?.reps.flatMap(r => r.musicas).find(m => m.id === id), lidaEm = id => Math.max(0, ...S.reps.filter(r => r.musicas.some(m => m.id === id)).map(r => r.em));
+  async function pegaFicha(id) { const em = lidaEm(id), g = fichas.get(id); if (g?.em === em) return g.f; const { ficha: f } = await pede('ficha', { codigo: S.codigo, passe, id }); fichas.set(id, { em, f }); return f; }
+  const textoDa = (f, v) => f.versoes?.find(x => x.id === v)?.cifra || f.cifra, queVale = ({ versoes, video, ...f }, m) => ({ ...f, cifra: textoDa({ versoes, ...f }, m?.vale) }), versaoDe = (m, id) => m?.versoes?.find(v => v.id === id);
+  const nomes = l => l.length > 3 ? `${l.slice(0, 2).join(', ')} e mais ${l.length - 2}` : junta(l), assinada = v => v?.assinou.length ? `Assinada por ${nomes(v.assinou)}` : '', nomeDa = (m, v) => v.autor ? `Cifra de ${v.autor}` : `Cifra ${m.versoes.indexOf(v) + 1}`;
+  const sobreCifra = id => { const m = umaFicha(id); return m?.versoes ? m.versoes.length > 1 ? `Escolher a cifra (${m.versoes.length})` : assinada(versaoDe(m, m.vale)) : ''; };
+  // A música aberta mostra sempre a cifra que vale na sala, mesmo quando ela muda no meio do ensaio
+  let posta = '', lendo = false, denovo = 0;
+  async function cuidaCifra() {
+    const e = app.estado(), x = e.aberta && !e.ocupado && S.musicas.find(x => x.ficha && app.localDe(x) === e.id), m = x && umaFicha(x.ficha); if (!m || lendo || Date.now() < denovo) return;
+    const chave = [e.id, m.id, lidaEm(m.id), m.vale].join(' '); if (chave === posta) return app.dizCifra(sobreCifra(m.id)); lendo = true;
+    try { const f = await pegaFicha(m.id); if (!S || app.estado().id !== e.id || app.estado().ocupado) return; const mudou = app.poeFicha(e.id, queVale(f, m)); if (mudou && posta.startsWith(`${e.id} `)) { const v = versaoDe(m, m.vale); avisa(v && m.versoes.length > 1 ? `Na sala, agora vale a c${nomeDa(m, v).slice(1)}` : 'A cifra desta música foi atualizada', 'Certo', () => {}, 5000); } posta = chave; }
+    catch (e) { console.warn(e); denovo = Date.now() + 1e4; } finally { lendo = false; }
+  }
+  // As cifras de uma ficha: tocar mostra o texto, Votar escolhe. Muda sozinha enquanto está aberta
+  let fichaViva = null;
+  function asCifras(id, f, texto, caixa) {
+    let ve = umaFicha(id)?.vale, tocou = false, era = '', eraTexto = null;
+    const pintaTexto = m => { const t = m.versoes ? textoDa(f, ve) : f.cifra; if (t === eraTexto) return; eraTexto = t; const g = { ...f, cifra: t }; texto.replaceChildren(...t || f.letra ? app.desenhaFicha(g, f.tom) : [cria('p', 'Esta música está sem letra e sem cifra no Ágape Music.', 'nota')]); };
+    const pintaTudo = () => {
+      const m = umaFicha(id); if (!m) return; if (!tocou || !versaoDe(m, ve)) ve = m.vale; pintaTexto(m); if (!m.versoes) return caixa.replaceChildren(); const d = JSON.stringify([m.versoes, m.votos, m.vale, m.meu, ve]); if (d === era) return; era = d;
+      if (m.versoes.length < 2) return caixa.replaceChildren(cria('p', assinada(m.versoes[0]) || 'Ninguém assinou esta cifra no Ágape Music.', 'nota'));
+      caixa.replaceChildren(cria('h3', 'Qual cifra vale na sala?'), cria('p', 'A mais votada vale para todos. No empate, fica a que vale no Ágape Music.', 'nota'), lista(m.versoes.map(v => {
+        const n = m.votos[v.id], meu = m.meu === v.id, a = botao('', 'abre', () => { ve = v.id; tocou = true; pintaTudo(); }, `Ver a ${nomeDa(m, v)}`), li = cria('li'), dia = v.em ? new Date(v.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : ''; a.setAttribute('aria-pressed', ve === v.id);
+        a.append(cria('b', nomeDa(m, v)), cria('small', [dia, assinada(v) || 'Sem assinatura'].filter(Boolean).join('. ')), cria('small', [v.id === m.vale && 'Vale na sala', n && `${n} ${n === 1 ? 'voto' : 'votos'}`].filter(Boolean).join(', '), 'vale')); const b = botao(meu ? 'Meu voto' : 'Votar', meu ? 'meu' : '', async () => { ve = v.id; tocou = true; b.disabled = true; await manda('vota', { ficha: id, versao: meu ? '' : v.id }); b.disabled = false; pintaTudo(); }, meu ? `Tirar o meu voto da ${nomeDa(m, v)}` : `Votar na ${nomeDa(m, v)}`); b.setAttribute('aria-pressed', meu); li.append(a, b); return li;
+      })));
+    }; pintaTudo(); return () => { if (!caixa.isConnected) fichaViva = null; else pintaTudo(); };
   }
   const idDoVideo = v => /(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/.exec(v || '')?.[1] || (/^[\w-]{11}$/.test(v || '') ? v : '');
   function convida() {
@@ -238,6 +266,7 @@ export function salaDeEnsaio(app) {
   }
   pinta(); busca();
   return {
+    sobreCifra, abreFicha: id => { const m = umaFicha(id); if (m) abreFicha(m); },
     segue, toque, mandaTrilhas, negado: () => avisa(DIZ.naomanda, 'Entendi', () => {}, 4000), agora, atual, busca, convite: () => convite, volta: () => le('salaAtual', ''), dentro: () => !!S, calada: () => calada,
     solta() { if (segue()) { solto = true; pintaBarra(); } }, junta() { if (solto) { solto = false; aplica(); return true; } return false; }, travou() { travado = true; pintaBarra(); }, travado: () => travado, destrava() { if (travado) { travado = false; pintaBarra(); } }, confere: () => { conta(); aplica(); },
   };

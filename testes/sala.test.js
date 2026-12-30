@@ -1,6 +1,7 @@
 import { test } from 'node:test';
+import { versoesDe } from '../api/_portal.js';
 import assert from 'node:assert/strict';
-import { ANTES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, comLinks } from '../api/_sala.js';
+import { ANTES, posicao, abre, aplica, misturaDe, regraDe, podeDe, repertorioDe, fichasDe, contaVotos, comLinks } from '../api/_sala.js';
 import { readFileSync } from 'node:fs';
 const M = { link: 'AAAAAAAAAAAA', dura: 100 }, parada = abre(M, 0, 'a'), T = 1e6;
 test('o play vale daqui a pouco, igual para todos, e a pausa guarda o ponto', () => {
@@ -37,4 +38,11 @@ test('o repertório do portal vira fichas: sem música, com música no ar e com 
   const r = { id: 'r1', nome: 'Domingo', data: '2026-12-27', musicas: [{ id: 'a', titulo: 'A', artista: 'X', tom: 'G', bpm: '70', video: 'v', cifra: 'G D', letra: 'oi' }, { id: 'b', titulo: 'B', artista: '', tom: '', bpm: '', video: '', cifra: '', letra: '' }, { id: 'c', titulo: 'C' }, { id: '', titulo: 'sem número' }] }, s = repertorioDe(r, 'Ana', 5);
   assert.deepEqual(s.musicas.map(m => [m.id, m.texto]), [['a', true], ['b', false], ['c', false]]); assert.ok(!JSON.stringify(s).includes('G D')); assert.equal(fichasDe(r).a.cifra, 'G D'); assert.deepEqual(Object.keys(fichasDe(r)), ['a', 'b', 'c']);
   const velho = { ...s, id: 'r0', data: '2026-12-20' }, [um, dois] = comLinks([velho, s], { a: 'L1', b: 'L2' }, [{ link: 'L1' }]); assert.equal(um.id, 'r1'); assert.equal(dois.id, 'r0'); assert.deepEqual(um.musicas.map(m => [m.link, m.venceu]), [['L1', undefined], [undefined, true], [undefined, undefined]]);
+});
+test('a cifra que vale na sala: a mais votada; sem votos ou no empate, a do portal', () => {
+  const l = [{ id: 'a', cifra: 'G D', autor: 'Um', assinaturas: [{ nome: 'Dois' }, { nome: 'Dois' }, {}] }, { id: 'b', cifra: 'A E', valendo: true }, { id: 'b', cifra: 'repetida' }, { id: 'c' }], v = versoesDe(l, 'A E'), vale = votos => contaVotos(v, votos).vale;
+  assert.deepEqual(v.map(x => [x.id, x.assinou, x.valendo]), [['a', ['Dois'], false], ['b', [], true]]);
+  assert.equal(vale({}), 'b'); assert.equal(vale({ x: 'a' }), 'a'); assert.equal(vale({ x: 'a', y: 'b' }), 'b'); assert.equal(vale({ x: 'sumiu' }), 'b'); assert.deepEqual(contaVotos(v, { x: 'a', y: 'a', z: 'b' }).votos, { a: 2, b: 1 });
+  assert.deepEqual(versoesDe([{ id: 'a', cifra: 'G D' }], 'C').map(x => [x.id, x.cifra, x.valendo]), [['atual', 'C', true], ['a', 'G D', false]]); assert.deepEqual(versoesDe(undefined, 'C'), []);
+  const s = repertorioDe({ id: 'r', musicas: [{ id: 'm', titulo: 'M', cifra: 'A E', versoes: v }] }, 'Ana', 1); assert.ok(!JSON.stringify(s).includes('G D')); assert.equal(fichasDe({ musicas: [{ id: 'm', cifra: 'A E', versoes: v }] }).m.versoes.length, 2);
 });
