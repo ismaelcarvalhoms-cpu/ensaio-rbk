@@ -10,7 +10,7 @@ async function pede(x, signal) {
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[r.status === 413 ? 'grande' : j.erro] || (r.status === 404 ? DIZ.desligado : 'Não consegui criar o link agora.')); return j;
 }
 // Abre a autorização e já devolve o código das trilhas, para o link ser criado enquanto elas sobem
-export const autoriza = (tamanho, signal) => pede({ tamanho }, signal);
+export const autoriza = (tamanho, signal, sala = false) => pede({ tamanho, ...sala && { sala } }, signal);
 /* Sobe as trilhas. Internet ruim cai no meio: tenta três vezes antes de desistir. O fetch não conta o andamento do envio, por isso o XMLHttpRequest */
 export async function sobe(arquivo, { para, cabecalhos }, anda, signal) {
   const uma = () => new Promise((ok, nao) => {
