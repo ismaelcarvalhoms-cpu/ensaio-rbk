@@ -1,0 +1,5 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { corDe, icone } from '../public/pista.js';
+const pasta = new URL('../public/', import.meta.url), le = f => readFileSync(new URL(f, pasta), 'utf8');
+test('a mesma pessoa tem sempre a mesma cor, e a cor existe no visual', () => { const css = le('estilo.css'); for (const n of ['Ana', 'Ismael', 'Davi', '', '🎸']) { assert.equal(corDe(n), corDe(n)); assert.ok(css.includes(`[data-id=${corDe(n)}]{--cor:`)); } });
+test('todo desenho pedido nas telas existe', () => { const nota = icone('nota'); for (const p of ['porta', 'manda', 'baixa', 'texto', 'barra', 'elo', 'sala', 'nuvem', 'chave', 'tela', 'duvida', 'seta', 'estrela', 'painel', 'pessoas', 'registro', 'ajustes', 'toca', 'mais', 'voz', 'bateria', 'piano']) assert.notEqual(icone(p), nota, p); });
+test('as janelas do app não voltam a ter margem fixa no meio do celular', () => { assert.match(le('acesso.css'), /:where\(\.folha\)\{margin:auto/); });
