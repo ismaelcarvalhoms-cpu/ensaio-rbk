@@ -1,11 +1,12 @@
 // A mesa de revisão do metrônomo: abre por cima da lista, logo acima do painel de tocar, sem empurrar as trilhas.
 // Mostra o som de perto com cada batida em cima; a pessoa acerta uma batida, um trecho ou a música toda.
 import * as R from './revisa.js';
+const FAISCA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.5 18.5h5"/></svg>';
 const VISTAS = [3, 5, 8, 14, 25], ALTO = 132, TOPO = 22, PE = 26;
 
 /* app: o que a mesa usa do app.js. pulso() e grava(pulso): as batidas da música aberta. ouve(trecho, anda): a inteligência ouve de novo. desenho(): o contorno do som */
 export function mesa({ cria, botao, painel, app }) {
-  let el = null, tela, vista, quanto, trecho, tudo, sel, volta, som, batendo, ocupada, diz, quadro, dono;
+  let el = null, tela, vista, quanto, trecho, tudo, sel, volta, som, batendo, ocupada, inteira, diz, quadro, dono;
   const pulso = app.pulso, lista = () => pulso().lista, onde = () => tudo ? [app.comeca(), app.acaba()] : trecho, duvida = () => (pulso().duvida || []).filter(([a, z]) => z > app.comeca() && a < app.acaba());
   const passo = () => 60 / pulso().bpm, noFim = v => Math.max(app.comeca() - .3, Math.min(app.acaba() - vista + .3, v));
   const mostra = (a, z) => { quanto = noFim((a + z) / 2 - vista / 2); };
@@ -18,10 +19,11 @@ export function mesa({ cria, botao, painel, app }) {
   function confere(lado) { const l = duvida(); if (!l.length) return; const i = l.findIndex(d => d[0] === trecho[0]); vaiAte(l[i < 0 ? 0 : (i + lado + l.length) % l.length]); }
   function certo() { const p = pulso(), l = duvida(), i = l.findIndex(d => d[0] < trecho[1] && d[1] > trecho[0]); if (i < 0) return; const fica = l.filter((_, k) => k !== i); app.grava({ ...p, duvida: fica }); if (fica.length) vaiAte(fica[i % fica.length]); else { diz = 'Tudo conferido.'; pinta(); } }
 
-  async function deNovo() {
-    const t = tudo ? null : [...trecho], eu = dono; ocupada = 0; diz = ''; pinta(); let r; try { r = await app.ouve(t, f => { ocupada = f; if (eu === dono && el) contaOuvindo(); }); } catch (e) { console.warn(e); } if (eu !== dono) return; ocupada = null; if (!el) return;
-    if (!r) { diz = 'Não consegui ouvir de novo. Confira a internet e tente outra vez.'; return pinta(); } const antes = lista(), nova = t ? R.emenda(antes, r.lista, t) : r.lista, n = R.mudancas(antes, nova);
-    poe(nova, !n ? 'Ouvi de novo e achei as mesmas batidas. Se não está certo, toque em Bater junto.' : t ? 'Ouvi de novo e corrigi. Toque em Ouvir para conferir.' : `Revisão feita: ${n === 1 ? 'mudei 1 lugar' : `mudei ${n} lugares`}.`, t ? {} : { duvida: r.duvida, v: r.v, auto: null });
+  // Corrigir com IA: na música toda ou só no trecho. O que ela muda pode ser desfeito
+  async function comIA(toda) {
+    const t = toda ? null : [...trecho], eu = dono; ocupada = 0; inteira = toda; diz = ''; pinta(); let r; try { r = await app.ouve(t, f => { ocupada = f; if (eu === dono && el) contaOuvindo(); }); } catch (e) { console.warn(e); } if (eu !== dono) return; ocupada = null; if (!el) return;
+    if (!r) { diz = 'Não consegui ouvir de novo. Confira a internet e tente outra vez.'; return pinta(); } const antes = lista(), nova = t ? R.emenda(antes, r.lista, t) : r.lista, n = R.mudancas(antes, nova), toca = ([a, z]) => t && a < t[1] && z > t[0], falta = t ? [...(pulso().duvida || []).filter(d => !toca(d)), ...r.duvida.filter(toca)].sort((a, b) => a[0] - b[0]) : r.duvida;
+    poe(nova, !n ? 'A IA ouviu e achou as mesmas batidas. Se não está certo, toque em Bater junto.' : `A IA corrigiu ${t ? 'o trecho' : n === 1 ? '1 lugar' : `${n} lugares`}. Toque em Ouvir para conferir; Desfazer volta como estava.${falta.length ? ` ${falta.length === 1 ? 'Ficou 1 trecho' : `Ficaram ${falta.length} trechos`} em amarelo para você conferir.` : ''}`, t ? { duvida: falta } : { duvida: falta, v: r.v });
   }
   /* Bater junto: a música toca desde um pouco antes do trecho e cada toque vira uma batida */
   function comecaBater() { batendo = []; sel = null; diz = ''; app.cala(true); app.vaiPara(onde()[0] - 4 * passo()); app.toca(); pinta(); el.querySelector('.bate').focus({ preventScroll: true }); }
@@ -51,14 +53,14 @@ export function mesa({ cria, botao, painel, app }) {
     } else {
       const escolhe = cria('div', '', 'onde'), c = R.tempos(l, onde()), comp = cria('div', '', 'comp'); for (const [nome, v] of [['Este trecho', false], ['Música toda', true]]) { const x = b(nome, () => { tudo = v; pinta(); }, '', ''); x.setAttribute('aria-pressed', tudo === v); escolhe.append(x); }
       const muda = n => poe(R.compasso(l, onde(), n), `Compasso de ${n} tempos.`); comp.append(b('−', () => muda(Math.max(2, c - 1)), 'Um tempo a menos no compasso', ''), cria('span', `${c} tempos`), b('+', () => muda(Math.min(12, c + 1)), 'Um tempo a mais no compasso', ''));
-      const ouvir = b(app.tocando() ? 'Parar' : 'Ouvir', () => { if (app.tocando()) app.pausa(); else { app.liga(); if (!tudo) app.vaiPara(trecho[0] - 1); app.toca(); } setTimeout(pinta); }, 'Ouvir com o metrônomo'); ouvir.dataset.f = 'ouvir';
-      acoes.append(escolhe, ouvir, b(tudo ? 'Revisão automática' : 'Corrigir sozinho', deNovo, tudo ? 'O app ouve a música inteira de novo' : 'O app ouve este trecho de novo', 'pil forte'), b('Bater junto', comecaBater, 'Você marca o tempo com a música tocando'), b('Por igual', () => poe(R.igual(l, onde()), 'Batidas todas do mesmo tamanho.'), 'Batidas iguais, no andamento de antes e depois do trecho'), b('Dobro', () => poe(R.dobra(l, onde())), 'O dobro de batidas'), b('Metade', () => poe(R.metade(l, onde())), 'Metade das batidas'), comp);
-      if (pulso().auto) pe.append(b('Voltar ao original', () => poe(pulso().auto, 'Voltei às batidas que o app achou.', { auto: null }), 'As batidas que o app achou, sem as suas correções', 'texto')); acoes.children[4].hidden = tudo; frase.textContent = diz || (tudo ? 'O que você tocar aqui vale para a música inteira.' : 'Arraste as alças para escolher o trecho. Toque em uma batida para acertar só ela.');
+      const ouvir = b(app.tocando() ? 'Parar' : 'Ouvir', () => { if (app.tocando()) app.pausa(); else { app.liga(); if (!tudo) app.vaiPara(trecho[0] - 1); app.toca(); } setTimeout(pinta); }, 'Ouvir com o metrônomo'); ouvir.dataset.f = 'ouvir'; const ia = b('Corrigir com IA', () => comIA(true), 'A IA ouve a música inteira e corrige as falhas', 'pil forte comIA'); ia.innerHTML = `${FAISCA}<span>Corrigir com IA</span>`;
+      acoes.append(escolhe, ouvir, ia, ...tudo ? [] : [b('IA só neste trecho', () => comIA(false), 'A IA ouve e corrige só o trecho escolhido')], b('Bater junto', comecaBater, 'Você marca o tempo com a música tocando'), ...tudo ? [] : [b('Por igual', () => poe(R.igual(l, onde()), 'Batidas todas do mesmo tamanho.'), 'Batidas iguais, no andamento de antes e depois do trecho')], b('Dobro', () => poe(R.dobra(l, onde())), 'O dobro de batidas'), b('Metade', () => poe(R.metade(l, onde())), 'Metade das batidas'), comp);
+      if (pulso().auto) pe.append(b('Voltar ao original', () => poe(pulso().auto, 'Voltei às batidas que o app achou.', { auto: null }), 'As batidas que o app achou, sem as suas correções', 'texto')); frase.textContent = diz || (tudo ? 'O que você tocar aqui vale para a música inteira.' : 'Arraste as alças para escolher o trecho. Toque em uma batida para acertar só ela.');
     }
     frase.setAttribute('role', 'status'); const zoom = cria('div', '', 'zoom'), k = VISTAS.indexOf(vista), z = n => { const m = app.tocando() ? app.agora() : quanto + vista / 2; vista = VISTAS[n]; mostra(m, m); pinta(); }, menos = b('−', () => z(k + 1), 'Ver de longe', ''), mais = b('+', () => z(k - 1), 'Ver de perto', ''); menos.disabled = k === VISTAS.length - 1; mais.disabled = !k; zoom.append(menos, mais); quadro.replaceChildren(tela, zoom);
     el.replaceChildren(topo, quadro, acoes, pe); if (ocupada !== null) contaOuvindo(); if (foco) [...el.querySelectorAll('[data-f]')].find(x => x.dataset.f === foco && !x.disabled)?.focus({ preventScroll: true }); risca(); app.mostraTrecho(tudo ? null : trecho);
   }
-  const contaOuvindo = () => { const p = el.querySelector('.diz'); if (p) p.textContent = `Ouvindo ${tudo ? 'a música inteira' : 'o trecho'} de novo: ${Math.round(ocupada * 100)}%`; };
+  const contaOuvindo = () => { const p = el.querySelector('.diz'); if (p) p.textContent = `A IA está ouvindo ${inteira ? 'a música inteira' : 'o trecho'}: ${Math.round(ocupada * 100)}%. Deixe esta tela aberta.`; const f = el.querySelector('.comIA span'); if (f) f.textContent = `Ouvindo: ${Math.round(ocupada * 100)}%`; };
   const segue = () => { const t = lista()[sel][0]; if (t < quanto + vista * .1 || t > quanto + vista * .9) mostra(t, t); };
   function risca() {
     if (!el) return; const W = tela.clientWidth, H = ALTO, q = devicePixelRatio || 1; if (!W) return; if (tela.width !== Math.round(W * q)) { tela.width = Math.round(W * q); tela.height = H * q; } const g = tela.getContext('2d'), css = getComputedStyle(tela), cor = n => css.getPropertyValue(n).trim(), x = t => (t - quanto) / vista * W, l = lista(), nums = R.numeros(l), meioY = TOPO + (H - TOPO - PE) / 2, A = (H - TOPO - PE) / 2 - 2; g.setTransform(q, 0, 0, q, 0, 0); g.clearRect(0, 0, W, H);

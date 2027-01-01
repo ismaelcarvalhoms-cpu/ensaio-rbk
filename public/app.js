@@ -528,10 +528,12 @@ function pintaMarcas() {
    Cada uma é [hora, código, 1 se o app ficou em dúvida, e aí a voz não fala até alguém confirmar]. Na tela e na fala vale o começo de compasso mais perto ou, se a pessoa já acertou, a batida mais perto:
    assim elas andam junto quando o metrônomo é corrigido */
 const CURTO = { intro: 'Intro', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
-const partesAgora = () => { const l = [], onde = ult.minhasPartes ? noTempo : noCompasso; for (const [t, qual, duvida, conta] of ult.partes || []) { const h = onde(ult.pulso.lista, t); if (l.at(-1)?.[0] === h) l.pop(); l.push(parteCom(h, qual, duvida, conta)); } return l; };
+let partesFeitas = {}; // o editor pede as partes a cada quadro: a conta só é refeita quando a música, as partes ou as batidas mudam
+const partesAgora = () => { const f = partesFeitas, { partes, minhasPartes, pulso: { lista } } = ult; if (f.partes === partes && f.lista === lista && f.minhas === minhasPartes && f.l) return f.l;
+  const l = [], onde = minhasPartes ? noTempo : noCompasso; for (const [t, qual, duvida, conta] of partes || []) { const h = onde(lista, t); if (l.at(-1)?.[0] === h) l.pop(); l.push(parteCom(h, qual, duvida, conta)); } partesFeitas = { partes, lista, minhas: minhasPartes, l }; return l; };
 const nomeParte = c => PARTES[c] || MAIS[c] || ult?.falasMinhas?.[c]?.nome || 'Parte';
 const largura = new ResizeObserver(() => { if (marcas.guia) pintaPartes(); });
-function poePartes(l) { const m = busca(ult.id); if (!m) return; anota({ ...m, partes: l.length ? l : undefined, minhasPartes: 1, semPartes: undefined, salva: 0 }); ult = busca(ult.id); pintaPartes(); pintaLista(); if (guia) falasProntas(); if (tocando) { zeraClique(); marcaTempo(); } }
+function poePartes(l) { const m = busca(ult.id); if (!m) return; anota({ ...m, partes: l.length ? l : undefined, minhasPartes: 1, semPartes: undefined, salva: 0 }); ult = busca(ult.id); if (!editor.aberta()) { pintaPartes(); pintaLista(); } if (guia) falasProntas(); if (tocando) { zeraClique(); marcaTempo(); } }
 function pintaPartes() {
   tela.pintaPartes();
   if (!marcas.guia) return; const [, regua] = marcas.guia.children, l = partesAgora(), larga = regua.clientWidth, b = marcas.guia.querySelector('.isola'), faltam = l.filter(p => p[2]).length, acha = !l.length && achando.has(ult.id);
@@ -1188,7 +1190,7 @@ function pintaTudo(s, pronto) {
 }
 const vaiPara = v => naSala() ? void sala.toque({ pos: Math.max(0, Math.min(acaba() - .1, Math.max(comeca(), v)) - deSala()) }) : poeEm(v); // na sala, o ponto muda para todos
 function poeEm(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
-  $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); else noFundo?.mudou(); }
+  if (!editor.aberta()) { $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); } if (ia) toca(); else noFundo?.mudou(); }
 const saida = id => MARCAS[id] ? estalo : id === 'bateria' ? tambor : mesa;
 function ligaSom() {
   if (ctx) return;
@@ -1310,13 +1312,13 @@ const comCompasso = () => ult?.pulso?.lista?.length;
 let olhando = null; const arquivos = async id => { const pasta = await pastaDe(id), a = {}; for (const f in NOMES) a[f] = await (await pasta.getFileHandle(f + '.wav')).getFile(); return a; };
 const desenhoAgora = async () => (await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), desenho: true })).desenho;
 const editor = editaGuia({ cria, botao, app: {
-  partes: () => partesAgora(), grava: l => poePartes(l), lista: () => ult.pulso.lista, compasso: () => 60 / ult.pulso.bpm * (ult.pulso.tempos || 4), passo: () => 60 / ult.pulso.bpm, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => { ligadas.guia = true; toca(); }, pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba,
-  relogio: noRelogio, emSegundos: t => emSegundos(Math.max(0, t - comeca())), nome: nomeParte, minhas: () => !!ult.minhasPartes, meusNomes: () => Object.entries(ult.falasMinhas || {}).map(([k, f]) => [k, f.nome]), procura: () => procura(ult.id), falaNome, pedeIA, achando: () => achando.has(ult.id), acha: () => acha(ult.id, true), desenho: desenhoAgora, fechou: () => marcas.guia?.querySelector('.isola')?.focus({ preventScroll: true }),
+  partes: () => partesAgora(), grava: l => poePartes(l), lista: () => ult.pulso.lista, compasso: () => 60 / ult.pulso.bpm * (ult.pulso.tempos || 4), passo: () => 60 / ult.pulso.bpm, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => { ligadas.guia = true; if (naSala()) tocaOuPausa(true); else toca(); }, pausa: () => { if (naSala()) return tocaOuPausa(false); espera = false; pausa(); }, vaiPara: t => vaiPara(t), comeca, acaba,
+  relogio: noRelogio, emSegundos: t => emSegundos(Math.max(0, t - comeca())), nome: nomeParte, minhas: () => !!ult.minhasPartes, meusNomes: () => Object.entries(ult.falasMinhas || {}).map(([k, f]) => [k, f.nome]), procura: () => procura(ult.id), falaNome, pedeIA, achando: () => achando.has(ult.id), acha: () => acha(ult.id, true), desenho: desenhoAgora, fechou: () => { const t = agora(); mostraHora(t); naHora = -1; segueCifra(t); pintaAjuste(); pintaPartes(); pintaLista(); marcas.guia?.querySelector('.isola')?.focus({ preventScroll: true }); },
   repete: k => { const [a, z] = trechoDe(k); return laco?.length === 2 && Math.abs(laco[0] - a) < .05 && Math.abs(laco[1] - z) < .05; }, repetir: k => { laco = k < 0 ? null : trechoDe(k); contaLaco(); if (laco) { vaiPara(laco[0]); if (!tocando) toca(); } } } });
 const revisao = mesaMetronomo({ cria, botao, painel: $('.toca'), app: {
   pulso: () => ult.pulso, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => toca(), pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba, emSegundos: t => emSegundos(t - comeca()), cala: sim => { mudoClique = sim; if (ctx) volumes(); }, liga: () => { ligadas.metro = true; },
   grava: pulso => { const m = busca(ult.id); if (!m) return; anota({ ...m, pulso: { ...pulso, mao: !!pulso.auto }, salva: 0 }); ult = busca(ult.id); contaPulso(); pintaLista(); contaMix(); if (tocando) { zeraClique(); marcaTempo(); } },
-  ouve: async (trecho, anda) => { const d = await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), trecho, jeito: trecho ? { passo: 60 / andamento(ult.pulso.lista), tempos: tempos(ult.pulso.lista) } : { bpm: bpmDoRepertorio(ult) } }, anda); if (d.erro) console.warn(d.erro); return d.pulso; },
+  ouve: async (trecho, anda) => { const arqs = await arquivos(ult.id), roda = simples => ajuda('marca.js', { type: 'module' }, { arqs, trecho, fundo: true, simples, jeito: { tempos: tempos(ult.pulso.lista), ...!trecho && !daPessoa(ult.pulso) && bpmDoRepertorio(ult) ? { bpm: bpmDoRepertorio(ult) } : { passo: 60 / andamento(ult.pulso.lista) } } }, anda); let d = await roda(false); if (d.erro) { console.warn(d.erro); d = await roda(true); } if (d.erro) console.warn(d.erro); return d.pulso; },
   desenho: desenhoAgora, mostraTrecho: t => { olhando = t && [...t]; pintaRevisa(); }, fechou: () => { pintaRevisa(); marcas.metro?.querySelector('.isola')?.focus({ preventScroll: true }); } } });
 function pintaRevisa() {
   if (!marcas.metro) return revisao.fecha(); const li = marcas.metro, onda = li.children[1], d = ult.pulso.duvida || [], aberta = revisao.aberta(), em = t => `${(Math.max(0, Math.min(1, noDesenho(t))) * 100).toFixed(2)}%`, pinta = (cor, [a, z]) => `linear-gradient(90deg,#0000 ${em(a)},${cor} 0 calc(${em(z)} + 2px),#0000 0)`;
@@ -1355,7 +1357,7 @@ async function toca() {
 // A música andando. Fora da tela, quem chama é o fundo.js, e nada é desenhado
 function passo() {
   if (!tocando) return;
-  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(), ve = naSala() ? Math.max(comeca(), t - demora() * vel) : t; /* na sala, a tela mostra o que se ouve agora, e fica igual em aparelhos de som mais lento */ if (!document.hidden) { if (!arrasta) { $('#tempo').value = ve; $('#hora').textContent = noRelogio(ve); poeAgulha(ve); } segueCifra(ve); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
+  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(), ve = naSala() ? Math.max(comeca(), t - demora() * vel) : t; /* na sala, a tela mostra o que se ouve agora, e fica igual em aparelhos de som mais lento */ if (!document.hidden && !editor.aberta()) { if (!arrasta) { $('#tempo').value = ve; $('#hora').textContent = noRelogio(ve); poeAgulha(ve); } segueCifra(ve); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa. Com o editor da voz guia aberto, a tela de trás fica parada: desenhar as duas engasgava o celular
   if (laco?.length === 2 && t >= laco[1]) return poeEm(laco[0]);
   if (t >= acaba() - .005) { pausa(); pos = comeca(); noFundo.mudou(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
 }

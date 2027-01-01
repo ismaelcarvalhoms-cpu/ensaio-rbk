@@ -44,6 +44,25 @@ export async function escuta({ n, x }, roda, anda = () => {}) {
   return { b, u };
 }
 
+/* "Corrigir com IA": a mesma música ouvida de mais de um jeito (inteira, só bateria e baixo, sem a voz) vira uma escuta só. Em cada trecho pesa mais o jeito que ouviu as batidas com mais certeza:
+   onde a bateria cala, valem os outros; onde a voz atrapalha, vale o que ficou sem ela. ouvidas: [{ b, u }], todas do mesmo tamanho */
+export function junta(ouvidas) {
+  if (ouvidas.length < 2) return ouvidas[0]; const n = ouvidas[0].b.length, S = Math.ceil(n / FPS), pesos = ouvidas.map(({ b }) => {
+    const s = Float64Array.from({ length: S }, (_, k) => { let m = -20; for (let i = k * FPS; i < Math.min(n, (k + 1) * FPS); i++) if (b[i] > m) m = b[i]; return 1 / (1 + Math.exp(-m)); }); // a batida mais certa de cada segundo
+    return s.map((_, k) => { let t = 0, q = 0; for (let j = Math.max(0, k - 3); j <= Math.min(S - 1, k + 3); j++) { t += s[j]; q++; } return (t / q) ** 2 + 1e-3; });
+  });
+  const b = new Float32Array(n), u = new Float32Array(n), corta = v => Math.max(-8, Math.min(8, v)); for (let i = 0; i < n; i++) { const k = i / FPS | 0; let t = 0; ouvidas.forEach((o, j) => { const p = pesos[j][k]; b[i] += p * corta(o.b[i]); u[i] += p * corta(o.u[i]); t += p; }); b[i] /= t; u[i] /= t; }
+  return { b, u };
+}
+/* Batidas incertas entre duas certas ficam todas do mesmo tamanho, se o espaço entre elas cabe no passo da música. Um buraco comprido continua marcado para a pessoa conferir.
+   l: [{ t, c }], a hora e a certeza */
+export function alisa(l) {
+  const sai = [], passos = l.slice(1).map((p, i) => p.t - l[i].t); for (let i = 0; i < l.length; i++) {
+    sai.push(l[i]); if (l[i].c < .6) continue; let j = i + 1; while (j < l.length && l[j].c < .6) j++; if (j >= l.length || j === i + 1) continue;
+    const perto = [...passos.slice(Math.max(0, i - 12), i), ...passos.slice(j, j + 12)]; if (perto.length < 4) continue; const p = meio(perto), vao = l[j].t - l[i].t, n = Math.round(vao / p); if (n < 1 || Math.abs(vao / n / p - 1) > .06) continue;
+    for (let q = 1; q < n; q++) sai.push({ t: l[i].t + vao * q / n, c: n > 9 ? .3 : .5 }); i = j - 1;
+  } return sai;
+}
 const meio = l => { const s = [...l].sort((a, b) => a - b); return s[s.length >> 1]; };
 const prende = (v, a, b) => Math.min(b, Math.max(a, v)), certo = v => 1 / (1 + Math.exp(-v));
 // Os lugares onde pode haver batida: cada topo da força, com a hora mais fina que a coluna de 20 milésimos
@@ -92,7 +111,7 @@ export function compassos(l, u, tempos = 0) {
 /* O pulso da música: { bpm, tempos, lista: [[hora, 1 no tempo forte]], duvida: [[começo, fim]] }. ate: até onde há som, em segundos. duvida: os trechos que vale a pena conferir.
    jeito: { bpm } do repertório, se houver, ou { passo, tempos } da música, quando só um trecho dela é ouvido de novo, para ele não trocar de pulsação */
 export function pulsa({ b, u }, ate = Infinity, jeito = {}) {
-  return monta(caminho(topos(b).filter(p => p.t <= ate), Math.min(ate, b.length / FPS), jeito), u, jeito.tempos);
+  const l = caminho(topos(b).filter(p => p.t <= ate), Math.min(ate, b.length / FPS), jeito); return monta(jeito.alisa ? alisa(l) : l, u, jeito.tempos);
 }
 function monta(l, u, tempos) {
   if (l.length < 8) return null; const { um, c } = compassos(l, u, tempos), bpm = 60 / meio(l.slice(1).map((p, i) => p.t - l[i].t));
