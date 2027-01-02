@@ -160,6 +160,7 @@ const doDono = {
   },
   async pessoa(q, x, c, s) { const g = Object.hasOwn(s.gente, x.quem || '') && s.gente[x.quem]; if (!g || manda(s, g) || !PODERES.includes(x.qual) || typeof x.sim !== 'boolean') return erro('pedido'); const k = g.p || x.quem; await grava(c, poe(c, `p:${k}`, { ...x.qual === 'musicas' && { poe: podeQue(s, g, x.quem).poe }, ...inteira(s.excecoes[k]), [x.qual]: x.sim })); },
   async juntas(q, x, c, s) { if (typeof x.sim !== 'boolean') return erro('pedido'); await grava(c, poe(c, 'info', { ...s.info, juntas: x.sim })); },
+  async renomeia(q, x, c, s) { const nome = texto(x.nome, 40); if (!nome) return erro('nomesala'); await grava(c, poe(c, 'info', { ...s.info, nome })); },
   async tema(q, x, c, s) { if (!TEMAS.includes(x.tema)) return erro('pedido'); await grava(c, poe(c, 'info', { ...s.info, tema: x.tema })); },
   // Ninguém tira o ADM nem quem criou
   async tiraGente(q, x, c, s, eu, id) { const g = s.gente[x.quem]; if (!g || x.quem === id || g.p !== eu.p && manda(s, g)) return erro('pedido'); const ids = g.p && g.p !== s.info.dono ? Object.keys(s.gente).filter(k => s.gente[k].p === g.p) : [x.quem]; await grava(c, ['HDEL', `gente:${c}`, ...ids], ['HDEL', `sp:${c}`, ...ids], ['HDEL', `av:${c}`, ...ids], ...g.p && g.p !== s.info.dono ? [poe(c, `x:${g.p}`, 1), ['HDEL', `salas:${g.p}`, c]] : []); },

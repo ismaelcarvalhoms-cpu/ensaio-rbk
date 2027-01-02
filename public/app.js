@@ -532,7 +532,7 @@ function pintaMarcas() {
 /* As partes da música aparecem na trilha da voz guia. O app acha sozinho (acha, mais abaixo); tocar na trilha abre o editor em tela cheia (editaguia.js).
    Cada uma é [hora, código, 1 se o app ficou em dúvida, e aí a voz não fala até alguém confirmar]. Na tela e na fala vale o começo de compasso mais perto ou, se a pessoa já acertou, a batida mais perto:
    assim elas andam junto quando o metrônomo é corrigido */
-const CURTO = { intro: 'Intro', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
+const CURTO = { finaliza: 'Fim', intro: 'Intro', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
 let partesFeitas = {}; // o editor pede as partes a cada quadro: a conta só é refeita quando a música, as partes ou as batidas mudam
 const partesAgora = () => { const f = partesFeitas, { partes, minhasPartes, pulso: { lista } } = ult; if (f.partes === partes && f.lista === lista && f.minhas === minhasPartes && f.l) return f.l;
   const l = [], onde = minhasPartes ? noTempo : noCompasso; for (const [t, qual, duvida, conta] of partes || []) { const h = onde(lista, t); if (l.at(-1)?.[0] === h) l.pop(); l.push(parteCom(h, qual, duvida, conta)); } partesFeitas = { partes, lista, minhas: minhasPartes, l }; return l; };

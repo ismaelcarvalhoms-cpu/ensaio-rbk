@@ -2,7 +2,7 @@
    As folhas pegam emprestados os controles da própria linha (ganho, lado, destaque, baixar) e devolvem ao fechar: é sempre o mesmo botão, com o mesmo estado */
 import { icone } from './pista.js';
 const cria = (tag, texto, classe) => Object.assign(document.createElement(tag), texto ? { textContent: texto } : {}, classe ? { className: classe } : {});
-const NOMES = { intro: 'Intro', verso: 'Verso', pre: 'Pré-refrão', refrao: 'Refrão', ponte: 'Ponte', solo: 'Solo', instrumental: 'Instrumental', final: 'Final' }, CURTOS = { intro: 'Int', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
+const NOMES = { intro: 'Intro', verso: 'Verso', pre: 'Pré-refrão', refrao: 'Refrão', ponte: 'Ponte', solo: 'Solo', instrumental: 'Instrumental', final: 'Final' }, CURTOS = { finaliza: 'Fim', intro: 'Int', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
 /* Os trechos da barra: [começo, fim, nome, código], do começo ao fim da música, sem buraco. partes: [[hora, código], ...] */
 export function trechos(partes, ini, fim, nome = k => NOMES[k] || k) {
   const l = partes.filter((p, i) => p[0] < fim && (partes[i + 1]?.[0] ?? fim) > ini); if (!l.length) return [[ini, fim, '', '']];
