@@ -7,7 +7,7 @@ import { ANDROID, voltar } from './volta.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
-import { leLink, noCaminho, achaDesvio, SemLink, noPc, paraZap } from './envia.js';
+import { leLink, noCaminho, achaDesvio, SemLink, noPc, paraZap, aquece } from './envia.js';
 import { destranca } from './sigilo.js';
 import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink, fazPrivado } from './remessa.js';
 import { sobeJunto } from './limpa.js';
@@ -971,10 +971,10 @@ const diasPara = t => { const d = Math.max(1, Math.ceil((t - Date.now()) / DIA))
 function pintaEnvio(diz = '') {
   const { link, falhou, feito, ate } = envio; $('#enviaTitulo').textContent = link ? 'Tudo pronto' : falhou ? 'Não deu para enviar' : 'Preparando o envio';
   const comGif = !!link && !!cardGif && !envio.recusou;
-  $('#enviaDiz').textContent = diz || (comGif ? `Vão juntos o card animado, a mensagem e o link, que vale até ${diaMes(ate)}.` : link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie. O link vale até ${diaMes(ate)}.` : falhou ? `${falhou}${ult?.id === envio.id && !$('#ouve').hidden ? ' Se quiser mandar só o áudio, use Baixar.' : ''}` : 'Preparando as trilhas');
+  $('#enviaDiz').textContent = diz || (comGif ? `Vão juntos o card animado, a mensagem e o link, que vale até ${diaMes(ate)}.` : link ? `No WhatsApp, espere este card aparecer em cima do texto e só então envie.${podeCopiar() ? ' Se ele não aparecer, volte aqui, copie o card e cole na conversa com Ctrl+V.' : ''} O link vale até ${diaMes(ate)}.` : falhou ? `${falhou}${ult?.id === envio.id && !$('#ouve').hidden ? ' Se quiser mandar só o áudio, use Baixar.' : ''}` : 'Preparando as trilhas');
   $('#enviaCard').hidden = !link; $('#enviaZap').hidden = !link || comGif; $('#enviaSobre').hidden = !!link;
   if (link) { $('#enviaZap').href = paraZap(convite(envio)); $('#enviaCard b').textContent = nomeDoArquivo(busca(envio.id), envio.fim); const img = $('#enviaCard img'), src = comGif ? cardGif.url : 'marca/capa-pistas.jpg'; if (img.getAttribute('src') !== src) img.src = src; }
-  $('#enviaVai').hidden = link ? !navigator.share || noPc() : !falhou; $('#enviaVai').classList.toggle('claro', !!link && !comGif); $('#enviaVai').textContent = comGif ? 'Enviar' : link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
+  $('#enviaVai').hidden = link ? !podeCopiar() && (!navigator.share || noPc()) : !falhou; $('#enviaVai').classList.toggle('claro', !!link && !comGif); $('#enviaVai').textContent = comGif ? 'Enviar' : link && podeCopiar() ? 'Copiar o card' : link ? 'Enviar por outro app' : 'Tentar de novo'; $('#enviaSai').textContent = link || falhou ? 'Fechar' : 'Cancelar';
   $('#enviaAnda').hidden = !!link || !!falhou; if (feito == null) $('#enviaAnda').removeAttribute('value'); else $('#enviaAnda').value = feito;
 }
 /* As trilhas são preparadas em silêncio, com poucos ajudantes, assim que a música abre. No toque em Enviar, se ainda faltar, entram todos e a letra espera.
@@ -998,7 +998,7 @@ async function preparaLink(e) {
     Object.assign(e, await fazLink({ mix, fim, signal: e.corta.signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id), antes: () => descobre(id),
       subiu: nuvem => { if (busca(id)) anota({ ...busca(id), nuvem }); if (ult?.id === id) ult = busca(id) || ult; }, passo: (diz, feito) => { const vem = feito === 0 && onde(id).longe; e.feito = vem ? null : feito; if (envio === e) pintaEnvio(vem ? 'Baixando a música do seu Google Drive' : diz); } }));
   } catch (x) { if (x.name === 'AbortError') return; console.warn(x); e.falhou = x instanceof SemLink || x instanceof Aviso ? x.message : onde(id).longe ? semSom(x).message : 'Não consegui preparar as trilhas.'; }
-  if (e.link) await Promise.race([gif, new Promise(ok => setTimeout(ok, 6000))]); if (envio === e) pintaEnvio();
+  if (e.link) await Promise.all([aquece(e.link), Promise.race([gif, new Promise(ok => setTimeout(ok, 6000))])]); if (envio === e) pintaEnvio();
 }
 // A mensagem que a pessoa recebe. O símbolo acompanha o instrumento que está na frente; o asterisco é o negrito do WhatsApp
 const SIMBOLO = { voz: '🎤', bateria: '🥁', baixo: '🎸', guitarra: '🎸', piano: '🎹' };
@@ -1018,7 +1018,14 @@ function manda() {
   const e = envio, comGif = !!cardGif && !e.recusou;
   navigator.share({ ...comGif && { files: [cardGif] }, text: convite(e) }).then(() => { if (envio === e) $('#envia').close(); }, x => { if (x.name === 'AbortError') return; console.warn(x); if (envio !== e) return; if (comGif) e.recusou = true; pintaEnvio(comGif ? 'Este aparelho não deixou mandar o card animado. Envie só com o link.' : 'Não consegui abrir o envio. Toque de novo.'); });
 }
-$('#enviaVai').onclick = () => envio.link ? manda() : preparaLink(envio);
+/* No computador, a saída para quando o WhatsApp não monta o card: a imagem vai para a área de transferência. O navegador só copia imagem parada, em PNG */
+const podeCopiar = () => noPc() && !!navigator.clipboard?.write && !!globalThis.ClipboardItem;
+const cardPng = async () => { const i = new Image(); i.src = 'marca/capa-pistas.jpg'; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); return new Promise((ok, nao) => c.toBlob(b => b ? ok(b) : nao(new Error('sem imagem')), 'image/png')); };
+function copiaCard() {
+  const e = envio, diz = t => { if (envio === e) pintaEnvio(t); };
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': cardPng() })]).then(() => diz('Card copiado. Na conversa do WhatsApp, cole com Ctrl+V e envie.'), x => { console.warn(x); diz('Não consegui copiar o card. Toque de novo.'); });
+}
+$('#enviaVai').onclick = () => !envio.link ? preparaLink(envio) : podeCopiar() ? copiaCard() : manda();
 $('#enviaSai').onclick = () => $('#envia').close(); $('#envia').onclose = () => { envio?.corta.abort(); envio = null; semPressa(); };
 async function enviaMusica(m, mix) {
   const n = await nomeiaMix('Enviar a música', 'Enviar', m, mix); if (!n || envio || !busca(n.id)) return semPressa();

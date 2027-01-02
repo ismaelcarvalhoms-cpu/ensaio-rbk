@@ -28,3 +28,10 @@ test('a página do link leva a abertura escolhida, e não trava se o banco falha
     globalThis.fetch = async () => { throw new Error('fora'); }; const p = await pega(); assert.ok(!p.includes('ensaio-abertura')); assert.ok(p.includes('location.replace(')); assert.ok(p.includes('visibility:hidden;animation:demorou 0s 5s forwards'));
   } finally { globalThis.fetch = antes; delete process.env.DATABASE_URL; }
 });
+test('o card do link sai mesmo quando o armazenamento não responde', async () => {
+  const { GET } = await import('../api/m.js'), antes = globalThis.fetch; process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_LojaTeste_segredo';
+  try {
+    globalThis.fetch = (u, o) => new Promise((ok, nao) => { const t = setTimeout(ok, 9000, new Response('', { status: 500 })); o.signal.addEventListener('abort', () => { clearTimeout(t); nao(o.signal.reason); }); });
+    const t0 = Date.now(), r = await GET(new Request('https://x/api/m?c=AAAAAAAAAAAA', { headers: { host: 'x' } })), p = await r.text(); assert.ok(Date.now() - t0 < 4000); assert.equal(r.headers.get('cache-control'), 'no-store'); assert.ok(p.includes('og:image" content="https://x/marca/capa-pistas.jpg'));
+  } finally { globalThis.fetch = antes; delete process.env.BLOB_READ_WRITE_TOKEN; }
+});

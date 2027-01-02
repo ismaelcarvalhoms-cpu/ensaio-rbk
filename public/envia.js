@@ -23,6 +23,9 @@ export async function sobe(arquivo, { para, cabecalhos }, anda, signal) {
 }
 export const criaLink = async (x, signal) => `${location.origin}/api/m?c=${(await pede(x, signal)).codigo}`;
 
+// Abre o link e a imagem dele uma vez, para os dois já estarem prontos na Vercel quando o WhatsApp for montar o card. Se falhar ou demorar, o envio segue
+export const aquece = link => Promise.race([Promise.allSettled([link, '/marca/capa-pistas.jpg'].map(u => fetch(u, { cache: 'reload' }).then(r => r.arrayBuffer()))), new Promise(ok => setTimeout(ok, 5000))]);
+
 export async function leLink(codigo) {
   let r; try { r = await fetch(`/api/m?dados=1&c=${encodeURIComponent(codigo)}`); } catch { throw new SemLink('Sem internet para abrir o link. Toque nele de novo.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new SemLink(DIZ[j.erro] || 'Não consegui abrir o link agora. Toque nele de novo.'); return j;
