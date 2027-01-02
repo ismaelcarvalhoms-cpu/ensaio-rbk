@@ -23,8 +23,18 @@ export class Modula {
 }
 export const modula = async canais => { const w = await Peca(); w._main(); return new Modula(w, canais); };
 
-// Dentro do aparelho de som do navegador, ao vivo: o som entra e sai no mesmo passo, só o tom muda. Recebe quantas vezes o tom sobe e responde o atraso, em segundos
+/* Devolve uma função que recebe [esq, dir] e dá o som no tom e na velocidade pedidos, já sem o atraso da peça. antes: quanto mais tirar do começo, em amostras que saem */
+export async function muda(semitons, vel, antes = 0) {
+  const m = await modula(2), le = 2 ** (semitons / 12); m.ajusta(le / vel, le); let fora = Math.round(m.atraso + antes);
+  return som => {
+    const sai = [[], []]; for (let i = 0; i < som[0].length; i += 1024) { const n = Math.min(1024, som[0].length - i); m.poe(som.map(x => x.subarray(i, i + n)), n); const p = m.pronto, l = [new Float32Array(p), new Float32Array(p)]; m.tira(l, p); const pula = Math.min(fora, p); fora -= pula; l.forEach((x, c) => sai[c].push(x.subarray(pula))); }
+    return sai.map(l => { const y = new Float32Array(l.reduce((s, p) => s + p.length, 0)); let k = 0; for (const p of l) { y.set(p, k); k += p.length; } return y; });
+  };
+}
+
+// Dentro do aparelho de som do navegador, ao vivo: o som entra e sai no mesmo passo, só o tom muda. Recebe quantas vezes o tom sobe e responde o atraso, em segundos.
+// 'dorme': com o app fora da tela o som vem pronto, e a peça para de gastar o celular, meio segundo depois, já sem resto de som dentro. 'acorda' desfaz
 if (typeof AudioWorkletProcessor === 'function') registerProcessor('ensaio-tom', class extends AudioWorkletProcessor {
-  constructor() { super(); modula(2).then(m => { this.m = m; this.port.onmessage = ({ data: s }) => { m.ajusta(s, s); this.port.postMessage(m.atraso / TAXA_TOM); }; this.port.postMessage('pronto'); }); }
-  process([e], [s]) { const m = this.m; if (!m) return true; m.poe(e, 128); if (m.pronto >= 128) m.tira(s, 128); return true; }
+  constructor() { super(); this.falta = Infinity; modula(2).then(m => { this.m = m; this.port.onmessage = ({ data: s }) => { this.falta = s === 'dorme' ? 172 : Infinity; if (typeof s === 'string') return; m.ajusta(s, s); this.port.postMessage(m.atraso / TAXA_TOM); }; this.port.postMessage('pronto'); }); }
+  process([e], [s]) { const m = this.m; if (!m || this.falta <= 0) return true; this.falta--; m.poe(e, 128); if (m.pronto >= 128) m.tira(s, 128); return true; }
 });

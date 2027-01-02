@@ -17,8 +17,8 @@
 /* O que dá para fazer: cada caminho é uma pista */
 #acoes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:22px}.convidado #acoes{display:none}
 #acoes>:is(label,a){--c:var(--forte);display:flex;align-items:center;gap:11px;min-height:56px;padding:8px 14px;border-radius:5px;background:color-mix(in srgb,var(--c) 14%,var(--fundo));color:var(--tinta);text-decoration:none;cursor:pointer;line-height:1.2}#acoes svg{width:24px;height:24px;color:var(--c)}#acoes b{font-weight:640;font-size:15.500px}
-#acoes #separa{grid-column:1/-1;min-height:64px;padding:8px 18px;border-radius:14px 14px 5px 5px;background:var(--acao);color:var(--sobre)}#separa svg{width:28px;height:28px;color:inherit;stroke-width:2.400}#separa span{display:block}#acoes #separa b{display:block;font-size:18px;letter-spacing:-.01em}#escolhe #separa small{display:block;color:inherit;font-size:14px}
-#acoes #repertorios{--c:#00805d;border-bottom-left-radius:14px}#acoes #traz{--c:#8a3ffc;border-bottom-right-radius:14px}[data-tema=escuro] #acoes #repertorios{--c:#3ed3a4}[data-tema=escuro] #acoes #traz{--c:#b98aff}
+#acoes #separa{grid-column:1/-1;min-height:64px;padding:8px 18px;border-radius:18px 18px 6px 6px;background:var(--acao);color:var(--sobre)}#separa svg{width:28px;height:28px;color:inherit;stroke-width:2.400}#separa span{display:block}#acoes #separa b{display:block;font-size:18px;letter-spacing:-.01em}#escolhe #separa small{display:block;color:inherit;font-size:14px}
+#acoes #repertorios{--c:#00805d;border-bottom-left-radius:18px}#acoes #traz{--c:#8a3ffc;border-bottom-right-radius:18px}[data-tema=escuro] #acoes #repertorios{--c:#3ed3a4}[data-tema=escuro] #acoes #traz{--c:#b98aff}
 #acoes>a:active,#acoes>label:active{transform:scale(.985)}@media(hover:hover){#acoes>:is(label,a):hover{filter:brightness(1.05)}}
 
 /* O Drive em uma linha só; aberto, só para quem ainda não ligou */

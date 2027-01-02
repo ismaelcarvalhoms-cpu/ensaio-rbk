@@ -3,11 +3,13 @@ import { TIPOS } from './acordes.js';
 import { leFaixa, leNoTempo, pastaDe, cabecalhoWav } from './faixa.js';
 import { SAFARI } from './motor.js';
 import { tocaNoFundo } from './fundo.js';
+import { ANDROID, voltar } from './volta.js';
 import { audioDoVideo } from './video.js';
 import { abreZip } from './zip.js';
 import { primeiroNome, leNome, noCatalogo, etiquetas, etiqueta, nomeDoArquivo, paraArquivo } from './nome.js';
 import { leLink, noCaminho, achaDesvio, SemLink, noPc, paraZap } from './envia.js';
-import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink } from './remessa.js';
+import { destranca } from './sigilo.js';
+import { PRAZO, PEDACO, ANTES, TODOS, durou, jaSubiu, paraFora, prepara, fazLink, fazPrivado } from './remessa.js';
 import { sobeJunto } from './limpa.js';
 import { matriz } from './lado.js';
 import { PARTES, MAIS, CONTAS, parteCom, roteiro, noCompasso, noTempo, abreFala, abreFalas } from './guia.js';
@@ -15,9 +17,16 @@ import { editaGuia, TESOURA } from './editaguia.js';
 import { mesa as mesaMetronomo } from './mesa.js';
 import { daPessoa, andamento, tempos } from './revisa.js';
 import { firma, VERSAO } from './compasso.js';
-import { registra, fazendo, convidado, demonstracao } from './acesso.js';
+import { registra, fazendo, convidado, demonstracao, quemSou, podeEntrar, entrar, temPortal, pede as pedeAcesso, explica } from './acesso.js';
+import { salaDeEnsaio, posicao } from './sala.js';
+import { telaMusica, larguraDoAcorde, DESENHO } from './telamusica.js';
+import { icone as desenhoPista } from './pista.js';
+import { linhasDaFicha, desenhaLinha, meiosAteOSom, temposDaFicha, rotaDaFicha, andaTom } from './fichacifra.js';
+import { onde as ondeNaFolha, quando as quandoNaFolha, gravacoes } from './anda.js';
+import { soLetra } from './folhatexto.js';
+import { tomDaCifra, semTom as numeroDaNota, raiz as notaDoTom } from './cifrada.js';
 import { abreMicrofone } from './grava.js';
-import { naInternet, soOuvida, corrige, comCifra, emTexto } from './letra.js';
+import { naInternet, escolhe as escolheLetra, soOuvida, corrige, comCifra, emTexto } from './letra.js';
 import { editaLetra } from './editaletra.js';
 import { folhaDaMusica } from './folhamusica.js';
 import { decodifica, desembrulha, pacotesDe, temFaixas, pacote, aperta, solta as soltaFaixas, tiraPacote, abreFaixas, traz, temCofre, metades, esqueceMetades, paraDescidas } from './cofre.js';
@@ -47,9 +56,9 @@ const CONTINUA = 'A separação tinha parado. Estou continuando de onde ela esta
 const DIA = 864e5, pendentes = () => le('pendentes', []), poePendente = (id, x) => guarda('pendentes', [...pendentes().filter(p => p.id !== id), ...(x ? [{ ...pendentes().find(p => p.id === id), ...x, id }] : [])]);
 let modos = [];
 async function mede() {
-  let placa = false; if (!SAFARI) try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {} // no Safari, o motor da placa gasta memória demais
+  let placa = false; if (!SAFARI && !(ANDROID && !(navigator.deviceMemory >= 8))) try { placa = !!(await navigator.gpu?.requestAdapter()); } catch {} // no Safari e no Android com menos de 8 GB, o motor da placa gasta memória demais
   const falhou = le('modosRuins', {}); guarda('falhou', null);
-  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !(Date.now() - falhou[m] < DIA));
+  modos = [placa && 'placa', self.crossOriginIsolated && 'nucleos', 'simples'].filter(m => m && !(Date.now() - falhou[m] < (m === 'placa' && ANDROID ? 30 : 1) * DIA));
 }
 // Outra aba separando: a marca é dela
 const ocupado = !!(await navigator.locks?.query().catch(() => null))?.held?.some(t => t.name === 'ensaio-fila');
@@ -90,7 +99,7 @@ const anotaQuieto = m => { const l = musicas(), i = l.findIndex(x => x.id === m.
 // Quando cada música mudou neste aparelho: decide qual versão vale se ela também mudou em outro
 const anota = m => { anotaQuieto(m); guarda('mexidas', { ...le('mexidas', {}), [m.id]: Date.now() }); drive?.aconteceu(); };
 const anotaSozinho = m => { anotaQuieto(m); drive?.aconteceu(); }; // o que o app acha sozinho vai para o Drive, mas não conta como mudança da pessoa
-let drive = null;
+let drive = null, sala = null, mixAtiva = false, mixN = '', mixBase = ''; // mixAtiva: as trilhas desta música são as da sala. mixN e mixBase: a última mistura que chegou, e como ela ficou aqui
 const antiga = le('ultima', null); if (antiga) { anota({ ...antiga, id: '' }); guarda('ultima', null); } // de quando só a última ficava guardada
 async function apaga(id) {
   if (preparo?.id === id) preparo.larga();
@@ -102,7 +111,8 @@ async function apaga(id) {
 // Separação interrompida deixa uma pasta que não está na lista. Só limpa se nenhuma outra aba estiver separando
 const sozinho = faz => navigator.locks ? navigator.locks.request('ensaio-fila', { ifAvailable: true }, t => t ? faz() : false) : faz();
 // Lista vazia com pastas cheias é sinal de que o navegador perdeu a lista, e não as músicas: elas voltam pelo Drive
-const varre = () => sozinho(async () => { if (!musicas().length) return; try { const d = await (await pastaDe('')).getDirectoryHandle('musicas'), tem = new Set([...musicas(), ...pendentes()].map(m => m.id)); const sobra = []; for await (const n of d.keys()) if (!tem.has(n)) sobra.push(n); for (const n of sobra) await d.removeEntry(n, { recursive: true }); } catch {} });
+const semLinks = faz => navigator.locks ? navigator.locks.request('ensaio-link', { ifAvailable: true }, t => t && faz()) : faz(); // nenhuma aba está trazendo música de um link
+const varre = () => sozinho(() => semLinks(async () => { if (!musicas().length) return; try { const d = await (await pastaDe('')).getDirectoryHandle('musicas'), tem = new Set([...musicas(), ...pendentes()].map(m => m.id)); const sobra = []; for await (const n of d.keys()) if (!tem.has(n)) sobra.push(n); for (const n of sobra) await d.removeEntry(n, { recursive: true }); } catch {} }));
 const POR_SEGUNDO = TAXA * 4 * 6, ocupa = m => onde(m.id).longe ? 0 : onde(m.id).leve || inteira(m), inteira = m => m.dura * POR_SEGUNDO + Object.values(m.minhas || {}).reduce((s, t) => s + t.amostras * 4, 0), giga = b => b < 1e9 ? `${Math.max(1, Math.round(b / 1e6))} MB` : `${(b / 1e9).toFixed(1).replace('.', ',')} GB`;
 /* Onde está o som de cada música: { leve: bytes }, só no cofre, sem as faixas inteiras; { longe: bytes }, só no Drive; ou nada, com as faixas inteiras aqui */
 const onde = id => le('onde', {})[id] || {}, poeOnde = (id, x) => { const { [id]: antes, ...l } = le('onde', {}); if (x || antes) guarda('onde', x ? { ...l, [id]: x } : l); };
@@ -147,9 +157,10 @@ function pedeNome(id, titulo, fim, muda = true, botao = 'Baixar') {
 let preparo = null; // as trilhas do Enviar, sendo preparadas
 /* A fila. Cada item: { id, nome, arquivo, estado: espera, anda ou erro, fase, feito, resta, erro } */
 let fila = [], atual = null, obreiro = null, modoAberto = null, trava = null, abrindo = null, rodando = false, solta = null;
+let baixando = null, vemDoLink = null; const naFila = id => [atual, baixando].find(i => i?.id === id); // baixando: a música de um link ou da sala. Ela já vem separada, e por isso não espera a separação de outra
 class Cancelou extends Error {}
 const larga = () => { obreiro?.terminate(); obreiro = modoAberto = null; guarda('andando', null); };
-const acorda = async () => { try { if ((rodando || gravando?.fase === 'grava') && !document.hidden) trava = await navigator.wakeLock?.request('screen'); } catch {} };
+const acorda = async () => { try { if ((rodando || baixando || gravando?.fase === 'grava') && !document.hidden) trava = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', acorda); // o navegador solta a tela acesa quando a aba sai da frente
 function mudou(item, x) {
   Object.assign(item, x); const li = $('#fila').querySelector(`[data-id="${item.id}"]`); if (li) pintaItem(li, item);
@@ -184,6 +195,11 @@ function roda(modo, item) {
 const arquivoPronto = async f => { if (new DataView(await f.slice(0, 4).arrayBuffer().then(b => b.byteLength < 4 ? new ArrayBuffer(4) : b)).getUint32(0) !== 0x504b0304) return null; const z = await abreZip(f); if (!z?.['ensaio.json']) throw new Aviso('Este arquivo não é uma música do Ensaio RBK ou veio incompleto.'); return z; };
 // Um ajudante que responde uma vez e fecha
 const ajuda = (url, opcoes, dados, anda, passa = []) => new Promise(ok => { const w = new Worker(url, opcoes), fim = d => { w.terminate(); ok(d); }; w.onerror = e => fim({ erro: e.message || 'O ajudante não abriu' }); w.onmessage = ({ data: d }) => d.feito === undefined ? fim(d) : anda?.(d.feito); w.postMessage(dados, passa); });
+// O mesmo, para um trabalho longo com a pessoa olhando: avisa a fase, dá para cancelar, e se o ajudante ficar 90 segundos sem dar sinal ele é fechado e o erro volta
+const comVigia = (url, dados, anda, sinal) => new Promise(ok => {
+  const w = new Worker(url, { type: 'module' }); let relogio; const fim = d => { clearTimeout(relogio); w.terminate(); ok(d); }, vivo = () => { clearTimeout(relogio); relogio = setTimeout(() => fim({ erro: 'O ajudante parou de responder' }), 90000); };
+  w.onerror = e => fim({ erro: e.message || 'O ajudante não abriu' }); w.onmessage = ({ data: d }) => { if (d.feito === undefined) return fim(d); vivo(); anda(d.feito, d.fase); }; sinal.addEventListener('abort', () => fim({ erro: 'cancelado' })); vivo(); w.postMessage(dados);
+});
 async function importa(item, zip) {
   mudou(item, { estado: 'anda', fase: 'Abrindo a música pronta', feito: 0, resta: '' });
   const estragado = new Aviso('Este arquivo está incompleto. Baixe de novo e tente outra vez.'); let j; try { j = JSON.parse(new TextDecoder().decode(await zip['ensaio.json']())); } catch { throw estragado; }
@@ -212,7 +228,7 @@ async function guardaSom(item) {
     for (const c of [0, 1]) for (let i = 0; i < n; i += B) { if (item.cancelado) throw new Cancelou(); const x = som.getChannelData(Math.min(c, som.numberOfChannels - 1)).slice(i, i + B); await manda({ som: x, em: c * n + i }, [x.buffer]); mudou(item, { feito: (c * n + i) / n / 2 }); }
     await manda({ fim: 2 * n });
   } catch (e) { throw /quota/i.test(e.message) ? new Aviso('Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.') : e; } finally { w.terminate(); }
-  Object.assign(item, { amostras: n, dura, arquivo: null }); poePendente(item.id, { nome: item.nome, artista: item.artista, arquivoNome: item.arquivoNome, nomeou: item.nomeou, amostras: n, dura, feitas: 0, levou: 0 });
+  Object.assign(item, { amostras: n, dura, arquivo: null }); poePendente(item.id, { nome: item.nome, artista: item.artista, arquivoNome: item.arquivoNome, nomeou: item.nomeou, ...item.folha && { folha: item.folha }, amostras: n, dura, feitas: 0, levou: 0 });
 }
 async function separa(item) {
   if (item.link) return chegaDoLink(item);
@@ -220,30 +236,35 @@ async function separa(item) {
   let erro; for (const modo of modos) {
     if (item.cancelado) throw new Cancelou(); mudou(item, { estado: 'anda', fase: 'Preparando', feito: null, resta: '' }); item.t = performance.now(); item.antes = pendentes().find(p => p.id === item.id)?.levou || 0;
     try {
-      await roda(modo, item); guarda('andando', null); guarda('modosRuins', null);
-      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null); registra('separou', doisNomes(item));
+      await roda(modo, item); guarda('andando', null); { const { placa } = le('modosRuins', {}); guarda('modosRuins', ANDROID && placa && modo !== 'placa' ? { placa } : null); } // a placa que fechou a página no Android não é tentada de novo na próxima música
+      anota({ id: item.id, nome: item.nome, artista: item.artista, arquivo: item.arquivoNome, nomeou: item.nomeou, ...item.folha && { folha: item.folha }, dura: item.dura, modo, levou: Math.round(item.antes + (performance.now() - item.t) / 1000), quando: Date.now() }); poePendente(item.id, null); registra('separou', doisNomes(item));
       pastaDe(item.id).then(p => p.removeEntry('som.pcm')).catch(e => console.warn(e)); mudou(item, { fase: 'Achando os acordes e as batidas', feito: null, resta: '' }); return;
     } catch (e) {
       larga(); await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
-      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|load failed|quota/i.test(e.message)) break;
+      if (e instanceof Cancelou) throw e; console.warn(modo, e); erro = e; mudou(item, { ouve: null, fase: 'Tentando de outro jeito', feito: null, resta: '' }); if (/baixou|download|fetch|load failed|quota/i.test(e.message)) break; if (modo === 'placa' && ANDROID) { modos = modos.filter(m => m !== 'placa'); guarda('modosRuins', { ...le('modosRuins', {}), placa: Date.now() }); }
     }
   }
   throw new Aviso(/memory|alloc|range/i.test(erro.message) ? SEM_MEMORIA : /quota/i.test(erro.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : /fetch|baixou|download|load failed/i.test(erro.message) ? 'O download falhou. Confira a internet e tente de novo.' : `Não deu para separar neste aparelho. Detalhe: ${erro.message.slice(0, 160)}`);
 }
 // A trava da fila também avisa ao navegador que esta aba está trabalhando, para ele não a congelar em segundo plano
+const paraSeparar = () => fila.find(i => i.estado === 'espera' && !i.link);
+async function fazItem(item) {
+  try { await separa(item); fila = fila.filter(i => i !== item); if (!item.link && !paraSeparar()) larga(); pintaLista(); await terminou(item); await descobre(item.id); await acha(item.id); enxugaDepois(); }
+  catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } if (e instanceof Cancelou || !item.amostras) await apaga(item.id); }
+  pintaLista();
+}
+async function andaLinks() {
+  const faz = async () => { while ((baixando = fila.find(i => i.estado === 'espera' && i.link))) { titulo(); await fazItem(baixando); } };
+  try { acorda(); await (navigator.locks ? navigator.locks.request('ensaio-link', { mode: 'shared' }, faz) : faz()); } finally { baixando = vemDoLink = null; if (!rodando) { trava?.release().catch(() => {}); trava = null; } titulo(); }
+}
 async function andaFila() {
-  if (rodando) return; rodando = true; navigator.storage.persist?.().catch(() => {}); acorda();
+  if (!vemDoLink && fila.some(i => i.estado === 'espera' && i.link)) vemDoLink = andaLinks().catch(e => console.warn(e)); if (rodando || !paraSeparar()) return; rodando = true; navigator.storage.persist?.().catch(() => {}); acorda();
   const foi = await sozinho(async () => {
-    while ((atual = fila.find(i => i.estado === 'espera'))) {
-      const item = atual; titulo();
-      try { await separa(item); fila = fila.filter(i => i !== item); if (!fila.some(i => i.estado === 'espera')) larga(); pintaLista(); await terminou(item); await descobre(item.id); await acha(item.id); enxugaDepois(); }
-      catch (e) { if (e instanceof Cancelou) fila = fila.filter(i => i !== item); else { console.warn(e); mudou(item, { estado: 'erro', erro: e.message, arquivo: null }); } if (e instanceof Cancelou || !item.amostras) await apaga(item.id); }
-      pintaLista();
-    }
+    while (true) { if (LEVE) await vemDoLink; if (!(atual = paraSeparar())) break; titulo(); await fazItem(atual); } // no celular, começar a separar espera o que está baixando
     return true;
   });
-  larga(); if ($('#alerta').textContent === CONTINUA) alerta(''); trava?.release().catch(() => {}); trava = atual = null; rodando = false; titulo(); adianta();
-  if (!foi) { fila = fila.filter(i => i.estado !== 'espera'); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
+  larga(); if ($('#alerta').textContent === CONTINUA) alerta(''); if (!baixando) { trava?.release().catch(() => {}); trava = null; } atual = null; rodando = false; titulo(); adianta();
+  if (!foi) { fila = fila.filter(i => i.estado !== 'espera' || i.link); alerta('O Ensaio já está separando músicas em outra aba. Use aquela aba ou espere terminar.'); pintaLista(); }
 }
 function poeNaFila(arquivos) {
   if (convidado()) return alerta('Para separar músicas, entre com a sua senha.');
@@ -254,12 +275,16 @@ function poeNaFila(arquivos) {
   }
   pintaLista(); andaFila();
 }
+// O arquivo de uma música do repertório da sala: já entra com o nome, a letra e a cifra dela
+function separaFicha(arquivo, ficha) {
+  const cru = arquivo.name.replace(/\.[^.]+$/, ''), item = { id: crypto.randomUUID(), nome: ficha.titulo, artista: ficha.artista || '', nomeou: 'voce', folha: ficha, arquivoNome: cru, arquivo, estado: 'espera', abre: false }; alerta(''); fila = fila.filter(i => i.estado !== 'erro' || i.amostras); fila.push(item); pintaLista(); andaFila(); return item.id;
+}
 function tira(item) {
-  if (item !== atual || item.estado !== 'anda') { fila = fila.filter(i => i !== item); if (item.amostras) apaga(item.id); return pintaLista(); }
-  item.cancelado = true; solta?.(new Cancelou());
+  if (!naFila(item.id) || item.estado !== 'anda') { fila = fila.filter(i => i !== item); if (item.amostras) apaga(item.id); return pintaLista(); }
+  item.cancelado = true; if (item === atual) solta?.(new Cancelou());
 }
 const titulo = () => { const n = fila.filter(i => i.estado !== 'erro').length; document.title = n ? `(${n}) Separando - Ensaio RBK` : 'Ensaio RBK'; };
-addEventListener('beforeunload', e => { if (rodando) e.preventDefault(); }); // fechar a aba perde a fila
+addEventListener('beforeunload', e => { if (rodando || baixando) e.preventDefault(); }); // fechar a aba perde a fila
 
 /* A lista na tela */
 const cria = (tag, texto, classe) => { const e = document.createElement(tag); if (texto) e.textContent = texto; if (classe) e.className = classe; return e; };
@@ -298,10 +323,10 @@ const poeMiniatura = (id, d) => { const e = $('#musicas').querySelector(`li[data
 const abreDaLista = id => { const m = busca(id); if (m) return ouvir(m).catch(async e => { console.warn(e); mostra('escolhe'); if (e instanceof Aviso) alerta(e.message); else if (e.name === 'NotFoundError') { await apaga(m.id); alerta(`"${m.nome}" não está mais neste aparelho. O navegador apagou os arquivos.`); } else alerta('Não consegui abrir esta música. Tente de novo.'); pintaLista(); }); };
 // Os três pontos de cada música: o que ela ocupa, enviar, salvar e apagar. Quem só entrou por um link não envia, e a que ainda separa não tem o que enviar
 function opcoesDaMusica(id) {
-  const m = busca(id); if (!m) return; const { longe } = onde(id), diz = noDrive(m), envia = !convidado() && !(separando && ult?.id === id) && !fila.some(i => i.id === id);
-  folha(m.nome, `${diz[0].toUpperCase()}${diz.slice(1)}. ${envia ? 'Enviar manda pelo WhatsApp um link que abre a música no app. ' : ''}${longe ? 'Baixe para ouvir sem internet.' : 'Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar ou mandar para o grupo.'}`,
+  const m = busca(id); if (!m) return; const { longe } = onde(id), diz = noDrive(m), daSala = !!m.privada, envia = !daSala && !convidado() && !(separando && ult?.id === id) && !fila.some(i => i.id === id);
+  folha(m.nome, `${diz[0].toUpperCase()}${diz.slice(1)}. ${envia ? 'Enviar manda pelo WhatsApp um link que abre a música no app. ' : ''}${daSala ? 'Ela é da sala de ensaio e não pode ser enviada nem salva em arquivo.' : longe ? 'Baixe para ouvir sem internet.' : 'Salvar junta as faixas, a cifra, a letra e as mixagens em um arquivo, para guardar ou mandar para o grupo.'}`,
     ...envia ? [['Enviar', () => { const x = busca(id); if (x) enviaMusica(x, mixDaLista(x)); }, 'bt']] : [],
-    longe ? ['Baixar para este aparelho', () => trazParaCa([id]), envia ? 'bt claro' : 'bt'] : ['Salvar em um arquivo', async () => { if (!semNome(m) || await pedeNome(id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(id)); }, envia ? 'bt claro' : 'bt'],
+    ...longe ? [['Baixar para este aparelho', () => trazParaCa([id]), envia ? 'bt claro' : 'bt']] : daSala ? [] : [['Salvar em um arquivo', async () => { if (!semNome(m) || await pedeNome(id, 'Salvar em um arquivo', 'Ensaio RBK', false) !== null) salva(busca(id)); }, envia ? 'bt claro' : 'bt']],
     ['Apagar', () => drive?.tem(id) ? perguntaApaga(id) : folha(`Apagar "${m.nome}"?`, 'Ela sai deste aparelho, com os ajustes, e não dá para desfazer.', ['Apagar', async () => { await apaga(id); pintaLista(); }, 'bt claro perigo'], ['Cancelar']), 'bt claro perigo'], ['Fechar']);
 }
 // O andamento do Drive muda toda hora: troca só os textos, para não atrapalhar quem está tocando nos botões
@@ -356,16 +381,16 @@ async function ouvir(musica, ate = 0) { // ate: só quando a separação ainda e
   guardaNome(); if (corrigindo) fechaEdicao(); musica = busca(musica.id) || musica; if (!ate && musica.id && !await temFaixas(musica) && (onde(musica.id).longe || drive?.tem(musica.id) || await pacote(musica, 'som'))) return abreGuardada(musica);
   if (chegando && chegando.id !== musica.id) chegando.para(); await leFaixa(musica.id, 'voz', 0, 1); registra('ouviu', doisNomes(musica)); if (busca(musica.id)) { guarda('recente', musica.id); usou(musica.id); } // some se o navegador limpou os arquivos
   revisao.fecha(); pausa(); botaoToca('Tocar'); largaLimpo(); // no computador, dá para trocar de música com outra tocando
-  const viva = (atual?.id === musica.id && atual.pronto) || (chegando?.id === musica.id && chegando.pronto); // andou mais um pouco enquanto abria
+  const viva = naFila(musica.id)?.pronto || (chegando?.id === musica.id && chegando.pronto); // andou mais um pouco enquanto abria
   ult = musica; separando = !!ate; pronto = ate ? viva || ate : Math.round(ult.dura * TAXA); espera = false;
   pos = comeca(); isoladas = []; cortando = null; saindo = false; fechaAjuste(); enderecos = {}; falhouMinha = ''; { const j = musica.jeito || {}, alvo = j.semitons || 0; if (semitons !== alvo) tom(alvo - semitons); else mostraTom(); velocidade(j.vel || 1); clique = j.clique ?? clique; guia = j.guia ?? guia; limpeza = j.limpeza ?? limpeza; }
-  extras = { ...busca(musica.id)?.extras }; niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
+  mixN = ''; extras = { ...busca(musica.id)?.extras }; niveis = { ...busca(musica.id)?.volumes }; destaque = busca(musica.id)?.destaque || null; if (destaque) destaque.muda = false;
   for (const id in ganhos) if (!NOMES[id]) { ganhos[id].disconnect(); delete ganhos[id]; } ligadas = { metro: true, guia: true }; for (const id of trilhas()) ligadas[id] = true; for (const id of musica.jeito?.fora || []) if (id in ligadas) ligadas[id] = false; jeitoAberto = jeitoAgora(); fazLinhas(); if (guia) falasProntas();
   $('#formNome').hidden = true; salvouAgora = null; pintaPrazo(); pintaOutra(); pintaNome(); medidasDoTempo(); poeAgulha(pos); comecaOndas();
   faxina?.terminate(); esperas.clear(); reforcos = {}; faxina = new Worker('limpa.js', { type: 'module' }); 
   faxina.onmessage = ({ data: d }) => { esperas.get(d.vez)?.(d); esperas.delete(d.vez); }; faxina.onerror = () => { for (const f of esperas.values()) f({ erro: 'A limpeza não abriu' }); esperas.clear(); faxina = null; };
   corrigindo = nomeando = false; fechaAviso(); $('#nomeMix').hidden = true; laco = null; contaLaco(); if ($('#ouve').hidden) scrollTo(0, 0); mostra('ouve'); isola([]); pintaLista(); pintaLetra();
-  $('#separando').hidden = !separando || !!ult.veio || chegando?.id === ult.id; $('#restaOuve').textContent = separando && atual?.resta || ''; $('#barraOuve').value = separando && atual?.feito || 0; $('#resultado').textContent = $('#nome').title = '';
+  $('#separando').hidden = !separando || !!ult.veio || chegando?.id === ult.id; $('#restaOuve').textContent = separando && naFila(ult.id)?.resta || ''; $('#barraOuve').value = separando && naFila(ult.id)?.feito || 0; $('#resultado').textContent = $('#nome').title = '';
   if (!separando) return completa();
   if (ult.acordes) { desenhaCifra(); mostraTom(); contaPulso(); return pintaLetra(); } // veio por um link: só falta o som
   $('#acordes').hidden = true; $('#tomOriginal').textContent = 'Os acordes aparecem quando a separação terminar.'; contaPulso();
@@ -431,9 +456,14 @@ async function completaDescidas() {
 /* As linhas da tela: a música inteira (que dá para cortar), cada trilha, as autorais com o ajuste no tempo, o metrônomo e o botão de adicionar */
 const ICONE_SOM = icone('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11', 'sim') + icone('M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM16 9.5l5 5M21 9.5l-5 5', 'nao');
 let enderecos = {}; // de onde cada trilha é baixada
+const rotulo = id => MARCAS[id]?.nome || (id === 'guitarra' ? 'Guitarra' : nomeDe(id)), ladrilhoSom = id => desenhoPista(DESENHO[id] || 'voz'), PONTOS = icone('M12 5.500h.01M12 12h.01M12 18.500h.01');
+const maisDaTrilha = id => { const b = botao('', 'mais3', () => tela.trilha(id), `Mais opções: ${rotulo(id)}`); b.innerHTML = PONTOS; b.title = 'Ganho, lado, destaque e baixar'; b.setAttribute('aria-haspopup', 'dialog'); return b; };
+const tela = telaMusica({ $, vaiPara: t => vaiPara(t), mostraHora: t => mostraHora(t), arrasta: sim => { arrasta = sim; }, comeca: () => comeca(), acaba: () => acaba(), agora: () => agora(), partes: () => comCompasso() ? partesAgora() : [], nomeParte: k => nomeParte(k), vazia: () => !ult?.dura, linha: id => botoes[id]?.li || marcas[id], geral: () => geral, nomeDe: id => rotulo(id),
+  fechou: qual => { if (saindo) { saindo = false; pintaSaida(); } if (qual === 'folhaMix' && nomeando) fechaNome(); },
+  acoes: () => [!separando && !gravando && [ult.corte ? 'Mudar o corte' : 'Cortar a música', icone('M7 4l10 14M17 4 7 18M8 19.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM20 19.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z'), () => { poeAba('trilhas'); abreCorte(true); geral.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 'Tirar o começo ou o fim'], podeEditar() && !corrigindo && [ult.letra ? 'Editar a letra e a cifra' : 'Editar a cifra', $('#corrige svg').outerHTML, () => $('#editaCifra').click()], [semNome(ult) ? 'Dar nome' : 'Editar nome', desenhoPista('texto'), () => { if ($('#formNome').hidden) $('#mudaNome').click(); }], !ult.privada && !$('#baixaMix').disabled && !montando && ['Baixar a mixagem', desenhoPista('baixa'), () => $('#baixaMix').click(), 'Um áudio só, do jeito que está agora'], matchMedia('(max-width:959px)').matches && [document.documentElement.dataset.tema === 'escuro' ? 'Tema claro' : 'Tema escuro', $(document.documentElement.dataset.tema === 'escuro' ? '#tema .sol' : '#tema .lua').outerHTML, () => $('#tema').click()]].filter(Boolean) });
 function fazLinhas() {
   botoes = {}; marcas = {}; const l = [linhaGeral()]; for (const id of trilhas()) { l.push(fazLinha(id)); if (!NOMES[id]) l.push(linhaAjuste(id)); }
-  $('#faixas').classList.toggle('separando', separando); if (gravando && gravando.id !== ult.id) fechaGrava(); $('#faixas').replaceChildren(...l, linhaAdiciona(), ...gravando ? [linhaGrava()] : []); linhasMarca(); pintaRevisa(); pintaSaida();
+  $('#faixas').classList.toggle('separando', separando); if (gravando && gravando.id !== ult.id) fechaGrava(); $('#faixas').replaceChildren(...l, linhaAdiciona(), ...gravando ? [linhaGrava()] : []); linhasMarca(); pintaRevisa(); pintaSaida(); tela.refaz();
 }
 function refazLinhas() { fazLinhas(); pintaOndas(); isola(isoladas); pintaAjuste(); }
 /* O ganho de cada trilha e da música inteira, em dB: soma ao volume, para destacar um instrumento ou acertar uma gravação baixa ou alta. O botão abre ali mesmo com o menos e o mais; tocar no número volta a zero */
@@ -441,12 +471,12 @@ const emDb = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} dB`, GANHO 
 function botaoGanho(id) {
   const nome = id === 'geral' ? 'Música' : MARCAS[id]?.nome || nomeDe(id), g = cria('div', '', 'ganho'); let fecha = 0, segura = 0, mudou = false;
   const abre = sim => { clearTimeout(fecha); g.classList.toggle('abre', sim); if (sim) fecha = setTimeout(() => abre(false), 6000); pinta(); };
-  const guardaGanho = () => { if (!mudou) return; mudou = false; contaMix(); const m = busca(ult.id); if (m) { anota({ ...m, extras: Object.keys(extras).length ? { ...extras } : undefined }); ult = busca(ult.id); } };
+  const guardaGanho = () => { if (!mudou) return; mudou = false; contaMix(); const m = busca(ult.id); if (m && !(mixAtiva && id !== 'geral')) { const novo = mixAtiva ? { ...m.extras, geral: extras.geral } : { ...extras }; if (!novo.geral) delete novo.geral; anota({ ...m, extras: Object.keys(novo).length ? novo : undefined }); ult = busca(ult.id); } };
   const poe = v => { v = Math.max(-GANHO, Math.min(GANHO, v)); if (v === (extras[id] || 0)) return; if (v) extras[id] = v; else delete extras[id]; mudou = true; abre(true); if (ctx) volumes(); };
   const passo = (texto, d, diz) => { const b = botao(texto, '', e => { if (!e.detail) { poe((extras[id] || 0) + d); guardaGanho(); } }, `${diz} 1 decibel: ${nome}`), solta = () => { clearTimeout(segura); segura = 0; guardaGanho(); }; // segurar repete
     b.onpointerdown = e => { if (e.button) return; solta(); const vai = espera => { poe((extras[id] || 0) + d); segura = setTimeout(() => vai(110), espera); }; vai(450); }; b.onpointerup = b.onpointerleave = b.onpointercancel = solta; b.oncontextmenu = e => e.preventDefault(); return b; };
   const valor = botao('', 'valor', () => { if (!g.classList.contains('abre')) return abre(true); poe(0); guardaGanho(); }), menos = passo('−', -1, 'Diminuir'), mais = passo('+', 1, 'Aumentar');
-  const pinta = () => { const v = extras[id] || 0, aberto = g.classList.contains('abre'); valor.textContent = v || aberto ? emDb(v) : 'Ganho'; g.classList.toggle('vale', !!v); valor.setAttribute('aria-expanded', aberto); valor.setAttribute('aria-label', `Ganho: ${nome}, ${v ? `${Math.abs(v)} decibéis ${v > 0 ? 'a mais' : 'a menos'}` : 'zero'}`); valor.title = aberto ? 'Voltar a zero' : id === 'geral' ? 'Aumentar ou diminuir a música inteira' : 'Aumentar ou diminuir esta trilha'; menos.disabled = v <= -GANHO; mais.disabled = v >= GANHO; };
+  const pinta = () => { const v = extras[id] || 0, aberto = g.classList.contains('abre'); valor.textContent = emDb(v); g.classList.toggle('vale', !!v); valor.setAttribute('aria-expanded', aberto); valor.setAttribute('aria-label', `Ganho: ${nome}, ${v ? `${Math.abs(v)} decibéis ${v > 0 ? 'a mais' : 'a menos'}` : 'zero'}`); valor.title = aberto ? 'Voltar a zero' : id === 'geral' ? 'Aumentar ou diminuir a música inteira' : 'Aumentar ou diminuir esta trilha'; menos.disabled = v <= -GANHO; mais.disabled = v >= GANHO; };
   g.append(menos, valor, mais); pinta(); return g;
 }
 // Com ganho para cima, um limitador no fim segura só os picos que passariam do máximo, para o som não rasgar (limite.js). Para baixo, nada entra no caminho
@@ -457,7 +487,7 @@ let limite = null, pecaLimite = null; async function protege() {
 }
 function fazLinha(id) {
   const nome = nomeDe(id); const li = document.createElement('li'), onda = document.createElement('div'), b = document.createElement('b'), so = document.createElement('button'), liga = document.createElement('button'), baixa = document.createElement('a');
-  b.textContent = nome; liga.className = 'som'; liga.title = 'Ligar ou desligar'; liga.innerHTML = ICONE_SOM; liga.setAttribute('aria-pressed', 'true'); liga.setAttribute('aria-label', `Som: ${nome}`);
+  b.textContent = rotulo(id); liga.className = 'som'; liga.title = 'Ligar ou desligar'; liga.innerHTML = ladrilhoSom(id); liga.setAttribute('aria-pressed', 'true'); liga.setAttribute('aria-label', `Som: ${nome}`);
   so.className = 'isola fone'; so.title = 'Isolar'; so.innerHTML = icone('M4 14v-2a8 8 0 0 1 16 0v2M5 14h.5a2 2 0 0 1 2 2v2.5a2 2 0 0 1-4 0V16A2 2 0 0 1 5 14ZM18.5 14h.5a2 2 0 0 1 1.5 2v2.5a2 2 0 0 1-4 0V16a2 2 0 0 1 2-2Z'); so.setAttribute('aria-label', `Isolar: ${nome}`); so.onclick = () => isola(isoladas.includes(id) ? isoladas.filter(x => x !== id) : [...isoladas, id]);
   liga.onclick = () => { if (isoladas.length) for (const x of trilhas()) ligadas[x] = isoladas.includes(x); ligadas[id] = !ligadas[id]; isola([]); };
   const vol = document.createElement('input'); vol.type = 'range'; vol.className = 'volume'; vol.max = 100; vol.value = niveis[id] ?? 100; vol.setAttribute('aria-label', `Volume: ${nome}`); vol.title = 'Volume'; vol.style.setProperty('--pos', `${vol.value}%`);
@@ -466,9 +496,9 @@ function fazLinha(id) {
   const realca = document.createElement('button'); realca.className = 'realca'; realca.innerHTML = icone('m12 3.5 2.6 5.4 5.9.8-4.300 4.100 1 5.9-5.200-2.8-5.200 2.8 1-5.9-4.300-4.100 5.9-.8z'); realca.onclick = () => destaca(destaque?.id === id ? null : id);
   botoes[id] = { li, so, liga, baixa, onda, vol, realca }; li.dataset.id = id; onda.className = 'onda'; onda.onclick = e => { const q = onda.getBoundingClientRect(); vaiPara(Math.max(0, Math.min(.999, (e.clientX - q.left) / q.width)) * (mostraAte() - mostraDe()) + mostraDe()); };
   baixa.className = 'baixa'; baixa.title = 'Baixar'; baixa.onclick = e => baixaFaixa(e, id); baixa.setAttribute('aria-label', `Baixar: ${nome}`); baixa.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14"/></svg>';
-  if (enderecos[id]) baixa.href = enderecos[id]; li.append(b, realca, onda, liga, vol, botaoLado(id), botaoGanho(id), so, baixa); return li;
+  if (enderecos[id]) baixa.href = enderecos[id]; li.append(b, realca, onda, liga, vol, botaoLado(id), botaoGanho(id), so, baixa, maisDaTrilha(id)); return li;
 }
-function medidasDoTempo() { const t = $('#tempo'); t.max = ult.dura; t.min = comeca(); t.max = acaba(); t.value = pos; $('#hora').textContent = noRelogio(pos); $('#dura').textContent = noRelogio(acaba()); }
+function medidasDoTempo() { const t = $('#tempo'); t.max = ult.dura; t.min = comeca(); t.max = acaba(); t.value = pos; $('#hora').textContent = noRelogio(pos); $('#dura').textContent = noRelogio(acaba()); tela.pintaPartes(); }
 // Uma mudança que altera o som da música: a cópia salva e a que já subiu para um link deixam de valer
 const mexe = (id, x) => { const m = busca(id); if (!m) return; anota({ ...m, ...x, salva: 0, nuvem: null }); if (ult?.id === id) { ult = busca(id); adianta(); } };
 const emSegundos = t => `${t < 0 ? '−' : ''}${Math.floor(Math.abs(t) / 60)}:${(Math.floor(Math.abs(t) * 100 + .5) / 100 % 60).toFixed(2).padStart(5, '0').replace('.', ',')}`;
@@ -482,11 +512,11 @@ const forcaMetro = () => mudoClique ? 0 : forcaMarca('metro', 1.6), forcaGuia = 
 function linhasMarca() {
   for (const id in MARCAS) {
     if (!MARCAS[id].liga() || !comCompasso() || (separando && chegando?.id !== ult.id)) { marcas[id]?.remove(); delete marcas[id]; continue; } if (marcas[id]) continue;
-    const { nome, padrao } = MARCAS[id], onda = cria('div', '', 'onda'), liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), li = marcas[id] = cria('li', '', 'metro'); li.dataset.id = id; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', `Som: ${nome}`);
+    const { nome, padrao } = MARCAS[id], onda = cria('div', '', 'onda'), liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), li = marcas[id] = cria('li', '', 'metro'); li.dataset.id = id; liga.innerHTML = ladrilhoSom(id); liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', `Som: ${nome}`);
     const pinta = () => { liga.setAttribute('aria-pressed', ligadas[id]); li.classList.toggle('muda', !ligadas[id]); vol.style.setProperty('--pos', `${vol.value}%`); if (ctx) volumes(); contaMix(); };
     Object.assign(vol, { type: 'range', max: 100, value: niveis[id] ?? padrao, title: 'Volume' }); vol.setAttribute('aria-label', `Volume: ${nome}`); vol.oninput = () => { niveis[id] = +vol.value; pinta(); }; vol.onchange = anotaVolumes; liga.onclick = () => { ligadas[id] = !ligadas[id]; pinta(); };
     onda.onclick = e => { if (id === 'guia') return editor.abre(); const q = onda.getBoundingClientRect(); vaiPara((e.clientX - q.left) / q.width * (mostraAte() - mostraDe()) + mostraDe()); };
-    li.append(cria('b', nome), onda, liga, vol, botaoLado(id)); if (id !== 'guia') li.append(botaoGanho(id)); if (id === 'guia') { onda.classList.add('regua'); const t = botao('', 'realca tesoura', () => { if (tocando) pausa(); editor.abre(-1, true); }, 'Cortar a voz guia aqui, onde a música está'); t.innerHTML = TESOURA; li.append(t); li.append(botao('', 'isola', () => editor.abre())); largura.disconnect(); largura.observe(onda); }
+    li.append(cria('b', nome), onda, liga, vol, botaoLado(id)); if (id !== 'guia') li.append(botaoGanho(id)); li.append(maisDaTrilha(id)); if (id === 'guia') { onda.classList.add('regua'); const t = botao('', 'realca tesoura', () => { if (tocando) pausa(); editor.abre(-1, true); }, 'Cortar a voz guia aqui, onde a música está'); t.innerHTML = TESOURA; li.append(t); li.append(botao('', 'isola', () => editor.abre())); largura.disconnect(); largura.observe(onda); }
     $('#faixas .adiciona').before(li); pinta();
   }
   pintaMarcas();
@@ -503,11 +533,14 @@ function pintaMarcas() {
    Cada uma é [hora, código, 1 se o app ficou em dúvida, e aí a voz não fala até alguém confirmar]. Na tela e na fala vale o começo de compasso mais perto ou, se a pessoa já acertou, a batida mais perto:
    assim elas andam junto quando o metrônomo é corrigido */
 const CURTO = { intro: 'Intro', verso: 'Ver', pre: 'Pré', refrao: 'Ref', ponte: 'Pon', solo: 'Solo', instrumental: 'Inst', final: 'Fim' };
-const partesAgora = () => { const l = [], onde = ult.minhasPartes ? noTempo : noCompasso; for (const [t, qual, duvida, conta] of ult.partes || []) { const h = onde(ult.pulso.lista, t); if (l.at(-1)?.[0] === h) l.pop(); l.push(parteCom(h, qual, duvida, conta)); } return l; };
+let partesFeitas = {}; // o editor pede as partes a cada quadro: a conta só é refeita quando a música, as partes ou as batidas mudam
+const partesAgora = () => { const f = partesFeitas, { partes, minhasPartes, pulso: { lista } } = ult; if (f.partes === partes && f.lista === lista && f.minhas === minhasPartes && f.l) return f.l;
+  const l = [], onde = minhasPartes ? noTempo : noCompasso; for (const [t, qual, duvida, conta] of partes || []) { const h = onde(lista, t); if (l.at(-1)?.[0] === h) l.pop(); l.push(parteCom(h, qual, duvida, conta)); } partesFeitas = { partes, lista, minhas: minhasPartes, l }; return l; };
 const nomeParte = c => PARTES[c] || MAIS[c] || ult?.falasMinhas?.[c]?.nome || 'Parte';
 const largura = new ResizeObserver(() => { if (marcas.guia) pintaPartes(); });
-function poePartes(l) { const m = busca(ult.id); if (!m) return; anota({ ...m, partes: l.length ? l : undefined, minhasPartes: 1, semPartes: undefined, salva: 0 }); ult = busca(ult.id); pintaPartes(); pintaLista(); if (guia) falasProntas(); if (tocando) { zeraClique(); marcaTempo(); } }
+function poePartes(l) { const m = busca(ult.id); if (!m) return; anota({ ...m, partes: l.length ? l : undefined, minhasPartes: 1, semPartes: undefined, salva: 0 }); ult = busca(ult.id); if (!editor.aberta()) { pintaPartes(); pintaLista(); } if (guia) falasProntas(); if (tocando) { zeraClique(); marcaTempo(); } }
 function pintaPartes() {
+  tela.pintaPartes();
   if (!marcas.guia) return; const [, regua] = marcas.guia.children, l = partesAgora(), larga = regua.clientWidth, b = marcas.guia.querySelector('.isola'), faltam = l.filter(p => p[2]).length, acha = !l.length && achando.has(ult.id);
   b.textContent = faltam ? `Conferir ${faltam}` : l.length ? 'Ajustar' : 'Marcar'; b.setAttribute('aria-label', faltam ? `Editar a voz guia. Partes em dúvida: ${faltam}` : 'Editar a voz guia');
   if (!l.length) regua.replaceChildren(cria('span', acha ? 'Achando as partes da música' : ult.semPartes ? 'Não consegui achar as partes desta. Toque para marcar.' : 'Conta a entrada. Toque para marcar as partes.', acha ? 'dica anda' : 'dica'));
@@ -543,7 +576,7 @@ async function pedeIA() {
 }
 async function falasProntas() { try {
   falas ??= await abreFalas(decodifica); const usa = (ult?.partes || []).map(p => p[1]).filter(k => !falas[k]); if (usa.some(k => MAIS[k])) Object.assign(falas, await abreFalas(decodifica, true));
-  for (const k of usa) { const f = ult?.falasMinhas?.[k]; if (f && !falas[k]) falas[k] = await abreFala(decodifica, f.som, f.forte); } if (tocando && guia) { zeraClique(); marcaTempo(); } } catch (e) { console.warn(e); $('#resultado').textContent = 'A voz guia não abriu. Confira a internet e ligue de novo.'; guia = false; contaPulso(); } }
+  for (const k of usa) { const f = ult?.falasMinhas?.[k]; if (f && !falas[k]) falas[k] = await abreFala(decodifica, f.som, f.forte); } if (tocando && guia) { zeraClique(); marcaTempo(); } } catch (e) { console.warn(e); $('#resultado').textContent = 'A voz guia não abriu. Confira a internet e ligue de novo.'; guia = false; if (mixAtiva) mixBase = JSON.stringify(mixDaqui()); contaPulso(); } }
 
 /* A saída de cada trilha: só no L, só no R ou nos dois. É a ligação dos cabos desta pessoa: vale para todas as músicas neste aparelho e não vai nos links.
    lados: { código: de -100 (L) a 100 (R), resto: o das trilhas sem escolha própria } */
@@ -567,16 +600,16 @@ function pintaLado(c) {
 // Na linha Música, a janela com os jeitos prontos e o teste dos cabos. Abre por cima da lista, sem empurrar as trilhas
 function botaoSaida() { const b = botao('Saída', 'lado', () => { saindo = !saindo; pintaSaida(); }); b.dataset.lado = 'geral'; b.title = 'Saída de som, L e R'; b.setAttribute('aria-haspopup', 'dialog'); pintaLado(b); return b; }
 addEventListener('pointerdown', e => { if (saindo && !e.target.closest('.saida,[data-lado=geral]')) { saindo = false; pintaSaida(); } });
-addEventListener('keydown', e => { if (saindo && e.key === 'Escape') { saindo = false; pintaSaida(); $('#faixas [data-lado=geral]')?.focus(); } });
-function poeLados(x) { lados = x; guarda('lados', lados); for (const id in ganhos) ganhos[id].lado.quatro.forEach((g, i) => g.gain.setTargetAtTime(matriz(lado(id))[i], ctx.currentTime, .015)); for (const b of document.querySelectorAll('#faixas .lado')) pintaLado(b); }
+addEventListener('keydown', e => { if (saindo && e.key === 'Escape') { saindo = false; pintaSaida(); $('#ouve [data-lado=geral]')?.focus(); } });
+function poeLados(x) { lados = x; guarda('lados', lados); for (const id in ganhos) ganhos[id].lado.quatro.forEach((g, i) => g.gain.setTargetAtTime(matriz(lado(id))[i], ctx.currentTime, .015)); for (const b of document.querySelectorAll('#ouve .lado')) pintaLado(b); }
 // Uma voz diz o lado, para a pessoa descobrir qual cabo é qual
 async function testaLado(p) { ligaSom(); ctx.resume(); await falasProntas(); if (!falas) return; const s = ctx.createBufferSource(), x = falas[p < 0 ? 'esq' : 'dir'], b = ctx.createBuffer(1, x.length, TAXA), no = fazLado(p, ctx.destination); b.copyToChannel(x, 0); s.buffer = b; s.connect(no); s.start(); s.onended = () => no.disconnect(); }
 function pintaSaida() {
-  $('#faixas .saida')?.remove(); for (const b of document.querySelectorAll('#faixas .lado')) pintaLado(b); if (!saindo || !geral) return;
+  $('#ouve .saida')?.remove(); for (const b of document.querySelectorAll('#ouve .lado')) pintaLado(b); if (!saindo || !geral) return;
   const q = cria('div', '', 'saida'), testa = cria('div', '', 'linha'), jeitos = [['Tudo nos dois lados', {}], ['Guias no L, música no R', { metro: -100, guia: -100, resto: 100 }], ['Guias no R, música no L', { metro: 100, guia: 100, resto: -100 }]], igualA = x => [...trilhas(), 'metro', 'guia'].every(t => lado(t) === (x[t] ?? (MARCAS[t] ? 0 : x.resto) ?? 0) / 100);
   q.setAttribute('role', 'dialog'); q.setAttribute('aria-label', 'Saída de som'); q.append(...jeitos.map(([nome, x]) => { const b = botao(nome, 'jeito', () => { poeLados(x); pintaSaida(); }); b.setAttribute('aria-pressed', igualA(x)); return b; }));
   testa.append(cria('span', 'Testar os cabos'), botao('L', 'pil', () => testaLado(-1), 'Testar o lado L'), botao('R', 'pil', () => testaLado(1), 'Testar o lado R'));
-  q.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. Vale para todas as músicas neste aparelho e para o que você baixar.', 'nota'), cria('p', 'Só com fio ou interface estéreo. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade.', 'nota')); geral.append(q);
+  q.append(testa, cria('p', 'Guias são o metrônomo e a voz guia. Vale para todas as músicas neste aparelho e para o que você baixar.', 'nota'), cria('p', ANDROID ? 'Só com fio ou interface estéreo. No Android, deixe Áudio mono desligado em Configurações, Acessibilidade.' : 'Só com fio ou interface estéreo. No iPhone e no iPad, deixe Áudio Mono desligado em Ajustes, Acessibilidade.', 'nota')); const onde = $('#ouve [data-lado=geral]')?.closest('.fItem'); if (onde) onde.after(q); else geral.append(q);
 }
 
 /* Cortar a música: as duas pontas correm sobre o som inteiro. Nada é apagado, então dá para puxar de volta quando quiser */
@@ -589,9 +622,9 @@ function abreCorte(sim) {
   pintaOndas();
 }
 // O volume geral é só de quem ouve: vale para todas as músicas neste aparelho e não muda o que se baixa ou envia
-let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; const forcaGeral = () => calado ? 0 : (alto / 100) ** 2 * extra('geral');
+let alto = +(localStorage.getItem('ensaio-volume') ?? 100), calado = false, geralNo = null; let mudoSala = false; const forcaGeral = () => calado || mudoSala ? 0 : (alto / 100) ** 2 * extra('geral');
 function volumeGeral() {
-  const liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), pinta = () => { liga.setAttribute('aria-pressed', !calado); geral.classList.toggle('muda', calado); vol.style.setProperty('--pos', `${alto}%`); geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); };
+  const liga = cria('button', '', 'som'), vol = cria('input', '', 'volume'), pinta = () => { liga.setAttribute('aria-pressed', !calado); geral.classList.toggle('muda', calado); $('#maisMusica').classList.toggle('mexido', calado || alto < 100 || !!extras.geral); liga.classList.toggle('calado', calado); vol.style.setProperty('--pos', `${alto}%`); geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); };
   liga.type = 'button'; liga.innerHTML = ICONE_SOM; liga.title = 'Ligar ou desligar'; liga.setAttribute('aria-label', 'Som: Música'); liga.onclick = () => { calado = !calado; pinta(); };
   Object.assign(vol, { type: 'range', max: 100, value: alto, title: 'Volume geral' }); vol.setAttribute('aria-label', 'Volume geral'); vol.oninput = () => { alto = +vol.value; calado = false; pinta(); }; vol.onchange = () => { try { localStorage.setItem('ensaio-volume', alto); } catch {} }; geral.append(liga, vol); pinta();
 }
@@ -757,7 +790,7 @@ async function completa() {
   $('#faixas').classList.remove('separando'); cifra(); pintaLetra(); contaMix(); adianta();
 }
 async function terminou(item) {
-  await abrindo; abrindo = null; if (!separando || ult.id !== item.id) return;
+  const a = abrindo; await a; if (abrindo === a) abrindo = null; if (!separando || ult.id !== item.id) return;
   ult = musicas().find(m => m.id === item.id); separando = false; reforcos = {}; $('#separando').hidden = true; pintaPrazo(); chegou(Math.round(ult.dura * TAXA)); return completa();
 }
 function chegou(ate) { pronto = ate; medeOndas(); if (espera && (!separando || pronto / TAXA - pos > (ult.veio ? 3 : 10))) toca(); }
@@ -801,7 +834,7 @@ const descobrindo = new Map(), jaOuviu = new Set(), acertando = new Set(); // ja
 const precisaPulso = m => m.pulso ? (m.pulso.v || 0) < VERSAO && !(m.veio ? m.pulso.mao : daPessoa(m.pulso)) && !jaOuviu.has(m.id) : m.semPulso !== 2 && !jaOuviu.has(m.id);
 const liso = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 // O BPM desta música em Repertórios, se ela estiver lá
-function bpmDoRepertorio(m) { const t = liso(m.nome), a = liso(m.artista), r = t.length > 2 && leReps().flatMap(r => r.musicas || []).find(x => { const b = liso(x.artista); return x.bpm && liso(x.titulo) === t && (!a || !b || a.includes(b) || b.includes(a)); }); return r ? parseFloat(String(r.bpm).replace(',', '.')) || 0 : 0; }
+function bpmDoRepertorio(m) { const dela = parseFloat(String(m.folha?.bpm || '').replace(',', '.')); if (dela) return dela; const t = liso(m.nome), a = liso(m.artista), r = t.length > 2 && leReps().flatMap(r => r.musicas || []).find(x => { const b = liso(x.artista); return x.bpm && liso(x.titulo) === t && (!a || !b || a.includes(b) || b.includes(a)); }); return r ? parseFloat(String(r.bpm).replace(',', '.')) || 0 : 0; }
 async function descobre(id, avisa) {
   await descobrindo.get(id);
   const vai = (busca(id) && busca(id).acordes && !precisaPulso(busca(id)) ? Promise.resolve() : comFaixas(id, async () => {
@@ -827,14 +860,16 @@ function cifra() {
 function desenhaCifra() {
   const tem = ult.acordes.some(a => a[1] >= 0); $('#acordes').hidden = !tem;
   $('#tomOriginal').textContent = !tem || !ult.tom ? 'Não encontrei acordes nesta música.' : ''; mostraTom();
-  $('#acordes').replaceChildren(...ult.acordes.map((a, i) => { const b = document.createElement('button'); b.textContent = nomeAcorde(a); b.setAttribute('aria-label', `${b.textContent}, em ${noRelogio(a[0])}`); b.hidden = a[0] >= acaba() || (ult.acordes[i + 1]?.[0] ?? ult.dura) <= comeca(); b.onclick = () => vaiPara(a[0]); return b; }));
+  $('#acordes').replaceChildren(...ult.acordes.map((a, i) => { const b = document.createElement('button'); b.textContent = nomeAcorde(a); b.setAttribute('aria-label', `${b.textContent}, em ${noRelogio(a[0])}`); b.hidden = a[0] >= acaba() || (ult.acordes[i + 1]?.[0] ?? ult.dura) <= comeca(); b.onclick = () => vaiPara(a[0]); b.style.setProperty('--w', `${larguraDoAcorde(((ult.acordes[i + 1]?.[0] ?? ult.dura) - a[0]) / vel, LARGO.matches)}px`); return b; }));
   naHora = -1; pintaLetra(); segueCifra(agora());
 }
+const LARGO = matchMedia('(min-width:960px)');
 function segueCifra(t) {
-  t -= atraso * vel; segueLetra(t);
+  t -= atraso * vel; segueLetra(t); tela.anda(t);
   if (!ult?.acordes || $('#acordes').hidden) return;
   let k = 0; while (k + 1 < ult.acordes.length && ult.acordes[k + 1][0] <= t + .05) k++;
-  if (k === naHora) return; const L = $('#acordes').children; $('#acordes .on')?.classList.remove('on'); L[k].classList.add('on'); naHora = k;
+  const L = $('#acordes').children, de = ult.acordes[k][0], ate = ult.acordes[k + 1]?.[0] ?? ult.dura; L[k].style.setProperty('--q', `${(Math.max(0, Math.min(1, (t - de) / (ate - de))) * 100).toFixed(1)}%`);
+  if (k === naHora) return; $('#acordes .on')?.classList.remove('on'); L[k].classList.add('on'); naHora = k; [...L].forEach((b, i) => b.classList.toggle('ja', i < k));
   $('#acordes').scrollTo({ left: L[k].offsetLeft - parseFloat(getComputedStyle($('#acordes')).paddingLeft), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
 /* Mixagem: o jeito que a tela está agora. Dá para baixar num áudio só ou guardar com um nome, quantas a pessoa quiser em cada música */
@@ -859,13 +894,15 @@ const guardaMixes = mixes => { anota({ ...busca(ult.id), mixes, salva: 0 }); ult
 function contaMix() {
   if (!ult || !botoes.voz) return; const x = mixAgora(), k = chaveMix(x), l = ult.mixes || [], atualMix = l.find(m => chaveMix(m) === k);
   const vazia = !x.isoladas.length && x.fora.length === trilhas().length; $('#mixDiz').textContent = montando ? montando.diz : separando ? ult.veio || chegando?.id === ult.id ? '' : 'Dá para baixar quando a separação terminar' : falhouMix;
+  for (const b of ['#baixaMix', '#mandaMix']) $(b).hidden = !!ult.privada; // a música que veio de uma sala não sai daqui
   $('#baixaMix').lastChild.textContent = montando ? 'Cancelar' : 'Baixar'; $('#baixaMix').setAttribute('aria-label', montando ? 'Cancelar' : 'Baixar a mixagem'); $('#baixaMix').classList.toggle('para', !!montando); $('#baixaMix').title = resumoMix(x); $('#baixaMix').disabled = !montando && (separando || vazia); $('#mandaMix').disabled = !!montando || separando || vazia; $('#guardaMix').disabled = separando; $('#guardaMix').hidden = nomeando;
-  const c = $('#mixes'), minhas = Object.keys(ult.minhas || {}), crua = !x.isoladas.length && Object.keys(NOMES).every(id => ligadas[id] && x.volumes[id] === 100) && minhas.every(id => !ligadas[id]), pinta = JSON.stringify([ult.id, l.map(m => m.nome), atualMix?.nome, crua, separando]); if (c.dataset.pinta === pinta) return; c.dataset.pinta = pinta; // não refaz os botões enquanto o volume corre
-  const original = cria('button', 'Original', 'ficha'); original.title = 'Todas as trilhas no volume da gravação'; original.setAttribute('aria-pressed', crua && !atualMix); original.onclick = () => poeMix({ volumes: {}, fora: minhas, isoladas: [], semitons, vel });
-  c.replaceChildren(original, ...separando ? [] : l.map(m => { const b = cria('button', m.nome, 'ficha'); b.setAttribute('aria-pressed', m === atualMix); b.title = resumoMix(m); b.onclick = () => poeMix(m); return b; }));
+  const comNome = $('#mudaNome'); comNome.classList.toggle('falta', semNome(ult)); $('#maisMusica').classList.toggle('mexido', calado || alto < 100 || !!extras.geral);
+  const c = $('#mixes'), minhas = Object.keys(ult.minhas || {}), crua = !x.isoladas.length && Object.keys(NOMES).every(id => ligadas[id] && x.volumes[id] === 100) && minhas.every(id => !ligadas[id]), pinta = JSON.stringify([ult.id, l.map(m => m.nome), atualMix?.nome, crua, separando]); if (c.dataset.pinta === pinta) return; $('#mix span').textContent = atualMix?.nome || (crua ? 'Original' : 'Alterada'); c.dataset.pinta = pinta; // não refaz os botões enquanto o volume corre
+  const original = cria('button', 'Original', 'ficha'); original.title = 'Todas as trilhas no volume da gravação'; original.setAttribute('aria-pressed', crua && !atualMix); original.onclick = () => poeMix({ volumes: {}, fora: minhas, isoladas: [], semitons, vel }, true);
+  c.replaceChildren(original, ...separando ? [] : l.map(m => { const b = cria('button', m.nome, 'ficha'); b.setAttribute('aria-pressed', m === atualMix); b.title = resumoMix(m); b.onclick = () => poeMix(m, true); return b; }));
   if (atualMix && !separando) { let certo = 0; const a = cria('button', 'Apagar', 'ficha some1'); a.setAttribute('aria-label', `Apagar a mixagem ${atualMix.nome}`); a.onclick = () => { if (!certo) { a.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; a.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); guardaMixes(l.filter(m => m !== atualMix)); }; c.append(a); }
 }
-const anotaVolumes = () => { const m = busca(ult.id); if (m) anota({ ...m, volumes: { ...niveis }, destaque }); };
+const anotaVolumes = () => { const m = busca(ult.id); if (m && !mixAtiva) anota({ ...m, volumes: { ...niveis }, destaque }); };
 const poeVolume = (id, v) => { niveis[id] = v; const c = botoes[id].vol; c.value = v; c.style.setProperty('--pos', `${v}%`); };
 const contaDestaque = () => { for (const id in botoes) { const b = botoes[id].realca, meu = destaque?.id === id; b.setAttribute('aria-pressed', meu); b.setAttribute('aria-label', `Destacar: ${nomeDe(id)}`); b.title = meu ? 'Tirar o destaque e devolver os volumes' : 'Destacar: abaixa as outras pela metade'; } };
 /* Destaque: uma trilha vai para a frente e as outras caem para a metade. Outro toque devolve os volumes de antes.
@@ -875,14 +912,15 @@ function destaca(id) {
   destaque = id && { id, antes, muda: !ligadas[id] }; if (id) ligadas[id] = true;
   for (const x of trilhas()) poeVolume(x, !id ? antes[x] ?? 100 : x === id ? 100 : Math.round((antes[x] ?? 100) / 2)); anotaVolumes(); isola([]);
 }
-function poeMix(m) {
-  destaque = null;
+function poeMix(m, meu) { // meu: a pessoa tocou em uma mixagem guardada, e na sala isso vale para todos
+  destaque = null; if (!meu) mixN = '';
   for (const id of trilhas()) { poeVolume(id, m.volumes[id] ?? 100); ligadas[id] = !m.fora.includes(id); }
-  anotaVolumes(); if (m.semitons !== semitons) tom(m.semitons - semitons); velocidade(m.vel); isola(trilhas().filter(id => soEssas(m).includes(id)));
+  anotaVolumes(); if (meu && naSala()) { if (m.semitons !== semitons || m.vel !== vel) sala.toque({ tom: m.semitons, vel: m.vel }); } else { if (m.semitons !== semitons) tom(m.semitons - semitons); velocidade(m.vel); } isola(trilhas().filter(id => soEssas(m).includes(id)));
 }
 /* O jeito em que a música ficou: tom, velocidade, trilhas desligadas, metrônomo, voz guia e limpeza. Fica com ela e volta ao abrir, aqui ou em outro aparelho */
 const jeitoAgora = () => ({ semitons, vel, fora: Object.keys(ligadas).filter(id => ligadas[id] === false), clique, guia, limpeza }); let jeitoAberto = null;
-function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (iguais(j, m.jeito || jeitoAberto)) return; anota({ ...m, jeito: j }); ult = busca(ult.id); }
+function anotaJeito() { const m = ult && busca(ult.id); if (!m || separando || gravando || $('#ouve').hidden) return; const j = jeitoAgora(); if (naSala()) { j.semitons = m.jeito?.semitons || 0; j.vel = m.jeito?.vel || 1; if (mixAtiva) { const { fora = [], clique: c = j.clique, guia: g = j.guia } = m.jeito || jeitoAberto || {}; Object.assign(j, { fora, clique: c, guia: g }); } } // o tom e a velocidade da sala não mudam a música da pessoa
+  if (iguais(j, m.jeito || jeitoAberto)) return; anota({ ...m, jeito: j }); ult = busca(ult.id); }
 let esperaJeito = 0; $('#ouve').addEventListener('click', () => { clearTimeout(esperaJeito); esperaJeito = setTimeout(anotaJeito, 400); });
 function fechaNome() { nomeando = false; $('#nomeMix').hidden = true; contaMix(); }
 $('#guardaMix').onclick = () => { const x = mixAgora(), n = $('#nomeMix input'); nomeando = true; $('#nomeMix').hidden = false; n.value = (ult.mixes || []).find(m => chaveMix(m) === chaveMix(x))?.nome || nomeMix(x); contaMix(); n.focus(); n.select(); };
@@ -947,8 +985,8 @@ function adianta() {
   clearTimeout(espreita); if (!ult || separando || ult.veio) return; const { id } = ult;
   espreita = setTimeout(() => { if (ult?.id === id && busca(id) && !separando && !rodando && !envio) preparaTrilhas(id, true); }, 3000);
 }
-function preparaTrilhas(id, quieto = false) {
-  const m = busca(id), com = p => { if (!quieto) { p.usa(TODOS); seguraLetra(true); p.pronto.catch(() => {}).then(() => seguraLetra(false)); } return p; }; if (preparo?.serve(m)) return com(preparo); preparo?.larga(); if (jaSubiu(m.nuvem)) return null;
+function preparaTrilhas(id, quieto = false, sempre = false) { // sempre: mesmo que elas já tenham subido por um link
+  const m = busca(id), com = p => { if (!quieto) { p.usa(TODOS); seguraLetra(true); p.pronto.catch(() => {}).then(() => seguraLetra(false)); } return p; }; if (preparo?.serve(m)) return com(preparo); preparo?.larga(); if (!sempre && jaSubiu(m.nuvem)) return null;
   const eu = preparo = Object.assign(prepara(m, quieto ? Math.max(1, Math.min(2, TODOS - 1)) : TODOS, () => garante(id)), { id }), { larga } = eu, sai = () => { if (preparo === eu) preparo = null; }; eu.larga = () => { larga(); sai(); };
   eu.pronto.then(() => eu.guardou).then(certo => certo && sai(), sai); return com(eu); // guardado no aparelho, não precisa ficar na memória
 }
@@ -992,7 +1030,7 @@ $('#mandaMix').onclick = () => { preparaTrilhas(ult.id); enviaMusica(ult, mixAgo
 const APARELHO = matchMedia('(pointer:coarse)').matches ? 'celular' : 'computador'; let salvouAgora = null;
 function pintaPrazo() {
   const m = ult?.veio && (busca(ult.id) || ult), q = $('#prazo'), [p, b] = q.children, feito = m && salvouAgora === m.id; q.hidden = !m || m.ficou && !feito; if (q.hidden) return;
-  b.hidden = feito; b.disabled = separando; b.textContent = separando ? `Carregando${atual?.feito ? `: ${Math.round(atual.feito * 100)}%` : ''}` : `Salvar no ${APARELHO}`;
+  b.hidden = feito; b.disabled = separando; b.textContent = separando ? `Carregando${naFila(m?.id)?.feito ? `: ${Math.round(naFila(m.id).feito * 100)}%` : ''}` : `Salvar no ${APARELHO}`;
   p.textContent = feito ? 'Salva. Ela fica em Suas músicas, mesmo depois que o link vencer.' : m.ate > Date.now() ? `${m.demo ? 'Música de demonstração: fica' : 'Esta música fica só'} por mais ${diasPara(m.ate)}. Salve para não perder.` : 'O link desta música venceu. Salve para não perder.';
 }
 $('#prazo button').onclick = () => { navigator.storage.persist?.().catch(() => {}); anota({ ...busca(ult.id), ficou: true }); ult = busca(ult.id); salvouAgora = ult.id; pintaPrazo(); pintaLista(); };
@@ -1000,12 +1038,12 @@ $('#prazo button').onclick = () => { navigator.storage.persist?.().catch(() => {
 const venceu = async () => { const d = le('demo', null); for (const m of musicas()) if (m.veio && !m.ficou && (m.ate < Date.now() || (m.demo && d !== null && m.veio !== d.codigo))) await apaga(m.id); };
 
 /* Receber. O link abre a música que já está no aparelho ou vai buscar as trilhas, já separadas. Elas chegam em pedaços e o primeiro já toca */
-const semCodigo = () => history.replaceState(null, '', location.pathname);
+let codigoUsado = false; const semCodigo = () => { codigoUsado = true; history.replaceState(history.state, '', location.pathname); }; addEventListener('popstate', () => { if (codigoUsado && location.search) semCodigo(); });
 const mixDoLink = (m, dados) => { const ids = trilhas(dados); const n = (v, a, b, padrao) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : padrao; return { volumes: Object.fromEntries(ids.map(id => [id, n(m?.volumes?.[id], 0, 100, 100)])), fora: ids.filter(id => Array.isArray(m?.fora) && m.fora.includes(id)), isoladas: ids.filter(id => [m?.isolada, ...Array.isArray(m?.isoladas) ? m.isoladas : []].includes(id)), semitons: Math.round(n(m?.semitons, -12, 12, 0)), vel: n(m?.vel, .5, 1.5, 1) }; };
 async function chegaDoLink(item) {
-  mudou(item, { estado: 'anda', fase: 'Carregando as trilhas', feito: null, resta: '' }); const { codigo, zip, dados, mix, nuvem } = item.link, ids = trilhas(dados), extra = { veio: codigo, nuvem, ate: item.link.ate || nuvem.quando + PRAZO, ...item.link.ate && { demo: true } }; let total = 0, primeiro = true;
+  mudou(item, { estado: 'anda', fase: 'Carregando as trilhas', feito: null, resta: '' }); const { codigo, zip, dados, mix, nuvem, chave } = item.link, ids = trilhas(dados), extra = { veio: codigo, ...chave ? { privada: !item.link.livre } : { nuvem }, ate: item.link.ate || nuvem.quando + PRAZO, ...item.link.ate && { demo: true } }; let total = 0, primeiro = true;
   try {
-    await desembrulha({ musica: item.id, fonte: zip, ids, parou: () => item.cancelado, async comeca(n) {
+    await desembrulha({ musica: item.id, fonte: chave ? await trancada(zip, chave) : zip, ids, parou: () => item.cancelado, async comeca(n) {
       total = n; if (!(total > 0 && total <= MAXIMO * TAXA * 1.01)) throw new Error('download estragado');
       confia(dados, total); const precisa = total * 4 * ids.length * 1.02, tem = await livre(); if (tem < precisa) throw new Aviso(`Falta espaço neste aparelho: esta música ocupa ${giga(precisa)} e há ${giga(Math.max(0, tem))} para o app.`);
     }, async pedaco(ate, veio) {
@@ -1014,24 +1052,27 @@ async function chegaDoLink(item) {
       else if (separando && ult.id === item.id) { await abrindo; chegou(item.pronto); } primeiro = false;
     } });
     if (item.cancelado) throw new Cancelou();
-    await abrindo; anota({ ...item.ouve, nome: item.nome, artista: item.artista, nomeou: item.nomeou, quando: Date.now(), ...(ult?.id === item.id && { volumes: { ...niveis }, destaque }) }); semCodigo();
+    await abrindo; anota({ ...item.ouve, nome: item.nome, artista: item.artista, nomeou: item.nomeou, quando: Date.now(), ...(ult?.id === item.id && !mixAtiva && { volumes: { ...niveis }, destaque }) }); semCodigo();
   } catch (e) {
     await abrindo; if (separando && ult.id === item.id) { pausa(); espera = separando = false; vaiParaLista(); }
     if ([Cancelou, Aviso, SemLink].some(c => e instanceof c)) throw e; console.warn(e); throw new Aviso(/quota/i.test(e.message) ? 'Falta espaço livre neste aparelho. Apague alguma música da lista e tente de novo.' : 'A internet falhou no meio do caminho. Toque no link de novo.');
   }
 }
-async function recebe(codigo) {
-  alerta('Abrindo a música do link'); let j; try { j = await leLink(codigo); } catch (e) { console.warn(e); return alerta(e.message); }
+// Um arquivo da sala, já destrancando enquanto baixa
+async function trancada(url, chave) { const r = await fetch(url); if ([403, 404].includes(r.status)) throw new SemLink('Esta música não está mais na sala. Peça para colocar de novo.'); if (!r.ok) throw new Error(`download ${r.status}`); return { corrente: destranca(r.body, chave), tamanho: +r.headers.get('content-length') || 0 }; }
+// sala: { onde está, chave } de uma música da sala, que não tem link
+async function recebe(codigo, daSala) {
+  alerta(daSala ? 'Abrindo a música da sala' : 'Abrindo a música do link'); let j; try { j = daSala ? { ...daSala, ...await new Response((await trancada(daSala.dados, daSala.chave)).corrente).json() } : await leLink(codigo); } catch (e) { console.warn(e); return alerta(e.message); }
   const dados = confia(paraFora(j.dados), Math.round(j.dados.dura * TAXA) || 1), mix = mixDoLink(j.mix, dados), tem = musicas().find(m => m.veio === codigo || m.nuvem?.id === j.id); alerta('');
   if (tem) try { await ouvir(tem); poeMix(mix); return semCodigo(); } catch (e) { console.warn(e); await apaga(tem.id); }
   if (j.fim && !igual(mix, dados) && !(dados.mixes || []).some(m => m.nome === j.fim)) dados.mixes = [...dados.mixes || [], { nome: j.fim, ...mix }];
-  fila.unshift({ id: crypto.randomUUID(), nome: String(dados.nome || 'Música'), artista: String(dados.artista || ''), nomeou: dados.nomeou, estado: 'espera', abre: true, link: { codigo, zip: j.zip, dados, mix, nuvem: { id: j.id, quando: j.subiu }, ate: j.ate } }); pintaLista(); andaFila();
+  fila.unshift({ id: crypto.randomUUID(), nome: String(dados.nome || 'Música'), artista: String(dados.artista || ''), nomeou: dados.nomeou, estado: 'espera', abre: true, link: { codigo, zip: j.zip, dados, mix, nuvem: { id: j.id, quando: j.subiu }, ate: j.ate, chave: j.chave, livre: j.livre } }); pintaLista(); andaFila();
 }
 
 /* Repetir um trecho: um toque marca o começo, outro marca o fim e já repete, o terceiro desliga */
 let laco = null;
-function contaLaco() { const b = $('#laco'); b.children[1].textContent = !laco ? 'Repetir' : laco.length < 2 ? 'Fim' : 'Parar'; b.title = laco ? '' : 'Repetir um trecho: toque no começo e depois no fim'; b.setAttribute('aria-pressed', !!laco); $('#lacoDiz').hidden = !laco; $('#lacoDiz').textContent = !laco ? '' : laco.length < 2 ? `Começa em ${noRelogio(laco[0])}. Toque em Fim para repetir.` : `Repetindo de ${noRelogio(laco[0])} a ${noRelogio(laco[1])}`; }
-$('#laco').onclick = () => { const t = agora(); if (!laco) laco = [t]; else if (laco.length === 2) laco = null; else if (t - laco[0] > 1) laco.push(t); else laco = [t]; contaLaco(); if (laco?.length === 2 && tocando) vaiPara(laco[0]); };
+function contaLaco() { const b = $('#laco'); b.children[1].textContent = !laco ? 'Repetir' : laco.length < 2 ? 'Fim' : 'Parar'; b.title = laco ? '' : 'Repetir um trecho: toque no começo e depois no fim'; b.setAttribute('aria-pressed', !!laco); $('#lacoDiz').hidden = !laco; tela.poeLaco(laco); $('#lacoDiz').textContent = !laco ? '' : laco.length < 2 ? `Começa em ${noRelogio(laco[0])}. Toque em Fim para repetir.` : `Repetindo de ${noRelogio(laco[0])} a ${noRelogio(laco[1])}`; }
+$('#laco').onclick = () => { const t = agora(); if (!laco) laco = [t]; else if (laco.length === 2) laco = null; else if (t - laco[0] > 1) laco.push(t); else laco = [t]; if (naSala()) { if (laco?.length === 2) { const [a, b] = laco.map(v => v - deSala()); laco = null; contaLaco(); return sala.toque({ laco: [a, b] }); } if (!laco) { laco = lacoDaSala; contaLaco(); return sala.toque({ laco: null }); } } contaLaco(); if (laco?.length === 2 && tocando) vaiPara(laco[0]); };
 
 /* Letra com cifra. A IA ouve a voz separada, a internet confere as palavras e os acordes entram em cima delas */
 let escrevendo = null, corrigindo = false, aviso = '', linhaAgora = -1, mexeu = 0; // escrevendo: { id, nome, diz, etapa, feito, larga }
@@ -1045,6 +1086,7 @@ function ouveVoz(id, modelo) {
   });
 }
 async function confere(id, ouvidas, nome) { // sem internet ou sem versão parecida, fica o que o app ouviu
+  const f = busca(id)?.folha, dela = f && escolheLetra(ouvidas, [{ texto: soLetra(f.cifra || f.letra), titulo: f.titulo, artista: f.artista || '', dura: 0 }]); if (dela) return { ...dela, fonte: 'portal', ouvidas }; // a letra que a igreja canta vale mais que a da internet
   let r = null, semRede = false; try { r = await naInternet(nome, ouvidas); } catch (e) { console.warn(e); semRede = true; }
   return r ? { ...r, fonte: 'internet', ouvidas } : { linhas: soOuvida(ouvidas), fonte: 'ouvida', semRede, ouvidas };
 }
@@ -1053,7 +1095,7 @@ async function fazLetra(id, { modelo = 'leve', nome, denovo } = {}) {
   try {
     const palavras = denovo ? m.letra.ouvidas : await comFaixas(id, () => ouveVoz(id, modelo));
     if (!palavras.length) { poeLetra(id, { semVoz: true }); return true; }
-    Object.assign(escrevendo, { diz: 'Conferindo a letra na internet', etapa: 2, feito: null, larga: null }); contaLetra(); const letra = await confere(id, palavras, nome || (semNome(m) ? '' : doisNomes(m))); if (modelo === 'cuidado' || (denovo && m.letra.cuidado)) letra.cuidado = true; poeLetra(id, { letra, semVoz: false }); deu = true; registra('letra', doisNomes(m));
+    Object.assign(escrevendo, { diz: 'Conferindo a letra na internet', etapa: 2, feito: null, larga: null }); contaLetra(); const letra = await confere(id, palavras, nome || (semNome(m) ? '' : doisNomes(m))); if (modelo === 'cuidado' || (denovo && m.letra.cuidado)) letra.cuidado = true; poeLetra(id, { letra, semVoz: false }); deu = true; temposDaFolha(id, true); registra('letra', doisNomes(m));
     if (letra.fonte === 'internet' && letra.artista) { const agoraM = busca(id); if (semNome(agoraM)) renomeia(id, { nome: leNome(letra.titulo).nome, artista: letra.artista, nomeou: 'letra' }); else if (!agoraM.artista) renomeia(id, { artista: letra.artista }); } // a letra confirmada também diz que música é
     return true;
   } catch (e) { if (!(e instanceof Cancelou)) { console.warn(e); aviso = /fetch|network|load|50\d|429/i.test(e.message) ? 'O download falhou. Confira a internet e tente de novo.' : /memory|alloc/i.test(e.message) ? 'Faltou memória neste aparelho. Gere a letra pelo computador.' : 'Não consegui gerar a letra. Tente de novo.'; } return false; } finally { escrevendo = null; pintaLista(); if (ult) pintaLetra(); if (deu && !(aba === 'letra' && ult?.id === id && !$('#ouve').hidden)) avisa(ult?.id === id ? 'A letra ficou pronta' : `A letra de "${busca(id)?.nome}" ficou pronta`, 'Ver a letra', async () => { const m = busca(id); if (!m) return; try { if (ult?.id !== id || $('#ouve').hidden) await ouvir(m); poeAba('letra'); } catch (e) { console.warn(e); } }, 15000); }
@@ -1086,14 +1128,38 @@ function pintaEspera(s) { // ainda sem letra: o que vai acontecer aqui, ou quant
   s.replaceChildren(c); contaLetra();
 }
 $('#todasLetras').onclick = async () => { for (const m of musicas().filter(m => !m.letra && !m.semVoz)) if (!await fazLetra(m.id)) break; };
-const comoFoi = l => l.fonte === 'sua' ? 'Letra corrigida por você.' : l.fonte === 'internet' ? l.votos > 1 ? `Letra confirmada: ${l.votos} versões na internet iguais e parecidas com o que o app ouviu.` : `Só uma versão na internet se parece com a gravação${l.artista ? `, de ${l.artista}` : ''}. Confira de ouvido.` : l.semRede ? 'Não consegui consultar a internet. Esta é a letra que o app ouviu e pode ter erros.' : 'Não achei esta letra na internet. Esta é a que o app ouviu e pode ter erros.';
+const comoFoi = l => l.fonte === 'sua' ? 'Letra corrigida por você.' : l.fonte === 'portal' ? 'Letra do Ágape Music, no tempo que o app ouviu nesta gravação.' : l.fonte === 'internet' ? l.votos > 1 ? `Letra confirmada: ${l.votos} versões na internet iguais e parecidas com o que o app ouviu.` : `Só uma versão na internet se parece com a gravação${l.artista ? `, de ${l.artista}` : ''}. Confira de ouvido.` : l.semRede ? 'Não consegui consultar a internet. Esta é a letra que o app ouviu e pode ter erros.' : 'Não achei esta letra na internet. Esta é a que o app ouviu e pode ter erros.';
+/* A cifra que veio do portal com a música da sala. Ela aparece mesmo sem gerar a letra, no tom do som, e anda no tempo da música */
+const FOLHA = 1, vendoFolha = () => !!(ult?.folha && (ult.folha.cifra || ult.folha.letra)) && !corrigindo && escrevendo?.id !== ult.id && (!ult.letra || le('folhaPortal', true)); let rotaFolha = null; const buscandoTempos = new Map();
+// Os segundos de cada linha: da letra que o app ouviu ou do LRCLIB. Uma vez por música, e de novo quando a letra fica pronta
+async function temposDaFolha(id, denovo) {
+  const m = busca(id); if (!m?.folha || !(m.folha.cifra || m.folha.letra) || (m.folha.tempos && m.folha.v === FOLHA && !denovo)) return; if (buscandoTempos.has(id) && !denovo) return buscandoTempos.get(id);
+  const vai = (async () => {
+    const ouvida = m.letra?.ouvidas ? m.letra.linhas : null; let tempos = ouvida ? temposDaFicha(m.folha, { ouvida, dura: m.dura }) : []; if (!tempos.length) try { tempos = temposDaFicha(m.folha, { ouvida, dura: m.dura, achados: await gravacoes({ titulo: m.folha.titulo, artista: m.folha.artista }) }); } catch (e) { console.warn(e); return; } // sem internet: tenta na próxima vez
+    const n = busca(id); if (!n?.folha) return; anotaSozinho({ ...n, folha: { ...n.folha, tempos, v: FOLHA } }); if (ult?.id === id) { ult = { ...ult, folha: busca(id).folha }; if (aba === 'letra' && vendoFolha()) pintaLetra(); }
+  })().finally(() => buscandoTempos.delete(id)); buscandoTempos.set(id, vai); return vai;
+}
+function pintaFolha(s) {
+  const f = ult.folha, caixa = cria('div', '', 'linhas'), escrito = tomDaCifra(f.cifra || ''), doSom = escrito ? meiosAteOSom(f.cifra, ult.acordes, ult.dura) : 0, linhas = linhasDaFicha(f, doSom + semitons), rota = rotaDaFicha(linhas, ult.dura, f.tempos); caixa.id = 'linhas'; caixa.dataset.folha = '1'; rolagem(caixa); rotaFolha = rota;
+  // O tom em que a igreja canta, a um toque de distância
+  const quer = numeroDaNota(notaDoTom(f.tom)), falta = escrito && quer >= 0 && ult.acordes ? ((quer - numeroDaNota(notaDoTom(andaTom(escrito, doSom + semitons))) + (/m(?!aj)/.test(escrito) && !/^[A-G][#b]?m/.test(f.tom) ? -3 : 0)) % 12 + 18) % 12 - 6 : 0, barra = cria('div', '', 'fBarra');
+  if (falta && Math.abs(semitons + falta) <= 12) barra.append(botao(`Tocar no tom do repertório: ${f.tom}`, 'pil', () => mudaTom(falta))); if (ult.letra) barra.append(botao('Ver a letra do app', 'pil', () => { guarda('folhaPortal', false); pintaLetra(); })); const sobre = sala?.sobreCifra(f.id); if (sobre) barra.append(botao(sobre, 'pil fAssina', () => sala.abreFicha(f.id))); if (barra.firstChild) caixa.append(barra);
+  linhas.forEach((l, i) => { const d = desenhaLinha(l, cria); if (rota.certa && !['parte', 'vazio'].includes(l.k)) d.onclick = () => vaiPara(Math.max(0, quandoNaFolha(rota, i) - .3)); caixa.append(d); });
+  caixa.append(cria('p', `${f.cifra ? 'Cifra' : 'Letra'} do Ágape Music. ${rota.certa ? 'Toque em uma frase para ir até ela.' : f.tempos ? 'Não achei o tempo de cada frase, e ela anda dividida por igual pela música.' : 'Procurando o tempo de cada frase.'}`, 'nota')); if (!ult.letra && !separando) { const b = botao('Gerar a letra no tempo certo', 'pil', () => fazLetra(ult.id)); b.disabled = !!escrevendo; caixa.append(b); }
+  s.replaceChildren(caixa); linhaAgora = -1; segueFolha(caixa, agora()); if (!f.tempos || f.v !== FOLHA) temposDaFolha(ult.id);
+}
+function segueFolha(c, t) {
+  if (!rotaFolha?.pontos) return; const V = c.querySelectorAll('.verso'), n = Math.floor(ondeNaFolha(rotaFolha, t) + .001); let k = Math.min(V.length - 1, n); while (k >= 0 && /vazio|fParte/.test(V[k].className)) k--; if (k === linhaAgora) return;
+  V[linhaAgora]?.classList.remove('on'); if (rotaFolha.certa) V[k]?.classList.add('on'); linhaAgora = k; if (Date.now() - mexeu > 4000) c.scrollTo({ top: k < 1 ? 0 : V[k].offsetTop - c.clientHeight * .28, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
 function pintaLetra() {
-  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra'; linhaAgora = -1; if (!podeEditar() && corrigindo) { corrigindo = false; folhaViva.sai(); } contaLetra(); $('#ouve').classList.toggle('editando', ve && corrigindo);
-  $('#ouve').classList.toggle('vendo', ve); $('#ouve').classList.toggle('lendo', ve && pronta); $('#abaTrilhas').setAttribute('aria-pressed', !ve); $('#abaLetra').setAttribute('aria-pressed', ve);
-  $('#corrige').hidden = !ve || !podeEditar() || corrigindo; $('#editaCifra').hidden = !podeEditar(); $('#editaCifra').textContent = L ? 'Editar a letra e a cifra' : 'Editar a cifra';
-  if (!ve) return s.replaceChildren(); if (corrigindo) return folhaViva.pinta(s); if (!pronta) return pintaEspera(s);
+  if (!ult) return; const L = ult.letra, s = $('#letra'), pronta = !!L && (!separando || !!ult.veio) && escrevendo?.id !== ult.id, ve = aba === 'letra', folha = vendoFolha(); linhaAgora = -1; if (!podeEditar() && corrigindo) { corrigindo = false; folhaViva.sai(); } contaLetra(); $('#ouve').classList.toggle('editando', ve && corrigindo);
+  $('#ouve').classList.toggle('vendo', ve); $('#ouve').classList.toggle('lendo', ve && (pronta || folha)); $('#abaTrilhas').setAttribute('aria-pressed', !ve); $('#abaLetra').setAttribute('aria-pressed', ve);
+  $('#corrige').hidden = !ve || !podeEditar() || corrigindo || folha; $('#editaCifra').hidden = !podeEditar(); $('#editaCifra').textContent = L ? 'Editar a letra e a cifra' : 'Editar a cifra'; tela.painel();
+  if (!ve) return s.replaceChildren(); if (corrigindo) return folhaViva.pinta(s); if (folha) return pintaFolha(s); if (!pronta) return pintaEspera(s);
   const caixa = cria('div', '', 'linhas'), ac = ult.acordes || []; caixa.id = 'linhas'; rolagem(caixa);
   const acorde = i => { const b = cria('button', nomeAcorde(ac[i]), 'ac'); b.setAttribute('aria-label', `Trocar o acorde ${b.textContent}`); b.onclick = e => { e.stopPropagation(); mexeu = Date.now(); abreEdicao(i); }; return b; };
+  if (ult.folha?.cifra || ult.folha?.letra) { const b = cria('div', '', 'fBarra'); b.append(botao('Ver a cifra do Ágape Music', 'pil', () => { guarda('folhaPortal', true); pintaLetra(); })); caixa.append(b); }
   const versos = comCifra(L.linhas, ac); for (const [i, l] of versos.entries()) {
     if (l.t >= acaba() || (versos[i + 1]?.t ?? ult.dura) <= comeca()) continue; // ficou fora do corte
     const d = cria('div', '', 'verso'); d.dataset.t = l.t; d.onclick = () => vaiPara(Math.max(0, l.t - .3));
@@ -1103,7 +1169,7 @@ function pintaLetra() {
   caixa.append(cria('p', `${comoFoi(L)} Toque em uma frase para ir até ela, ou em um acorde para trocar. O lápis edita a letra e a cifra juntas.`, 'nota')); s.replaceChildren(caixa); segueLetra(agora());
 }
 function segueLetra(t) {
-  const c = $('#linhas'); if (!c) return; const V = c.querySelectorAll('.verso'); let k = -1; while (k + 1 < V.length && +V[k + 1].dataset.t <= t + .15) k++;
+  const c = $('#linhas'); if (!c) return; if (c.dataset.folha) return segueFolha(c, t); const V = c.querySelectorAll('.verso'); let k = -1; while (k + 1 < V.length && +V[k + 1].dataset.t <= t + .15) k++;
   if (k === linhaAgora) return; V[linhaAgora]?.classList.remove('on'); V[k]?.classList.add('on'); linhaAgora = k;
   if (Date.now() - mexeu > 4000 && !folhaViva.ocupado()) c.scrollTo({ top: k < 0 ? 0 : V[k].offsetTop - (V[k - 1]?.offsetHeight || 0) - (V[k - 2]?.offsetHeight || 0) - 2, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -1127,16 +1193,17 @@ function pintaTudo(s, pronto) {
   acha.onclick = () => { fechaEdicao(); fazLetra(id, { denovo: true, nome: nome.value }); }; bem.onclick = () => { fechaEdicao(); fazLetra(id, { modelo: 'cuidado', nome: nome.value }); };
   s.append(r1, ok, ...(L.ouvidas ? [linha] : []), ...(L.cuidado ? [] : [bem, cria('p', 'Usa uma inteligência maior, que erra menos e demora mais. Baixa 760 MB na primeira vez; use o computador.', 'nota')]));
 }
-function vaiPara(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
-  $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); if (ia) toca(); else noFundo?.mudou(); }
+const vaiPara = v => naSala() ? void sala.toque({ pos: Math.max(0, Math.min(acaba() - .1, Math.max(comeca(), v)) - deSala()) }) : poeEm(v); // na sala, o ponto muda para todos
+function poeEm(v) { const ia = tocando || espera; pausa(); espera = false; if (separando) v = Math.min(v, Math.max(0, pronto / TAXA - 3)); v = pos = Math.max(comeca(), Math.min(acaba(), v)); // só dá para pular até onde já separou
+  if (!editor.aberta()) { $('#tempo').value = v; $('#hora').textContent = noRelogio(v); poeAgulha(v); segueCifra(v); pintaAjuste(); } if (ia) toca(); else noFundo?.mudou(); }
 const saida = id => MARCAS[id] ? estalo : id === 'bateria' ? tambor : mesa;
 function ligaSom() {
   if (ctx) return;
   if (navigator.audioSession) navigator.audioSession.type = 'playback'; // no iPhone, toca mesmo no modo silencioso
-  ctx = new AudioContext({ sampleRate: TAXA });
+  ctx = new AudioContext({ sampleRate: TAXA, ...LEVE && { latencyHint: .06 } }); // no Android, um pouco mais de folga para o som não engasgar; o iPhone não deixa escolher
   // Três caminhos: os instrumentos, a bateria (que não muda de tom, só de velocidade) e o metrônomo. No fim de cada um, uma espera para os três saírem juntos
   geralNo = ctx.createGain(); geralNo.gain.value = forcaGeral(); geralNo.connect(ctx.destination);
-  [mesa, tambor, estalo] = [0, 1, 2].map(() => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(geralNo); return g; });
+  vivoNo = ctx.createGain(); prontoNo = ctx.createGain(); prontoNo.gain.value = 0; vivoNo.connect(geralNo); prontoNo.connect(geralNo); [mesa, tambor, estalo] = [0, 1, 2].map(i => { const g = ctx.createGain(), espera = ctx.createDelay(1); g.espera = espera; g.connect(espera); espera.connect(i < 2 ? vivoNo : geralNo); return g; });
   for (const id of trilhas()) ganhoDe(id);
 }
 function ganhoDe(id) { if (!ganhos[id]) { ganhos[id] = ctx.createGain(); ganhos[id].gain.value = volume(id); ganhos[id].lado = fazLado(lado(id), saida(id)); ganhos[id].connect(ganhos[id].lado); } return ganhos[id]; }
@@ -1154,17 +1221,54 @@ function somParou() { // devolve true se o relógio está parado e já cuidou di
   console.warn('O som parou:', ctx.state); vigia.em = performance.now(); if (++vigia.vezes === 1) { ctx.suspend().catch(() => {}); ctx.resume().catch(() => {}); return true; } const { vezes } = vigia; pausa(); saiuDaFrente = true;
   if (vezes === 2) toca().then(() => { vigia.vezes = vezes; }); else avisa('O som do aparelho não respondeu', 'Tocar de novo', () => toca()); return true;
 }
+/* Fora da tela, a música vem do leve.js, já misturada, e as trilhas ao vivo param: o celular passa a cuidar de um som só. A troca é no mesmo relógio, sem pulo, na ida e na volta.
+   leve: { vez, fase, prox, fim }. fase: abre (o ao vivo ainda toca), pronta (os dois tocam juntos, e o pronto ainda mudo), toca, ou volta (o ao vivo já entrou de novo). Se o ajudante falhar ou atrasar, segue ao vivo */
+let vivoNo = null, prontoNo = null, leve = null, levesSons = new Set(), ajudaLeve = null, vezLeve = 0, semLeve = -1;
+const FOLGA_LEVE = 20, passa = (no, v, em) => { no.gain.cancelScheduledValues(em); no.gain.setValueAtTime(1 - v, em); no.gain.linearRampToValueAtTime(v, em + .02); }, pecaDorme = sim => tomNo?.then(nos => nos.forEach(([, no]) => no.port.postMessage(sim ? 'dorme' : 'acorda'))).catch(() => {});
+function largaLeve() {
+  if (!leve) return; const era = leve.fase; leve = null; for (const s of levesSons) { try { s.stop(); } catch {} } levesSons.clear(); if (era === 'abre' || era === 'pronta') return;
+  for (const [no, v] of [[vivoNo, 1], [prontoNo, 0]]) { no.gain.cancelScheduledValues(0); no.gain.value = v; } pecaDorme(false);
+}
+function entraLeve(espera = 1.5) {
+  if (!ajudaLeve) { ajudaLeve = new Worker('leve.js', { type: 'module' }); ajudaLeve.onmessage = ({ data }) => chegouLeve(data); ajudaLeve.onerror = e => { console.warn(e.message); ajudaLeve = null; chegouLeve({ vez: leve?.vez, erro: 'O ajudante não abriu' }); }; }
+  const ini = Math.round((pos + (ctx.currentTime + espera - base) * vel) * TAXA), ate = Math.min(pronto, Math.round(acaba() * TAXA)); if (ate - ini < 3 * TAXA) return;
+  const faixas = trilhas().map(id => { const limpa = !!limpo?.nos[id]; return { id, g: limpa ? reforcoAgora() * nivel(id) ** 2 * extra(id) : volume(id), lado: lado(id), limpa, forte: reforcos[id]?.forte }; });
+  leve = { vez: ++vezLeve, fase: 'abre', espera, pedindo: true, prox: base + (ini / TAXA - pos) / vel + atraso }; leve.fim = leve.prox + (ate - ini) / TAXA / vel;
+  ajudaLeve.postMessage({ vez: leve.vez, comeca: { musica: ult.id, minhas: ult.minhas, ids: Object.keys(NOMES), faixas, semitons, vel, ini, ate, total: pronto } });
+}
+function chegouLeve({ vez, som, erro }) {
+  if (!leve || vez !== leve.vez || leve.fase === 'volta') return; leve.pedindo = false; if (erro) { console.warn(erro); semLeve = lote; return leve.fase === 'toca' ? voltaLeve() : largaLeve(); }
+  if (!som) { leve.acabou = true; return; }
+  if (leve.fase === 'abre') {
+    if (leve.prox < ctx.currentTime + .05) { const { espera } = leve; largaLeve(); if (espera > 4) semLeve = lote; else entraLeve(espera * 2); return; } // aparelho lento: tenta com mais folga
+    leve.fase = 'pronta'; leve.em = leve.prox;
+  }
+  const b = ctx.createBuffer(2, som[0].length, TAXA), s = ctx.createBufferSource(); som.forEach((x, c) => b.copyToChannel(x, c)); s.buffer = b; s.connect(prontoNo); s.start(leve.prox); leve.prox += b.length / TAXA; levesSons.add(s); s.onended = () => { levesSons.delete(s); s.disconnect(); }; maisLeve();
+}
+function trocaLeve() { // daqui em diante só o som pronto
+  leve.fase = 'toca'; const em = leve.em = Math.max(leve.em, ctx.currentTime + .05); passa(prontoNo, 1, em); passa(vivoNo, 0, em); prox = Infinity; for (const s of soltos) { try { s.stop(em + .1); } catch {} }
+}
+function maisLeve() { if (!leve.pedindo && !leve.acabou && leve.prox - ctx.currentTime < FOLGA_LEVE) { leve.pedindo = true; ajudaLeve.postMessage({ vez: leve.vez }); } }
+function voltaLeve() { // as trilhas ao vivo entram no ponto em que a música vai estar daqui a pouco
+  leve.fase = 'volta'; pecaDorme(false); prox = Math.max(ctx.currentTime, leve.em + .12, Math.min(ctx.currentTime + .6, leve.prox - atraso - .05)); const em = prox + atraso; leve.ate = em + .1; volumes(); passa(vivoNo, 1, em); passa(prontoNo, 0, em); for (const s of levesSons) { try { s.stop(em + .05); } catch {} }
+}
+function cuidaLeve() {
+  const agoraNo = ctx.currentTime; if (!leve) { if (document.hidden && !separando && !gravando && semLeve !== lote && agoraNo >= base) entraLeve(); return; }
+  if (leve.fase === 'volta') { if (agoraNo > leve.ate) { leve = null; levesSons.clear(); if (isoladas.length) comecaLimpo(lote); } return; }
+  if (leve.fase === 'abre' || leve.fase === 'pronta') { if (!document.hidden) return largaLeve(); if (leve.fase === 'abre') return; if (agoraNo + .1 > leve.em) trocaLeve(); return maisLeve(); }
+  if (!document.hidden) return voltaLeve(); if (!leve.dorme && agoraNo > leve.em + .2) { leve.dorme = true; largaLimpo(); pecaDorme(true); } if (!leve.acabou && leve.prox - agoraNo < 1.5 && leve.prox < leve.fim - .1) { semLeve = lote; return voltaLeve(); } maisLeve();
+}
 async function carrega(meu) { // deixa sempre alguns segundos prontos à frente
-  while (tocando && meu === lote && prox - ctx.currentTime < (document.hidden ? 12 : 5)) {
+  while (tocando && meu === lote && prox - ctx.currentTime < (document.hidden && (separando || semLeve === lote) ? 12 : 5)) {
     const seg = pos + (prox - base) * vel, ate = Math.min(pronto, Math.round(acaba() * TAXA)); if (seg >= ate / TAXA - .01) break;
     const ini = Math.round(seg * TAXA), fim = Math.min(ini + BLOCO * TAXA, ate), quando = prox, n = fim - ini; if (n <= 0) break;
     prox += n / TAXA / vel;
     const pcm = await Promise.all(trilhas().map(async id => [id, await leNoTempo(ult.id, id, ult.minhas, ini, fim)]));
-    if (meu !== lote) return;
+    if (meu !== lote || prox === Infinity) return; const tarde = Math.max(0, ctx.currentTime + .005 - quando); if (tarde * vel >= n / TAXA) continue; // chegou tarde: entra já no ponto certo, junto com as outras
     for (const [id, x] of pcm) {
       const b = ctx.createBuffer(2, n, TAXA), e = b.getChannelData(0), d = b.getChannelData(1);
       for (let i = 0; i < n; i++) { e[i] = x[2 * i] / 32768; d[i] = x[2 * i + 1] / 32768; }
-      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = vel; s.connect(ganhoDe(id)); s.start(quando); soltos.add(s); s.onended = () => { soltos.delete(s); s.disconnect(); };
+      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = vel; s.connect(ganhoDe(id)); s.start(quando + tarde, tarde * vel); soltos.add(s); s.onended = () => { soltos.delete(s); s.disconnect(); };
     }
   }
 }
@@ -1184,7 +1288,7 @@ function isola(ids) {
   volumes(); contaMix(); if (tocando) comecaLimpo(lote);
 }
 async function comecaLimpo(meu) {
-  const quais = isoladas, ids = quais.filter(id => NOMES[id]), atual = () => tocando && meu === lote && isoladas === quais && limpeza; if (!ids.length) return; // a trilha autoral já é limpa
+  const quais = isoladas, ids = quais.filter(id => NOMES[id]), atual = () => tocando && meu === lote && isoladas === quais && limpeza && (!leve || leve.fase === 'abre' || leve.fase === 'pronta'); if (!ids.length) return; // a trilha autoral já é limpa
   for (const id of ids) if (!reforcos[id] || pronto > 2 * reforcos[id].ate) { const ate = pronto, r = await pede({ reforco: 1, id }); if (r.erro) return console.warn(r.erro); reforcos[id] = { ...r, ate }; if (isoladas !== quais) return; }
   volumes(); if (!atual() || limpo || ids.length === Object.keys(NOMES).length) return; // com todas isoladas é a própria gravação: limpar só tiraria som
   const l = { nos: {}, sons: new Set(), falhas: 0, solta: () => { for (const no of Object.values(l.nos)) no.disconnect(); } }, eu = () => atual() && (limpo === l || !comecou); let comecou = false;
@@ -1213,13 +1317,13 @@ const comCompasso = () => ult?.pulso?.lista?.length;
 let olhando = null; const arquivos = async id => { const pasta = await pastaDe(id), a = {}; for (const f in NOMES) a[f] = await (await pasta.getFileHandle(f + '.wav')).getFile(); return a; };
 const desenhoAgora = async () => (await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), desenho: true })).desenho;
 const editor = editaGuia({ cria, botao, app: {
-  partes: () => partesAgora(), grava: l => poePartes(l), lista: () => ult.pulso.lista, compasso: () => 60 / ult.pulso.bpm * (ult.pulso.tempos || 4), passo: () => 60 / ult.pulso.bpm, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => { ligadas.guia = true; toca(); }, pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba,
-  relogio: noRelogio, emSegundos: t => emSegundos(Math.max(0, t - comeca())), nome: nomeParte, minhas: () => !!ult.minhasPartes, meusNomes: () => Object.entries(ult.falasMinhas || {}).map(([k, f]) => [k, f.nome]), procura: () => procura(ult.id), falaNome, pedeIA, achando: () => achando.has(ult.id), acha: () => acha(ult.id, true), desenho: desenhoAgora, fechou: () => marcas.guia?.querySelector('.isola')?.focus({ preventScroll: true }),
+  partes: () => partesAgora(), grava: l => poePartes(l), lista: () => ult.pulso.lista, compasso: () => 60 / ult.pulso.bpm * (ult.pulso.tempos || 4), passo: () => 60 / ult.pulso.bpm, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => { ligadas.guia = true; if (naSala()) tocaOuPausa(true); else toca(); }, pausa: () => { if (naSala()) return tocaOuPausa(false); espera = false; pausa(); }, vaiPara: t => vaiPara(t), comeca, acaba,
+  relogio: noRelogio, emSegundos: t => emSegundos(Math.max(0, t - comeca())), nome: nomeParte, minhas: () => !!ult.minhasPartes, meusNomes: () => Object.entries(ult.falasMinhas || {}).map(([k, f]) => [k, f.nome]), procura: () => procura(ult.id), falaNome, pedeIA, achando: () => achando.has(ult.id), acha: () => acha(ult.id, true), desenho: desenhoAgora, fechou: () => { const t = agora(); mostraHora(t); naHora = -1; segueCifra(t); pintaAjuste(); pintaPartes(); pintaLista(); marcas.guia?.querySelector('.isola')?.focus({ preventScroll: true }); },
   repete: k => { const [a, z] = trechoDe(k); return laco?.length === 2 && Math.abs(laco[0] - a) < .05 && Math.abs(laco[1] - z) < .05; }, repetir: k => { laco = k < 0 ? null : trechoDe(k); contaLaco(); if (laco) { vaiPara(laco[0]); if (!tocando) toca(); } } } });
 const revisao = mesaMetronomo({ cria, botao, painel: $('.toca'), app: {
   pulso: () => ult.pulso, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => toca(), pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba, emSegundos: t => emSegundos(t - comeca()), cala: sim => { mudoClique = sim; if (ctx) volumes(); }, liga: () => { ligadas.metro = true; },
   grava: pulso => { const m = busca(ult.id); if (!m) return; anota({ ...m, pulso: { ...pulso, mao: !!pulso.auto }, salva: 0 }); ult = busca(ult.id); contaPulso(); pintaLista(); contaMix(); if (tocando) { zeraClique(); marcaTempo(); } },
-  ouve: async (trecho, anda) => { const d = await ajuda('marca.js', { type: 'module' }, { arqs: await arquivos(ult.id), trecho, jeito: trecho ? { passo: 60 / andamento(ult.pulso.lista), tempos: tempos(ult.pulso.lista) } : { bpm: bpmDoRepertorio(ult) } }, anda); if (d.erro) console.warn(d.erro); return d.pulso; },
+  ouve: async (trecho, anda, sinal) => { const arqs = await arquivos(ult.id), roda = simples => comVigia('marca.js', { arqs, trecho, fundo: ult.pulso.lista, simples, jeito: { tempos: tempos(ult.pulso.lista), ...!trecho && !daPessoa(ult.pulso) && bpmDoRepertorio(ult) ? { bpm: bpmDoRepertorio(ult) } : { passo: 60 / andamento(ult.pulso.lista) } } }, anda, sinal); let d = await roda(false); if (d.erro && !sinal.aborted) { console.warn(d.erro); d = await roda(true); } if (d.erro) console.warn(d.erro); return d.pulso; },
   desenho: desenhoAgora, mostraTrecho: t => { olhando = t && [...t]; pintaRevisa(); }, fechou: () => { pintaRevisa(); marcas.metro?.querySelector('.isola')?.focus({ preventScroll: true }); } } });
 function pintaRevisa() {
   if (!marcas.metro) return revisao.fecha(); const li = marcas.metro, onda = li.children[1], d = ult.pulso.duvida || [], aberta = revisao.aberta(), em = t => `${(Math.max(0, Math.min(1, noDesenho(t))) * 100).toFixed(2)}%`, pinta = (cor, [a, z]) => `linear-gradient(90deg,#0000 ${em(a)},${cor} 0 calc(${em(z)} + 2px),#0000 0)`;
@@ -1246,26 +1350,30 @@ function marcaTempo() {
 const agora = () => tocando ? Math.max(pos, Math.min(separando ? pronto / TAXA : acaba(), pos + (ctx.currentTime - base) * vel)) : pos;
 async function toca() {
   // Pelos botões da tela de bloqueio, o som que já existe continua valendo: um novo só pode nascer com o app na frente
-  if (saiuDaFrente && ctx && LEVE && !gravando && !document.hidden) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = document.hidden;
-  ligaSom(); ctx.resume(); vigia = { t: -1, em: performance.now(), vezes: 0 }; espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
-  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05; base = prox = ctx.currentTime + (gravando ? .7 : .25) + (contando ? roteiroAgora().antes / vel : 0); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
+  const junto = naSala(), fala = () => roteiroAgora().antes / vel; if (junto && !horaDaSala()) return; // na sala, quem manda é o toque de todos
+  if (saiuDaFrente && ctx && LEVE && !gravando && !document.hidden && !(junto && ctx.state === 'running' && vigia.vezes < 2)) { const espera = renovaSom(); ctx.resume(); if (espera) { const eu = ++lote; await espera; if (eu !== lote || tocando) return; } } saiuDaFrente = document.hidden;
+  ligaSom(); ctx.resume();
+  if (junto && ctx.state !== 'running') { const eu = ++lote; await Promise.race([ctx.resume().catch(() => {}), new Promise(ok => setTimeout(ok, 900))]); if (eu !== lote || tocando || !naSala()) return; if (ctx.state !== 'running') return sala.travou(); } // sem um toque da pessoa, o iPhone não solta o som
+  const h = junto ? horaDaSala() : null; if (junto) { if (!h) return; pos = h.pos; sala.destrava(); }
+  vigia = { t: -1, em: performance.now(), vezes: 0 }; espera = false; tocando = true; botaoToca('Pausar'); if (pos >= acaba() - .1 || pos < comeca()) pos = comeca();
+  contando = guia && !!falas && !!comCompasso() && pos <= comeca() + .05 && (!h || h.falta > fala() - .2); base = prox = ctx.currentTime + (h ? h.falta : (gravando ? .7 : .25) + (contando ? fala() : 0)); const meu = ++lote; carrega(meu); zeraClique(); marcaTempo(); volumes(); comecaLimpo(meu);
   clearInterval(relogio); relogio = setInterval(passo, 60);
 }
 // A música andando. Fora da tela, quem chama é o fundo.js, e nada é desenhado
 function passo() {
   if (!tocando) return;
-  if (somParou()) return; carrega(lote); marcaTempo(); const t = agora(); if (!document.hidden) { if (!arrasta) { $('#tempo').value = t; $('#hora').textContent = noRelogio(t); poeAgulha(t); } segueCifra(t); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa
-  if (laco?.length === 2 && t >= laco[1]) return vaiPara(laco[0]);
+  if (somParou()) return; cuidaLeve(); carrega(lote); marcaTempo(); const t = agora(), ve = naSala() ? Math.max(comeca(), t - demora() * vel) : t; /* na sala, a tela mostra o que se ouve agora, e fica igual em aparelhos de som mais lento */ if (!document.hidden && !editor.aberta()) { if (!arrasta) { $('#tempo').value = ve; $('#hora').textContent = noRelogio(ve); poeAgulha(ve); } segueCifra(ve); pintaAjuste(); } // com o dedo na barra ou na trilha, a agulha é da pessoa. Com o editor da voz guia aberto, a tela de trás fica parada: desenhar as duas engasgava o celular
+  if (laco?.length === 2 && t >= laco[1]) return poeEm(laco[0]);
   if (t >= acaba() - .005) { pausa(); pos = comeca(); noFundo.mudou(); } else if (separando && t >= pronto / TAXA - .05) { pausa(); espera = true; botaoToca('Esperando'); }
 }
-noFundo = tocaNoFundo({ toca: () => toca(), pausa: () => { espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t),
+noFundo = tocaNoFundo({ toca: () => { if (sala?.junta()) return; if (naSala()) return tocaOuPausa(true); toca(); }, pausa: () => { sala?.solta(); espera = false; pausa(); botaoToca('Tocar'); }, passo, vaiPara: t => vaiPara(comeca() + t), // uma ligação ou a tela de bloqueio param só este aparelho, e não a sala
   estado: () => ult ? { aberta: !$('#ouve').hidden, tocando, grava: !!gravando, nome: ult.nome, artista: ult.artista, em: agora() - comeca(), dura: acaba() - comeca(), vel } : { aberta: false } }, { safari: SAFARI });
-function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
+function pausa() { if (!tocando) return; pos = agora(); tocando = false; lote++; largaLimpo(); largaLeve(); zeraClique(); clearInterval(relogio); for (const s of soltos) { try { s.stop(); } catch {} } soltos.clear(); botaoToca('Tocar'); if (gravando?.fase === 'grava') terminaGrava(); }
 const mostraTom = () => {
   const conta = semitons ? `${semitons > 0 ? '+' : '−'}${Math.abs(semitons)}` : '', t = ult?.tom, nome = t && nota(t[0]) + (t[1] ? 'm' : ''), antes = semitons; let orig = '';
   if (t) { semitons = 0; orig = nota(t[0]) + (t[1] ? 'm' : ''); semitons = antes; }
   $('#semi').textContent = nome || conta || 'Tom'; $('#tomDiz').textContent = t ? conta ? `${conta}, original ${orig}` : 'Tom original' : conta ? Math.abs(semitons) === 1 ? 'semitom' : 'semitons' : 'original';
-  $('#original').setAttribute('aria-pressed', !semitons); contaMix();
+  $('#tomVale').textContent = nome || conta || 'Original'; $('#tomVale').parentElement.classList.toggle('mudou', !!semitons); $('#original').setAttribute('aria-pressed', !semitons); contaMix();
 };
 async function tom(d) {
   if (gravando?.fase === 'grava') return;
@@ -1285,14 +1393,14 @@ async function acerta() {
 function velocidade(v) {
   if (gravando?.fase === 'grava') return;
   v = Math.round(Math.max(.5, Math.min(1.5, v)) * 20) / 20; const mudou = v !== vel, ia = tocando; if (ia && mudou) pausa(); vel = v;
-  $('#vel').textContent = `${Math.round(v * 100)}%`; $('#normal').setAttribute('aria-pressed', v === 1); contaMix(); if (!mudou) return;
+  $('#vel').textContent = $('#velVale').textContent = `${Math.round(v * 100)}%`; $('#velVale').parentElement.classList.toggle('mudou', v !== 1); $('#normal').setAttribute('aria-pressed', v === 1); contaMix(); if (!mudou) return;
   ligaSom(); acerta(); if (ia) toca();
 }
 
 let arrasta = false;
 $('#arquivo').onchange = $('#pronta').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) poeNaFila(f); };
-$('#toca').onclick = () => { if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
-$('#paraOuve').onclick = () => { if (atual?.id === ult.id) tira(atual); };
+$('#toca').onclick = () => { if (sala?.junta()) return; if (naSala()) return tocaOuPausa(); if (espera) { espera = false; botaoToca('Tocar'); } else tocando ? pausa() : toca(); };
+$('#paraOuve').onclick = () => { const i = naFila(ult.id); if (i) tira(i); };
 // O iPhone não dá foco à barra, e às vezes cancela o toque antes de ela acabar de andar: quem diz que acabou é o change
 const mostraHora = t => { $('#hora').textContent = noRelogio(t); $('#tempo').value = t; poeAgulha(t); }; let soltaBarra;
 $('#tempo').onpointerdown = () => { clearTimeout(soltaBarra); arrasta = true; };
@@ -1307,12 +1415,21 @@ $('#faixas').addEventListener('pointerdown', e => {
   const solta = m => { if (m.pointerId !== e.pointerId) return; for (const [n, f] of [['pointermove', anda], ['pointerup', solta], ['pointercancel', solta]]) removeEventListener(n, f); if (t === null) return; arrasta = false; if (m.type === 'pointercancel') return mostraHora(agora()); vaiPara(t); const cala = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', cala, { capture: true, once: true }); setTimeout(() => removeEventListener('click', cala, true), 60); };
   addEventListener('pointermove', anda); addEventListener('pointerup', solta); addEventListener('pointercancel', solta);
 });
-$('#desce').onclick = () => tom(-1); $('#sobe').onclick = () => tom(1); $('#original').onclick = () => { if (semitons) tom(-semitons); };
-$('#lento').onclick = () => velocidade(vel - .05); $('#rapido').onclick = () => velocidade(vel + .05); $('#normal').onclick = () => velocidade(1);
+const mudaTom = d => naSala() ? sala.toque({ tom: semitons + d }) : tom(d), mudaVel = v => naSala() ? sala.toque({ vel: v }) : velocidade(v);
+$('#desce').onclick = () => mudaTom(-1); $('#sobe').onclick = () => mudaTom(1); $('#original').onclick = () => { if (semitons) mudaTom(-semitons); };
+$('#lento').onclick = () => mudaVel(vel - .05); $('#rapido').onclick = () => mudaVel(vel + .05); $('#normal').onclick = () => mudaVel(1);
 $('#limpeza').onclick = () => { limpeza = !limpeza; isola(isoladas); };
 $('#guia').onclick = () => { guia = !guia; ligadas.guia = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); if (guia) falasProntas(); };
 $('#metro').onclick = () => { clique = !clique; ligadas.metro = true; ligaSom(); contaPulso(); zeraClique(); contaMix(); if (tocando) marcaTempo(); };
 $('#volta').onclick = vaiParaLista;
+// O voltar do Android, de baixo para cima: a fila separando pede confirmação, a música volta para a lista, e o que estiver aberto nela fecha primeiro. No computador, a lista já fica ao lado
+let vaiSair = false; addEventListener('click', () => { vaiSair = false; }, true);
+const conferaVoltar = voltar([
+  { aberta: () => rodando && !vaiSair, fecha() { vaiSair = true; avisa('Se sair, a separação para', 'Continuar aqui', () => {}, 8000); } },
+  { aberta: () => !$('#ouve').hidden && matchMedia('(max-width:959px)').matches, fecha: vaiParaLista },
+  { aberta: () => corrigindo, fecha: () => fechaEdicao() }, { aberta: () => revisao.aberta(), fecha: () => revisao.fecha() },
+  { aberta: () => saindo, fecha() { saindo = false; pintaSaida(); } }, { aberta: () => !!document.querySelector('.telaAbre.previa'), fecha: () => document.querySelector('.telaAbre.previa')?.click() },
+]); new MutationObserver(() => conferaVoltar()).observe($('#ouve'), { attributeFilter: ['hidden', 'class'] });
 // O painel de tocar recolhe para um ponto e reabre com um toque embaixo. Só some quando a pessoa pede
 const recolhe = sim => { $('#ouve').classList.toggle('recolhido', sim); $(sim ? '#reabre' : '#recolhe').focus({ preventScroll: true }); }; $('#recolhe').onclick = () => recolhe(true); $('#reabre').onclick = () => recolhe(false);
 const pula = s => vaiPara(Math.min(acaba() - .1, agora() + s)); $('#volta5').onclick = () => pula(-5); $('#avanca5').onclick = () => pula(5);
@@ -1383,13 +1500,83 @@ if (!convidado() && self.indexedDB) {
 const completaCofre = id => naVez(id, async () => { const m = busca(id); if (!m || await temFaixas(m)) return; if (onde(id).leve) { await traz(m, (nome, ...x) => drive.doDrive(id, nome, ...x)); poeOnde(id, { leve: drive.bytes(id) }); } else await abreAsFaixas(id); }).catch(e => console.warn(e));
 const voltou = new URLSearchParams(location.search).get('drive'); if (voltou) { semCodigo(); alerta({ ligou: 'Google Drive ligado. As suas músicas vão sendo guardadas nele enquanto o app fica aberto.', recusou: 'O Google Drive não foi ligado. Para ligar, aceite a permissão na tela do Google.' }[voltou] || 'Não consegui ligar o Google Drive. Tente de novo ou ligue pelo computador: vale para o celular também.'); }
 
-fazendo(() => rodando && atual && !atual.link ? `Separando ${doisNomes(atual)}` : tocando ? `Ouvindo ${doisNomes(ult)}` : '');
+/* A sala de ensaio (sala.js). Aqui ela se liga ao tocador: os botões viram pedidos para a sala, e o toque que chega dela vale igual em todos os aparelhos.
+   A posição da sala conta a partir do som que subiu. Quem colocou uma música cortada tem o som inteiro, e deSala() é a diferença */
+const localDaSala = r => { const l = musicas(), meu = le('salaMinhas', {})[r.link]; return (l.find(m => m.id === meu) || l.find(m => m.veio === r.link) || l.find(m => m.nuvem?.id === r.id))?.id || (ult?.veio === r.link ? ult.id : fila.find(i => i.link?.codigo === r.link)?.id) || ''; };
+const deSala = () => { const r = sala?.atual(); return r && !busca(ult?.id)?.veio && !ult?.veio ? r.de : 0; }, naSala = () => !!sala?.segue(); let lacoDaSala = null, chamando = false, torto = 0, acertouEm = 0;
+const demora = () => atraso + (ctx?.outputLatency || 0); // quanto o som leva para sair deste aparelho
+// Em que ponto entrar, e daqui a quantos segundos, para o som sair junto com o dos outros. null: a sala está parada
+function horaDaSala(folga = .25) {
+  const r = sala.atual(), t = r && salaToque; if (!t?.toca) return null; const falta = (t.em - sala.agora()) / 1000 - demora(); if (falta >= folga) return { pos: t.pos + deSala(), falta };
+  const p = posicao(t, sala.agora() + (folga + demora()) * 1000, r.dura); return p === null ? null : { pos: p + deSala(), falta: folga };
+}
+let salaToque = null, tomPedido = '', atrasoVisto = 0;
+function tocaOuPausa(toque = !(salaToque?.toca && horaDaSala())) {
+  if (!toque) return sala.toque({ toca: false }); const p = (salaToque?.toca ? 0 : salaToque?.pos || 0), conta = guia && !!falas && !!comCompasso() && p <= .05 ? roteiroAgora().antes / vel * 1000 : 0; sala.toque({ toca: true, conta });
+}
+// Deixa este aparelho igual à sala. trocou: alguém mexeu no ponto, na velocidade ou no play
+function alinhaSala(t, trocou) {
+  salaToque = t; if (chamando) return false; const chave = [ult.id, t.tom, lote].join(); if (semitons !== t.tom && chave !== tomPedido) { tomPedido = chave; tom(t.tom - semitons); } // se a peça do tom não abrir neste aparelho, não insiste
+  if (vel !== t.vel) velocidade(t.vel); const l = t.laco && t.laco.map(v => v + deSala()); if (JSON.stringify(l) !== JSON.stringify(lacoDaSala)) { lacoDaSala = l; laco = l; contaLaco(); }
+  const h = horaDaSala(); if (!h) { if (tocando || espera) { espera = false; pausa(); botaoToca('Tocar'); } const alvo = (t.toca ? 0 : t.pos) + deSala(); if (!arrasta && Math.max(Math.abs(pos - alvo), Math.abs($('#tempo').value - alvo)) > .11) poeEm(alvo); return; }
+  if (separando && h.pos > pronto / TAXA - 3) { if (tocando) pausa(); espera = false; botaoToca('Esperando'); return; } // as trilhas ainda não chegaram a este ponto
+  if (atraso !== atrasoVisto) { atrasoVisto = atraso; acertouEm = 0; torto = 2; } // a peça do tom acabou de entrar, e o som daqui passou a sair mais tarde
+  if (tocando && !trocou) { // de tempos em tempos, confere se o som daqui não saiu do lugar
+    if (document.hidden || leve || ctx.currentTime < base + .3 || performance.now() - acertouEm < 4000) return; const devia = posicao(t, sala.agora(), acaba() - deSala()), esta = pos + (ctx.currentTime - demora() - base) * vel - deSala(); if (devia === null) return;
+    torto = Math.abs(devia - esta) > .07 && !(t.laco && Math.abs(devia - esta) > (t.laco[1] - t.laco[0]) / 2) ? torto + 1 : 0; if (torto < 3) return;
+  }
+  if (sala.travado()) return; torto = 0; acertouEm = performance.now(); chamando = true; if (tocando) pausa(); toca().catch(e => console.warn(e)).finally(() => { chamando = false; });
+}
+/* As trilhas iguais para todos. O que chega da sala entra na tela, e o que a pessoa muda aqui vai para a sala, se ela puder. Nada disso fica guardado na música dela */
+let arrastaVol = false, mandandoMix = false; const mixDaqui = () => { const { volumes: v, fora, isoladas: iso, extras: { geral, ...ganho } } = mixAgora(); return { v, fora, iso, ganho: Object.fromEntries(Object.entries(ganho).filter(([id, g]) => g && (id in v || id in MARCAS)).sort()), marca: marcaDaqui() }; };
+const marcaDaqui = (ls = ligadas, ns = niveis, ligada = id => MARCAS[id].liga()) => Object.fromEntries(Object.keys(MARCAS).map(id => [id, { liga: !!ligada(id), soa: ls[id] !== false, vol: ns[id] ?? MARCAS[id].padrao }]));
+function poeMixDaSala(m) {
+  const todas = [...trilhas(), ...Object.keys(MARCAS)]; destaque = null; const antes = JSON.stringify([isoladas, trilhas().map(id => !!ligadas[id])]), ganho = Object.fromEntries(todas.filter(id => m.ganho?.[id]).map(id => [id, m.ganho[id]])), mudouGanho = todas.some(id => (ganho[id] || 0) !== (extras[id] || 0)); extras = { ...extras.geral && { geral: extras.geral }, ...ganho };
+  for (const id of trilhas()) { ligadas[id] = !m.fora.includes(id); niveis[id] = m.v[id] ?? 100; } if (m.marca && JSON.stringify(m.marca) !== JSON.stringify(marcaDaqui())) poeMarca(m.marca); if (mudouGanho) refazLinhas(); for (const id of trilhas()) poeVolume(id, niveis[id]); const iso = trilhas().filter(id => m.iso.includes(id));
+  if (JSON.stringify([iso, trilhas().map(id => !!ligadas[id])]) !== antes || mudouGanho) isola(iso); else { contaDestaque(); volumes(); contaMix(); }
+}
+function poeMarca(x) {
+  const falava = guia; clique = x.metro.liga; guia = x.guia.liga; for (const id in MARCAS) { ligadas[id] = x[id].soa; niveis[id] = x[id].vol; marcas[id]?.remove(); delete marcas[id]; }
+  if (clique || guia) ligaSom(); contaPulso(); if (ctx) volumes(); zeraClique(); if (tocando) marcaTempo(); if (guia && !falava) falasProntas();
+}
+function devolveMix() { // saiu da sala, ou cada um voltou a mexer no seu: a música volta ao jeito da pessoa
+  mixAtiva = false; mixN = mixBase = ''; const m = ult && busca(ult.id); if (!m) return; const fora = (m.jeito || jeitoAberto)?.fora || []; poeMixDaSala({ v: m.volumes || {}, fora, iso: [], ganho: m.extras, marca: marcaDaqui(Object.fromEntries(fora.map(id => [id, false])), m.volumes || {}, id => (m.jeito || jeitoAberto)?.[id === 'metro' ? 'clique' : 'guia']) }); destaque = m.destaque || null; contaDestaque();
+}
+function trilhasDaSala(m, posso) {
+  if (!m || !ult) { if (mixAtiva && !gravando && !cortando && !corrigindo && !revisao.aberta()) devolveMix(); return; } if (arrastaVol || mandandoMix) return; mixAtiva = true; const daqui = JSON.stringify(mixDaqui()), mexi = !!mixN && daqui !== mixBase;
+  if (mexi && !posso) { sala.negado(); mixN = ''; } if (m.n !== mixN && !(mexi && posso)) { poeMixDaSala(m); mixBase = JSON.stringify(mixDaqui()); mixN = m.n; return; }
+  if (mexi && posso) { mixN = m.n; mixBase = daqui; mandandoMix = true; Promise.resolve(sala.mandaTrilhas(JSON.parse(daqui))).then(r => { if (r?.erro) mixN = ''; }).finally(() => { mandandoMix = false; sala.confere(); }); }
+}
+{ const conta = () => { if (mixAtiva) setTimeout(() => sala.confere(), 30); }; $('#ouve').addEventListener('click', conta); $('#ouve').addEventListener('pointerdown', e => { if (e.target.closest('.volume,.ganho')) arrastaVol = true; }); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (arrastaVol) { arrastaVol = false; conta(); } }); $('#ouve').addEventListener('change', () => { arrastaVol = false; conta(); }); }
+const mostraArea = (qual, vai = true) => { const s = qual === 'sala'; $('#escolhe').classList.toggle('naSala', s); $('#sala').hidden = !s; $('#abaSala').setAttribute('aria-pressed', s); $('#abaEstudo').setAttribute('aria-pressed', !s); sala?.veste(); if (vai && !$('#ouve').hidden && matchMedia('(max-width:959px)').matches) vaiParaLista(); };
+if (convidado()) $('#areas').hidden = true; else {
+  sala = salaDeEnsaio({
+    $, cria, botao, folha, avisa, icone, quem: quemSou, podeEntrar, entrar, localDe: localDaSala, titulo: doisNomes, alinha: alinhaSala, trilhas: trilhasDaSala, musicas: () => musicas().filter(m => m.id && !fila.some(i => i.id === m.id)), temInteira: r => { const m = busca(localDaSala(r)); return !!m && !onde(m.id).longe && !(separando && ult.id === m.id); },
+    estado: () => ({ aberta: !!ult && !$('#ouve').hidden, id: ult?.id, tocando, ocupado: !!gravando || !!cortando || revisao.aberta() || corrigindo }), acordaSom() { ligaSom(); ctx.resume().catch(() => {}); }, cala(sim) { mudoSala = sim; geralNo?.gain.setTargetAtTime(forcaGeral(), ctx.currentTime, .015); }, para() { espera = false; pausa(); botaoToca('Tocar'); laco = lacoDaSala = null; tomPedido = ''; contaLaco(); }, mostraSala: () => mostraArea('sala'),
+    async abre(r) { const id = localDaSala(r); if (id && ult?.id === id && !$('#ouve').hidden) return; aba = 'letra'; /* no ensaio, todos acompanham a cifra */ if (id && busca(id)) return abreDaLista(id); const vem = fila.find(i => i.link?.codigo === r.link && i.estado !== 'erro'); if (vem) { if (vem.ouve) return ouvir(vem.ouve, vem.pronto).catch(e => console.warn(e)); vem.abre = true; if (!$('#ouve').hidden) vaiParaLista(); return; } fila = fila.filter(i => i.link?.codigo !== r.link); if (!$('#ouve').hidden) vaiParaLista(); let da; if (r.privada) try { da = await sala.baixa(r.link); } catch (e) { console.warn(e); return alerta('Não consegui abrir a música da sala agora. Tente de novo.'); } await recebe(r.link, da?.chave ? da : null); },
+    temPortal, portal: () => pedeAcesso('portal'), dizPortal: explica, separa: separaFicha, desenhaFicha: (f, tom) => { const de = tomDaCifra(f.cifra || ''), n = de && numeroDaNota(notaDoTom(tom)) >= 0 ? numeroDaNota(notaDoTom(tom)) - numeroDaNota(notaDoTom(de)) + (/m(?!aj)/.test(de) && !/^[A-G][#b]?m/.test(tom) ? -3 : 0) : 0; return linhasDaFicha(f, n).map(l => desenhaLinha(l, cria)); },
+    // Em que pé está a música que saiu de uma ficha: na fila, separando, com erro ou pronta
+    andamento(id) { const i = fila.find(f => f.id === id); return !i ? busca(id) ? 'pronta' : '' : i.estado === 'erro' ? 'erro' : i.estado === 'espera' ? 'Na fila para separar' : `${i.fase || 'Separando'}${i.feito == null ? '' : `: ${Math.round(i.feito * 100)}%`}`; },
+    comFicha: f => { const t = liso(f.titulo), a = liso(f.artista); return musicas().find(m => !fila.some(i => i.id === m.id) && (m.folha?.id === f.id || t.length > 2 && liso(m.nome) === t && (!a || !liso(m.artista) || a.includes(liso(m.artista)) || liso(m.artista).includes(a))) && !m.privada); },
+    poeFicha(id, f) { const m = busca(id); if (m && !(m.folha?.id === f.id && m.folha.cifra === f.cifra && m.folha.letra === f.letra)) { anota({ ...m, folha: f, salva: 0 }); if (ult?.id === id) { ult = busca(id); pintaLetra(); } return true; } },
+    dizCifra(frase) { if (aba === 'letra' && vendoFolha() && ($('#linhas .fAssina')?.textContent || '') !== frase) pintaLetra(); },
+    async sobe(id, passo) {
+      await temposDaFolha(id).catch(e => console.warn(e));
+      const m = busca(id), mix = mixDaLista(m), posta = await fazPrivado({ mix, signal: new AbortController().signal, musica: () => busca(id), trilhas: () => preparaTrilhas(id, false, true), antes: () => descobre(id), passo });
+      return { ...posta, de: m.corte?.[0] || 0, tom: mix.semitons, vel: mix.vel, mix: { v: mix.volumes, fora: mix.fora, iso: mix.isoladas, ganho: mix.extras || m.extras || {}, marca: ult?.id === id ? marcaDaqui() : marcaDaqui(Object.fromEntries((m.jeito?.fora || []).map(x => [x, false])), m.volumes || {}, x => m.jeito?.[x === 'metro' ? 'clique' : 'guia']) } };
+    },
+  });
+  $('#abaEstudo').onclick = () => mostraArea('estudo', false); $('#abaSala').onclick = () => { mostraArea('sala', false); if (!sala.dentro()) sala.busca(); }; if (sala.convite()) mostraArea('sala');
+}
+
+fazendo(() => rodando && atual && !atual.link ? `Separando ${doisNomes(atual)}` : tocando ? `${naSala() ? 'Na sala de ensaio, ouvindo' : 'Ouvindo'} ${doisNomes(ult)}` : '');
 await varre(); await venceu();
 // O que ficou pela metade continua sozinho, da parte em que parou. Se nenhum modo coube na memória, espera a pessoa pedir
 if (!ocupado && !convidado()) for (const { feitas, levou, ...p } of pendentes()) fila.push({ ...p, estado: semModo ? 'erro' : 'espera', erro: SEM_MEMORIA, abre: false });
 const codigoDoLink = new URLSearchParams(location.search).get('m'), continua = () => { if (!rodando && !semModo && fila.some(i => i.amostras)) { alerta(CONTINUA); setTimeout(andaFila, 1500); } };
 pintaLista(); arrumaNomes(); if (codigoDoLink) recebe(codigoDoLink).finally(continua); else continua(); // a música do link passa na frente
 const pedida = /^#abre=([\w-]+)$/.exec(location.hash)?.[1]; // veio da tela Repertórios, para abrir uma música já separada
-if (pedida) { history.replaceState(null, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
+if (pedida) { history.replaceState(history.state, '', location.pathname + location.search); $('#musicas').querySelector(`[data-id="${pedida}"] .abre`)?.click(); }
 document.documentElement.dataset.pronto = '1'; if (LEVE) navigator.storage?.persist?.().catch(() => {}); confereSom().catch(e => console.warn(e)); drive?.comeca(); enxugaDepois(5000);
+if (quemSou()?.tipo === 'adm') import('./ajudantetela.js').then(a => a.comeca({ cria, botao, folha, avisa, quem: quemSou, poeNaFila, separa: separaFicha, sala })).catch(e => console.warn(e)); // Puxar do meu PC: só o ADM carrega. Sem esta linha, a função inteira some do app
 navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); // abre o app sem internet
