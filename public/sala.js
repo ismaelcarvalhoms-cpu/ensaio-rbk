@@ -4,7 +4,7 @@ import { paraZap, noPc } from './envia.js';
 import { banda, comIcone, icone as desenho, ladrilho, rosto as rostoDe, selo } from './pista.js';
 const le = (k, v) => { try { return JSON.parse(localStorage.getItem('ensaio-' + k)) ?? v; } catch { return v; } }, guarda = (k, v) => { try { v === null ? localStorage.removeItem('ensaio-' + k) : localStorage.setItem('ensaio-' + k, JSON.stringify(v)); } catch {} };
 const DIZ = {
-  rede: 'Sem internet. Confira a conexão e tente de novo.', entrar: 'Entre com o seu login para usar a sala.', nome: 'Escreva o seu nome.', curto: 'O código tem 6 letras ou números.', semsala: 'Não achei esta sala. Confira o código.', cheia: 'A sala está cheia: cabem 30 pessoas.', demais: 'Você já tem 10 salas. Feche uma para criar outra.', muitas: 'Foram muitas tentativas. Espere 15 minutos.',
+  rede: 'Sem internet. Confira a conexão e tente de novo.', entrar: 'Entre com o seu login para usar a sala.', nome: 'Escreva o seu nome.', nomesala: 'Escreva o nome da sala.', curto: 'O código tem 6 letras ou números.', semsala: 'Não achei esta sala. Confira o código.', cheia: 'A sala está cheia: cabem 30 pessoas.', demais: 'Você já tem 10 salas. Feche uma para criar outra.', muitas: 'Foram muitas tentativas. Espere 15 minutos.',
   velha: 'O app deste aparelho está antigo. Feche, abra de novo e coloque a música outra vez.', donosemportal: 'Quem criou a sala está sem acesso ao Ágape Music.', fechou: 'Esta sala foi fechada.', saiu: 'Você não está mais nesta sala.', naomanda: 'Quem criou a sala não liberou isso para você.', semmusica: 'Esta música não está mais na internet. Coloque de novo na sala.', cheiaderep: 'Cabem 10 repertórios na sala. Tire um para trazer outro.', semficha: 'Esta música não está mais nos repertórios da sala.', calma: 'Muitas mensagens seguidas. Espere alguns segundos.', cheiademusica: 'Cabem 40 músicas enviadas na sala. Tire uma para colocar outra.', semlogin: 'Não achei ninguém com este login.', desligado: 'A sala precisa do cadastro de pessoas ligado no app.', semlink: 'O envio de músicas não está ligado neste app.', mudou: 'A sala mudou de música.',
 };
 /* Onde a música está, em segundos, no instante "agora" do servidor. É a mesma conta de api/_sala.js. null: acabou */
@@ -58,6 +58,7 @@ export function salaDeEnsaio(app) {
 
   function recebe(r) {
     if (S?.codigo === r.codigo && (r.ordem < S.ordem || r.ordem === S.ordem && r.agora < S.agora)) return; const antes = S; S = r; // uma resposta mais velha que a última não volta a sala atrás
+    const meu = guardadas()[r.codigo]; if (meu && meu.nome !== r.nome) poePasse(r.codigo, { ...meu, nome: r.nome }); // a sala mudou de nome: a lista de salas deste aparelho também muda
     const novo = r.toque?.n || ''; if (JSON.stringify(antes?.toque) !== JSON.stringify(r.toque)) mexeu = Date.now();
     const m = atual(); if (fone) { if (m && abriu !== m.link) { if (antes) avisa(`A sala abriu "${m.titulo}"`, 'Voltar para a sala', soNoFone, 8000); abriu = m.link; } }
     else if (m && abriu !== m.link) { // música nova na sala: abre em todos. Quem está em outra música, só dele, é avisado
@@ -162,8 +163,15 @@ export function salaDeEnsaio(app) {
     if (ms.length || !S.reps.length || S.pode.poe && app.quem()) d.append(grupo(S.reps.length ? 'Outras músicas' : 'Músicas da sala', ...ms.length ? [lista(ms)] : [cria('p', 'Escolha uma das suas músicas já separadas. Ela abre no aparelho de todos.', 'nota')], ...S.pode.poe && app.quem() ? [poe] : []));
   }
   function poePessoas(d) { d.append(...quemEsta()); if (aqui().length < 2) d.append(cria('p', 'Por enquanto, só você está aqui.', 'nota')); d.append(comIcone(botao('Chamar mais gente', 'bt claro', convida), 'mais')); }
+  // Quem criou a sala e o ADM trocam o nome. Nos outros aparelhos ele muda na hora; o código e o link continuam os mesmos
+  function renomeia() {
+    const era = S.nome, n = campo({ value: era, enterKeyHint: 'done' }), j = folha('Renomear a sala', 'O nome muda para todos que estão na sala. O código e o convite continuam os mesmos.', ['Cancelar']), f = formulario('Salvar', [['Nome da sala', n]], async () => {
+      const nome = n.value.trim(); if (nome && nome === era) return j.close(); const r = nome ? await manda('renomeia', { nome }) : { erro: 'nomesala' }; if (!r || r.erro) throw Object.assign(new Error('nome'), { codigo: r?.erro }); j.close(); avisa(`A sala agora se chama "${r.nome}"`, 'Certo', () => {}, 4000);
+    }); j.lastChild.before(f); n.focus(); n.select();
+  }
+  function nomeDaSala() { const li = cria('li', '', 'salaCartao'), b = botao('', 'abre', renomeia, `Renomear a sala ${S.nome}`), t = cria('span'); t.append(cria('b', S.nome), cria('small', 'Toque para renomear')); b.append(selo(S.codigo), t); b.insertAdjacentHTML('beforeend', desenho('lapis')); li.append(b); return grupo('Nome da sala', lista([li])); }
   function poeAjustes(d) {
-    if (S.manda) d.append(grupo('Regras da sala', chave('Trilhas iguais para todos', 'Isolar, volumes, metrônomo e voz guia mudam para a sala inteira. Desligado, cada um mexe só no seu.', S.juntas, sim => manda('juntas', { sim }))), grupo('Todos podem', ...poderes().map(([k, t, s]) => chave(t, s, S.regra[k], sim => manda('regra', { qual: k, sim }))), cria('p', 'Para decidir de uma pessoa só, toque em Permissões, ao lado do nome dela.', 'nota')));
+    if (S.manda) d.append(nomeDaSala(), grupo('Regras da sala', chave('Trilhas iguais para todos', 'Isolar, volumes, metrônomo e voz guia mudam para a sala inteira. Desligado, cada um mexe só no seu.', S.juntas, sim => manda('juntas', { sim }))), grupo('Todos podem', ...poderes().map(([k, t, s]) => chave(t, s, S.regra[k], sim => manda('regra', { qual: k, sim }))), cria('p', 'Para decidir de uma pessoa só, toque em Permissões, ao lado do nome dela.', 'nota')));
     else d.append(cria('p', `${S.juntas ? 'As trilhas são iguais para todos.' : 'Cada um mexe nas próprias trilhas.'} Você ${podeEu()}.`, 'nota'));
     d.append(cores(), quadroAvisos(), botao('Sair da sala', 'bt claro', sai)); if (S.manda) d.append(botao('Fechar a sala para todos', 'bt claro perigo', () => folha(`Fechar "${S.nome}"?`, 'A sala acaba para todos. As músicas continuam nos aparelhos em que já estão.', ['Fechar a sala', async () => { const c = S.codigo, r = await manda('fecha'); if (r?.ok) { poePasse(c, null); larga(); } }, 'bt claro perigo'], ['Cancelar'])));
   }
