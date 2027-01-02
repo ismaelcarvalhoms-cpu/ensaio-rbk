@@ -1,7 +1,7 @@
 // Repertórios: traz uma lista de músicas (foto, PDF, texto ou o portal) e ajuda a tirar cada uma com o vídeo oficial do YouTube, a cifra e a letra.
 // O vídeo toca no player do próprio YouTube, sem nada por cima e sem mexer no som: as regras dele não deixam baixar, separar nem alterar o áudio.
 // Esta página fica fora do index.html porque a proteção que acelera a separação (COEP) bloqueia o player.
-import { cria, pede, explica, campo, formulario, convidado, temPortal, registra, podeEntrar, entrar } from './acesso.js';
+import { entraPistas, cria, pede, explica, campo, formulario, convidado, temPortal, registra, podeEntrar, entrar } from './acesso.js';
 import { voltar } from './volta.js';
 import { leLista, dosArquivos, idVideo, linkVideo } from './lista.js';
 import { lerCifra, tomDaCifra, temMarcaDeTom } from './cifrada.js';
@@ -30,7 +30,7 @@ let sumir = 0; const avisa = (t, acao = '', faz, tempo = 8000) => { const a = $(
 /* A lista */
 function pinta() {
   const e = $('#escolhe'), u = cria('ul', '', 'lista'), rola = e.scrollTop; if (!aberto) {
-    e.replaceChildren(botao('Trazer repertório', folhaTrazer), ...reps.length ? [cria('h2', 'Seus repertórios'), u, cria('p', 'Ficam guardados neste aparelho.', 'nota')] : [cria('p', 'Traga a lista de músicas em foto, PDF ou texto. Em cada uma, você toca o vídeo, repete o trecho difícil e acompanha a cifra.', 'nota')]);
+    e.replaceChildren(botao('Trazer repertório', folhaTrazer), ...reps.length ? [cria('h2', 'Seus repertórios'), u, cria('p', 'Ficam guardados neste aparelho.', 'nota')] : [Object.assign(entraPistas(), { className: 'entraPistas r-semLista' }), cria('h2', 'Sua lista vira ensaio'), cria('p', 'Traga as músicas em foto, PDF ou texto. Em cada uma, você toca o vídeo, repete o trecho difícil e acompanha a cifra.', 'nota')]);
     u.append(...reps.map(r => { const li = cria('li'), a = botao('', () => abreRep(r), 'abre r-rep'), x = cria('button', 'Apagar'), t = cria('span'), d = cria('span', '', 'r-dia'); if (r.data) d.append(r.data.slice(8), cria('em', new Date(`${r.data}T12:00`).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''))); else d.append(icone(NOTA));
       t.append(cria('b', r.nome), cria('small', [quantas(r.musicas.length), r.portal && !r.solto && 'Portal'].filter(Boolean).join(' · '))); a.append(d, t);
       let certo = 0; x.setAttribute('aria-label', `Apagar: ${r.nome}`); x.onclick = () => { if (!certo) { x.textContent = 'Apagar mesmo?'; certo = setTimeout(() => { certo = 0; x.textContent = 'Apagar'; }, 4000); return; } clearTimeout(certo); reps = reps.filter(y => y !== r); guarda(); pinta(); }; li.append(a, x); return li; })); return;

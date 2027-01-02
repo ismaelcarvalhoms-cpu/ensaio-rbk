@@ -1,0 +1,39 @@
+/* As peças que dão a cara do app às telas que não têm música aberta: a sala de ensaio, o ADM e a entrada. Tudo nasce das pistas coloridas. As cores são as de data-id, no fim do estilo.css */
+const cria = (tag, texto, classe) => Object.assign(document.createElement(tag), texto ? { textContent: texto } : {}, classe ? { className: classe } : {});
+const CORES = ['voz', 'bateria', 'baixo', 'guitarra', 'piano'], semente = t => { let s = 7; for (const c of String(t)) s = (s * 31 + c.charCodeAt(0)) % 2147483647; return s || 1; }, sorteio = t => { let s = semente(t); return () => (s = s * 16807 % 2147483647) / 2147483647; };
+export const corDe = nome => CORES[semente(nome) % CORES.length]; // a mesma pessoa tem sempre a mesma cor
+const DESENHOS = {
+  voz: 'M12 3.500a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3ZM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3', bateria: 'M4 10.500c0-1.700 3.600-3 8-3s8 1.300 8 3-3.600 3-8 3-8-1.300-8-3ZM4 10.500V17c0 1.700 3.600 3 8 3s8-1.300 8-3v-6.500M13 10l7-6.500', baixo: 'M4 12h2.500l2-6 3.500 13 3-10 1.500 3H20', guitarra: 'M9 18V5l10-2v13M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0ZM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0Z', piano: 'M4 5h16v14H4zM9.300 5v14M14.700 5v14M8 5v8h2.600V5M13.400 5v8H16V5',
+  outros: 'M12 4v16M7 8v8M17 8v8M2.500 11v2M21.500 11v2', metro: 'M9 3.500h6L18.500 20h-13zM12 15l5.500-9M7 15h10', fala: 'M4 5.500h16v10.500h-8.500L7 20v-4H4zM8 9.500h8M8 12.500h5',
+  entra: 'M5 12h13M13 6.500l5.500 5.500-5.500 5.500', mais: 'M12 5v14M5 12h14', toca: 'M8 5.500v13l11-6.500z', painel: 'M4 6h9M16 6h4M4 12h4M11 12h9M4 18h12M19 18h1', pessoas: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 19.500c.5-3.500 3-5.500 6.500-5.500s6 2 6.500 5.500M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.500 3.500 5', registro: 'M12 7v5l3.500 2M20.500 12a8.500 8.500 0 1 1-2.500-6l2.500 2.500M20.500 4v4.500H16', ajustes: 'M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  porta: 'M10 4h8.500v16H10M4 12h10M10.500 8.500 14 12l-3.500 3.500', nota: 'M9 18V5l10-2v13M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0ZM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0Z', manda: 'M20.500 3.500 10 14M20.500 3.500 14 20.500 10 14l-6.500-4z', baixa: 'M12 4v11m0 0-4.500-4.500M12 15l4.500-4.500M5 20h14', texto: 'M5 6h14M5 11h14M5 16h9', barra: 'M12 3.500 20 7v5c0 4.500-3.300 7.500-8 8.500-4.700-1-8-4-8-8.500V7zM9 9.500l6 6M15 9.500l-6 6', elo: 'M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1', sala: 'M4.500 14v-2a7.500 7.500 0 0 1 15 0v2M4.500 14h3v6H6a1.500 1.500 0 0 1-1.500-1.500zM19.500 14h-3v6H18a1.500 1.500 0 0 0 1.500-1.500z', nuvem: 'M7 18.500A4.300 4.300 0 0 1 6.500 10 5.800 5.800 0 0 1 17.600 9a4.800 4.800 0 0 1-.6 9.500z', chave: 'M14.500 13a4.500 4.500 0 1 0-4.200-3L4 16.300V20h3.700l1.300-1.300v-2h2l1.800-1.800M15.500 8.500h.01', tela: 'M3.500 5h17v11h-17zM8.500 20h7', duvida: 'M9.500 9.300a2.600 2.600 0 1 1 3.700 2.400c-.8.400-1.200 1-1.200 1.800M12 17h.01M20.500 12a8.500 8.500 0 1 1-17 0 8.500 8.500 0 0 1 17 0Z', seta: 'm9 5.500 6.500 6.500L9 18.500', estrela: 'm12 4 2.300 5.200 5.700.6-4.200 3.800 1.200 5.600L12 16.300l-5 2.900 1.200-5.600L4 9.800l5.700-.6z',
+};
+export const icone = nome => `<svg class="ico${nome === 'toca' ? ' cheio' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${DESENHOS[nome] || DESENHOS.nota}"/></svg>`;
+export const comIcone = (e, nome) => { e.insertAdjacentHTML('afterbegin', icone(nome)); return e; };
+// O quadrado de cor com o desenho dentro, no começo de uma linha
+export const ladrilho = (nome, cor) => { const i = cria('i', '', 'ladrilho'); if (cor) i.dataset.id = cor; i.setAttribute('aria-hidden', 'true'); i.innerHTML = icone(nome); return i; };
+export const rosto = (nome, on = false) => { const i = cria('i', [...String(nome).trim()][0]?.toUpperCase() || '?', `rosto${on ? ' on' : ''}`); i.dataset.id = corDe(nome); i.setAttribute('aria-hidden', 'true'); return i; };
+
+/* Uma pista: blocos de som em colunas. A mesma semente dá sempre o mesmo desenho */
+const N = 72;
+function blocos(chave) { const r = sorteio(chave), l = []; let c = Math.floor(r() * 9); while (c < N) { const z = Math.min(N, c + 10 + Math.floor(r() * 20)); if (z - c > 3) l.push([c, z]); c = z + 2 + Math.floor(r() * 7); } return { l, r }; }
+function pista(chave) {
+  const { l, r } = blocos(chave), fundo = l.map(([a, z]) => `M${a * 5} 0H${z * 5 - 1}V40H${a * 5}z`).join(''), onda = l.flatMap(([a, z]) => Array.from({ length: z - a }, (_, k) => { const h = 3 + r() * 12; return `M${(a + k) * 5 + 1} ${(20 - h).toFixed(1)}h2.200v${(2 * h).toFixed(1)}h-2.200z`; })).join('');
+  const s = c => `<svg class="${c}" viewBox="0 0 ${N * 5} 40" preserveAspectRatio="none" aria-hidden="true"><path class="bloco" d="${fundo}"/><path class="som" d="${onda}"/></svg>`; return s('antes') + s('depois');
+}
+// O selo de uma sala: quatro pistas em miniatura, sempre iguais para o mesmo código
+export function selo(codigo) { const i = cria('i', '', 'selo'); i.setAttribute('aria-hidden', 'true'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${['voz', 'bateria', 'guitarra', 'piano'].map((id, k) => { const r = sorteio(codigo + id), a = Math.round(r() * 9), b = Math.min(24, a + 7 + Math.round(r() * 8)), c = b + 2; return `<g data-id="${id}"><path d="M${a} ${k * 6 + .5}H${b}v5H${a}z${c < 21 ? `M${c} ${k * 6 + .5}H24v5H${c}z` : ''}"/></g>`; }).join('')}</svg>`; return i; }
+
+/* A banda junta: uma pista para cada um e uma agulha só. Serve para mostrar o que a sala faz: o dedo em qualquer pista leva a agulha de todos.
+   gente: [{ nome, icone (ou a letra do nome), cor, diz }]. É um desenho, sem som; quem usa leitor de tela ouve só a frase que vem junto */
+const BANDA = [{ nome: 'Voz', icone: 'voz', cor: 'voz' }, { nome: 'Bateria', icone: 'bateria', cor: 'bateria' }, { nome: 'Guitarra', icone: 'guitarra', cor: 'guitarra' }, { nome: 'Teclado', icone: 'piano', cor: 'piano' }];
+export function banda() {
+  const e = cria('div', '', 'banda'), linhas = cria('div', '', 'bLinhas'), agulha = cria('i', '', 'bAgulha'), calmo = matchMedia('(prefers-reduced-motion:reduce)').matches; let p = calmo ? .42 : .06, anda = false, visivel = false, dedo = false, antes = 0, era = ''; e.setAttribute('aria-hidden', 'true'); e.append(linhas, agulha);
+  const poe = v => { p = Math.max(0, Math.min(1, v)); e.style.setProperty('--p', p.toFixed(4)); };
+  const passo = t => { if (!anda) return; if (!visivel || !e.isConnected || p >= 1) { anda = false; return; } if (!dedo) poe(p + Math.min(100, t - antes) / 15000); antes = t; requestAnimationFrame(passo); }, vai = () => { if (anda || calmo || p >= 1) return; anda = true; antes = performance.now(); requestAnimationFrame(passo); };
+  const leva = x => { const c = linhas.querySelector('.bSom')?.getBoundingClientRect(); if (c?.width) poe((x - c.left) / c.width); }, junto = () => { e.classList.remove('foi'); void e.offsetWidth; e.classList.add('foi'); };
+  e.onpointerdown = v => { dedo = true; e.setPointerCapture(v.pointerId); leva(v.clientX); junto(); }; e.onpointermove = v => { if (dedo) leva(v.clientX); }; e.onpointerup = e.onpointercancel = () => { dedo = false; vai(); };
+  new IntersectionObserver(l => { visivel = l.at(-1).isIntersecting; if (visivel) vai(); }).observe(e); poe(p);
+  const mostra = (gente = BANDA) => { const d = JSON.stringify(gente); if (d === era) return; era = d; linhas.replaceChildren(...gente.map(g => { const l = cria('div', '', 'bLinha'), som = cria('span', '', 'bSom'); l.dataset.id = g.cor || corDe(g.nome); som.innerHTML = pista(g.nome); const quem = g.icone ? ladrilho(g.icone, l.dataset.id) : rosto(g.nome, true), n = cria('span', g.nome, 'bNome'); l.append(quem, n, som); return l; })); };
+  mostra(); return { e, mostra, recomeca() { if (p >= 1) poe(.06); vai(); } };
+}

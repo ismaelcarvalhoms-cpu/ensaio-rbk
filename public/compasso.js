@@ -8,7 +8,7 @@ const mel = f => f < 1000 ? f * 3 / 200 : 15 + Math.log(f / 1000) / Math.log(6.4
 const cantos = Array.from({ length: NOTAS + 2 }, (_, i) => hz(mel(30) + (mel(11000) - mel(30)) * i / (NOTAS + 1)));
 const filtros = Array.from({ length: NOTAS }, (_, k) => { const [a, b, c] = cantos.slice(k, k + 3), l = []; for (let i = 0; i <= N / 2; i++) { const f = i * TX / N, v = Math.min((f - a) / (b - a), (c - f) / (c - b)); if (v > 0) l.push([i, v]); } return l; });
 const janela = Float64Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), cos = Float64Array.from({ length: N / 2 }, (_, i) => Math.cos(2 * Math.PI * i / N)), sen = Float64Array.from({ length: N / 2 }, (_, i) => -Math.sin(2 * Math.PI * i / N));
-const troca = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; return r; }), re = new Float64Array(N), im = new Float64Array(N);
+const troca = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; return r; }), re = new Float64Array(N), im = new Float64Array(N), alturas = new Float64Array(N / 2 + 1);
 function fft() {
   for (let m = 1, salto = N / 2; m < N; m *= 2, salto /= 2) for (let k = 0; k < m; k++) { const c = cos[k * salto], s = sen[k * salto]; for (let a = k; a < N; a += 2 * m) { const b = a + m, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
 }
@@ -21,8 +21,8 @@ export function ouvido() {
   const colunas = () => {
     let p = 0, k = 0; const q = Math.max(0, Math.floor((som.length - N) / PASSO) + 1), sai = new Float32Array(q * NOTAS);
     for (; p + N <= som.length; p += PASSO, k++) {
-      for (let i = 0; i < N; i++) { const j = troca[i]; re[j] = som[p + i] * janela[i]; im[j] = 0; } fft();
-      for (let f = 0; f < NOTAS; f++) { let s = 0; for (const [i, v] of filtros[f]) s += v * Math.hypot(re[i], im[i]); sai[k * NOTAS + f] = Math.log1p(1000 * s / 32); } // 32: a raiz de N
+      for (let i = 0; i < N; i++) { const j = troca[i]; re[j] = som[p + i] * janela[i]; im[j] = 0; } fft(); for (let i = 0; i <= N / 2; i++) alturas[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+      for (let f = 0; f < NOTAS; f++) { let s = 0; for (const [i, v] of filtros[f]) s += v * alturas[i]; sai[k * NOTAS + f] = Math.log1p(1000 * s / 32); } // 32: a raiz de N
     }
     som = som.slice(p); partes.push(sai); n += q;
   };
@@ -44,6 +44,33 @@ export async function escuta({ n, x }, roda, anda = () => {}) {
   return { b, u };
 }
 
+/* "Corrigir com IA": a mesma música ouvida de mais de um jeito (inteira, só bateria e baixo, sem a voz) vira uma escuta só. Em cada trecho pesa mais o jeito que ouviu as batidas com mais certeza:
+   onde a bateria cala, valem os outros; onde a voz atrapalha, vale o que ficou sem ela. ouvidas: [{ b, u }], todas do mesmo tamanho */
+export function junta(ouvidas) {
+  if (ouvidas.length < 2) return ouvidas[0]; const n = ouvidas[0].b.length, S = Math.ceil(n / FPS), pesos = ouvidas.map(({ b }) => {
+    const s = Float64Array.from({ length: S }, (_, k) => { let m = -20; for (let i = k * FPS; i < Math.min(n, (k + 1) * FPS); i++) if (b[i] > m) m = b[i]; return 1 / (1 + Math.exp(-m)); }); // a batida mais certa de cada segundo
+    return s.map((_, k) => { let t = 0, q = 0; for (let j = Math.max(0, k - 3); j <= Math.min(S - 1, k + 3); j++) { t += s[j]; q++; } return (t / q) ** 2 + 1e-3; });
+  });
+  const b = new Float32Array(n), u = new Float32Array(n), corta = v => Math.max(-8, Math.min(8, v)); for (let i = 0; i < n; i++) { const k = i / FPS | 0; let t = 0; ouvidas.forEach((o, j) => { const p = pesos[j][k]; b[i] += p * corta(o.b[i]); u[i] += p * corta(o.u[i]); t += p; }); b[i] /= t; u[i] /= t; }
+  return { b, u };
+}
+/* Os pedaços em que a bateria e o baixo não bastam: onde eles calam, ou onde não batem com as batidas que a música já tem. Só ali a IA ouve dos outros jeitos, que é o que demora.
+   o: a escuta { b, u }. lista: as batidas de agora. Devolve [[coluna, coluna]], em blocos de 5 segundos, com um de folga de cada lado */
+export function falta(o, lista) {
+  const n = o.b.length, T = 5 * FPS, q = Math.ceil(n / T), ruim = Array(q).fill(false), dentro = Array.from({ length: q }, () => []); for (const [t] of lista) { const k = Math.floor(t * FPS / T); if (dentro[k]) dentro[k].push(t); }
+  const picos = topos(o.b).filter(p => p.v > 0).map(p => p.t); let j = 0; const perto = t => { while (j + 1 < picos.length && Math.abs(picos[j + 1] - t) <= Math.abs(picos[j] - t)) j++; return picos.length && Math.abs(picos[j] - t) < .06; };
+  dentro.forEach((l, k) => { const sim = l.filter(perto).length, passos = l.slice(1).map((t, i) => t - l[i]), m = passos.length ? meio(passos) : 0, a = k * T / FPS, sons = picos.filter(t => t >= a && t < a + 5).length; ruim[k] = l.length < 2 || sim < .9 * l.length || sons > l.length + 1 || passos.some(d => Math.abs(d / m - 1) > .15); });
+  const quer = ruim.map((_, k) => ruim[k - 1] || ruim[k] || ruim[k + 1]), sai = []; quer.forEach((v, k) => { if (!v) return; const p = [k * T, Math.min(n, (k + 1) * T)], era = sai.at(-1); if (era && p[0] - era[1] <= T) era[1] = p[1]; else sai.push(p); }); return sai;
+}
+/* Batidas incertas entre duas certas ficam todas do mesmo tamanho, se o espaço entre elas cabe no passo da música. Um buraco comprido continua marcado para a pessoa conferir.
+   l: [{ t, c }], a hora e a certeza */
+export function alisa(l) {
+  const sai = [], passos = l.slice(1).map((p, i) => p.t - l[i].t); for (let i = 0; i < l.length; i++) {
+    sai.push(l[i]); if (l[i].c < .6) continue; let j = i + 1; while (j < l.length && l[j].c < .6) j++; if (j >= l.length || j === i + 1) continue;
+    const perto = [...passos.slice(Math.max(0, i - 12), i), ...passos.slice(j, j + 12)]; if (perto.length < 4) continue; const p = meio(perto), vao = l[j].t - l[i].t, n = Math.round(vao / p); if (n < 1 || Math.abs(vao / n / p - 1) > .06) continue;
+    for (let q = 1; q < n; q++) sai.push({ t: l[i].t + vao * q / n, c: n > 9 ? .3 : .5 }); i = j - 1;
+  } return sai;
+}
 const meio = l => { const s = [...l].sort((a, b) => a - b); return s[s.length >> 1]; };
 const prende = (v, a, b) => Math.min(b, Math.max(a, v)), certo = v => 1 / (1 + Math.exp(-v));
 // Os lugares onde pode haver batida: cada topo da força, com a hora mais fina que a coluna de 20 milésimos
@@ -92,7 +119,7 @@ export function compassos(l, u, tempos = 0) {
 /* O pulso da música: { bpm, tempos, lista: [[hora, 1 no tempo forte]], duvida: [[começo, fim]] }. ate: até onde há som, em segundos. duvida: os trechos que vale a pena conferir.
    jeito: { bpm } do repertório, se houver, ou { passo, tempos } da música, quando só um trecho dela é ouvido de novo, para ele não trocar de pulsação */
 export function pulsa({ b, u }, ate = Infinity, jeito = {}) {
-  return monta(caminho(topos(b).filter(p => p.t <= ate), Math.min(ate, b.length / FPS), jeito), u, jeito.tempos);
+  const l = caminho(topos(b).filter(p => p.t <= ate), Math.min(ate, b.length / FPS), jeito); return monta(jeito.alisa ? alisa(l) : l, u, jeito.tempos);
 }
 function monta(l, u, tempos) {
   if (l.length < 8) return null; const { um, c } = compassos(l, u, tempos), bpm = 60 / meio(l.slice(1).map((p, i) => p.t - l[i].t));
