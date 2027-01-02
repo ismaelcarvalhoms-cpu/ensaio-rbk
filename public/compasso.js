@@ -8,7 +8,7 @@ const mel = f => f < 1000 ? f * 3 / 200 : 15 + Math.log(f / 1000) / Math.log(6.4
 const cantos = Array.from({ length: NOTAS + 2 }, (_, i) => hz(mel(30) + (mel(11000) - mel(30)) * i / (NOTAS + 1)));
 const filtros = Array.from({ length: NOTAS }, (_, k) => { const [a, b, c] = cantos.slice(k, k + 3), l = []; for (let i = 0; i <= N / 2; i++) { const f = i * TX / N, v = Math.min((f - a) / (b - a), (c - f) / (c - b)); if (v > 0) l.push([i, v]); } return l; });
 const janela = Float64Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), cos = Float64Array.from({ length: N / 2 }, (_, i) => Math.cos(2 * Math.PI * i / N)), sen = Float64Array.from({ length: N / 2 }, (_, i) => -Math.sin(2 * Math.PI * i / N));
-const troca = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; return r; }), re = new Float64Array(N), im = new Float64Array(N);
+const troca = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; return r; }), re = new Float64Array(N), im = new Float64Array(N), alturas = new Float64Array(N / 2 + 1);
 function fft() {
   for (let m = 1, salto = N / 2; m < N; m *= 2, salto /= 2) for (let k = 0; k < m; k++) { const c = cos[k * salto], s = sen[k * salto]; for (let a = k; a < N; a += 2 * m) { const b = a + m, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
 }
@@ -21,8 +21,8 @@ export function ouvido() {
   const colunas = () => {
     let p = 0, k = 0; const q = Math.max(0, Math.floor((som.length - N) / PASSO) + 1), sai = new Float32Array(q * NOTAS);
     for (; p + N <= som.length; p += PASSO, k++) {
-      for (let i = 0; i < N; i++) { const j = troca[i]; re[j] = som[p + i] * janela[i]; im[j] = 0; } fft();
-      for (let f = 0; f < NOTAS; f++) { let s = 0; for (const [i, v] of filtros[f]) s += v * Math.hypot(re[i], im[i]); sai[k * NOTAS + f] = Math.log1p(1000 * s / 32); } // 32: a raiz de N
+      for (let i = 0; i < N; i++) { const j = troca[i]; re[j] = som[p + i] * janela[i]; im[j] = 0; } fft(); for (let i = 0; i <= N / 2; i++) alturas[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+      for (let f = 0; f < NOTAS; f++) { let s = 0; for (const [i, v] of filtros[f]) s += v * alturas[i]; sai[k * NOTAS + f] = Math.log1p(1000 * s / 32); } // 32: a raiz de N
     }
     som = som.slice(p); partes.push(sai); n += q;
   };
@@ -53,6 +53,14 @@ export function junta(ouvidas) {
   });
   const b = new Float32Array(n), u = new Float32Array(n), corta = v => Math.max(-8, Math.min(8, v)); for (let i = 0; i < n; i++) { const k = i / FPS | 0; let t = 0; ouvidas.forEach((o, j) => { const p = pesos[j][k]; b[i] += p * corta(o.b[i]); u[i] += p * corta(o.u[i]); t += p; }); b[i] /= t; u[i] /= t; }
   return { b, u };
+}
+/* Os pedaços em que a bateria e o baixo não bastam: onde eles calam, ou onde não batem com as batidas que a música já tem. Só ali a IA ouve dos outros jeitos, que é o que demora.
+   o: a escuta { b, u }. lista: as batidas de agora. Devolve [[coluna, coluna]], em blocos de 5 segundos, com um de folga de cada lado */
+export function falta(o, lista) {
+  const n = o.b.length, T = 5 * FPS, q = Math.ceil(n / T), ruim = Array(q).fill(false), dentro = Array.from({ length: q }, () => []); for (const [t] of lista) { const k = Math.floor(t * FPS / T); if (dentro[k]) dentro[k].push(t); }
+  const picos = topos(o.b).filter(p => p.v > 0).map(p => p.t); let j = 0; const perto = t => { while (j + 1 < picos.length && Math.abs(picos[j + 1] - t) <= Math.abs(picos[j] - t)) j++; return picos.length && Math.abs(picos[j] - t) < .06; };
+  dentro.forEach((l, k) => { const sim = l.filter(perto).length, passos = l.slice(1).map((t, i) => t - l[i]), m = passos.length ? meio(passos) : 0, a = k * T / FPS, sons = picos.filter(t => t >= a && t < a + 5).length; ruim[k] = l.length < 2 || sim < .9 * l.length || sons > l.length + 1 || passos.some(d => Math.abs(d / m - 1) > .15); });
+  const quer = ruim.map((_, k) => ruim[k - 1] || ruim[k] || ruim[k + 1]), sai = []; quer.forEach((v, k) => { if (!v) return; const p = [k * T, Math.min(n, (k + 1) * T)], era = sai.at(-1); if (era && p[0] - era[1] <= T) era[1] = p[1]; else sai.push(p); }); return sai;
 }
 /* Batidas incertas entre duas certas ficam todas do mesmo tamanho, se o espaço entre elas cabe no passo da música. Um buraco comprido continua marcado para a pessoa conferir.
    l: [{ t, c }], a hora e a certeza */
