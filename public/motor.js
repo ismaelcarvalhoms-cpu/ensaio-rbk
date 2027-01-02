@@ -16,17 +16,21 @@ export async function abreGz(url) {
 export async function guardado({ arquivo, nome, url, de, tamanho, sha }, anda) {
   const pasta = await pastaDe('', true), arq = await pasta.getFileHandle(arquivo, { create: true });
   if ((await arq.getFile()).size !== tamanho) {
+    // Internet que para no meio não segura o app para sempre: 30 segundos sem chegar nada, e desiste
+    const para = new AbortController(); let relogio; const vivo = () => { clearTimeout(relogio); relogio = setTimeout(() => para.abort(new Error(`${nome} parou de baixar`)), 30000); };
+    try {
     let r; for (let vez = 1; ; vez++) { // com muita gente baixando, o servidor pede para esperar
-      r = await fetch(url, de === undefined ? {} : { headers: { Range: `bytes=${de}-${de + tamanho - 1}` } }); if ((r.status !== 429 && r.status < 500) || vez > 4) break; await new Promise(ok => setTimeout(ok, vez * 5000));
+      vivo(); r = await fetch(url, { signal: para.signal, ...de === undefined ? {} : { headers: { Range: `bytes=${de}-${de + tamanho - 1}` } } }); if ((r.status !== 429 && r.status < 500) || vez > 4) break; await new Promise(ok => setTimeout(ok, vez * 5000));
     }
     if (r.status !== (de === undefined ? 200 : 206)) throw new Error(`${nome} não baixou (${r.status})`);
     const s = await arq.createSyncAccessHandle();
     try {
       s.truncate(0); let n = 0; const le = r.body.getReader();
-      for (;;) { const { done, value } = await le.read(); if (done) break; s.write(value, { at: n }); n += value.length; anda?.(Math.min(1, n / tamanho)); }
+      for (;;) { const { done, value } = await le.read(); if (done) break; vivo(); s.write(value, { at: n }); n += value.length; anda?.(Math.min(1, n / tamanho)); }
       if (n !== tamanho) { s.truncate(0); throw new Error('O download parou no meio'); }
       s.flush();
     } finally { s.close(); }
+    } finally { clearTimeout(relogio); }
   }
   const b = await (await arq.getFile()).arrayBuffer();
   const soma = [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');

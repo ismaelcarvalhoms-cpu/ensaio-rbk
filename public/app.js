@@ -195,6 +195,11 @@ function roda(modo, item) {
 const arquivoPronto = async f => { if (new DataView(await f.slice(0, 4).arrayBuffer().then(b => b.byteLength < 4 ? new ArrayBuffer(4) : b)).getUint32(0) !== 0x504b0304) return null; const z = await abreZip(f); if (!z?.['ensaio.json']) throw new Aviso('Este arquivo não é uma música do Ensaio RBK ou veio incompleto.'); return z; };
 // Um ajudante que responde uma vez e fecha
 const ajuda = (url, opcoes, dados, anda, passa = []) => new Promise(ok => { const w = new Worker(url, opcoes), fim = d => { w.terminate(); ok(d); }; w.onerror = e => fim({ erro: e.message || 'O ajudante não abriu' }); w.onmessage = ({ data: d }) => d.feito === undefined ? fim(d) : anda?.(d.feito); w.postMessage(dados, passa); });
+// O mesmo, para um trabalho longo com a pessoa olhando: avisa a fase, dá para cancelar, e se o ajudante ficar 90 segundos sem dar sinal ele é fechado e o erro volta
+const comVigia = (url, dados, anda, sinal) => new Promise(ok => {
+  const w = new Worker(url, { type: 'module' }); let relogio; const fim = d => { clearTimeout(relogio); w.terminate(); ok(d); }, vivo = () => { clearTimeout(relogio); relogio = setTimeout(() => fim({ erro: 'O ajudante parou de responder' }), 90000); };
+  w.onerror = e => fim({ erro: e.message || 'O ajudante não abriu' }); w.onmessage = ({ data: d }) => { if (d.feito === undefined) return fim(d); vivo(); anda(d.feito, d.fase); }; sinal.addEventListener('abort', () => fim({ erro: 'cancelado' })); vivo(); w.postMessage(dados);
+});
 async function importa(item, zip) {
   mudou(item, { estado: 'anda', fase: 'Abrindo a música pronta', feito: 0, resta: '' });
   const estragado = new Aviso('Este arquivo está incompleto. Baixe de novo e tente outra vez.'); let j; try { j = JSON.parse(new TextDecoder().decode(await zip['ensaio.json']())); } catch { throw estragado; }
@@ -1318,7 +1323,7 @@ const editor = editaGuia({ cria, botao, app: {
 const revisao = mesaMetronomo({ cria, botao, painel: $('.toca'), app: {
   pulso: () => ult.pulso, agora: () => agora(), ouvido: () => agora() - (ctx?.outputLatency || 0) * vel, tocando: () => tocando, toca: () => toca(), pausa: () => pausa(), vaiPara: t => vaiPara(t), comeca, acaba, emSegundos: t => emSegundos(t - comeca()), cala: sim => { mudoClique = sim; if (ctx) volumes(); }, liga: () => { ligadas.metro = true; },
   grava: pulso => { const m = busca(ult.id); if (!m) return; anota({ ...m, pulso: { ...pulso, mao: !!pulso.auto }, salva: 0 }); ult = busca(ult.id); contaPulso(); pintaLista(); contaMix(); if (tocando) { zeraClique(); marcaTempo(); } },
-  ouve: async (trecho, anda) => { const arqs = await arquivos(ult.id), roda = simples => ajuda('marca.js', { type: 'module' }, { arqs, trecho, fundo: true, simples, jeito: { tempos: tempos(ult.pulso.lista), ...!trecho && !daPessoa(ult.pulso) && bpmDoRepertorio(ult) ? { bpm: bpmDoRepertorio(ult) } : { passo: 60 / andamento(ult.pulso.lista) } } }, anda); let d = await roda(false); if (d.erro) { console.warn(d.erro); d = await roda(true); } if (d.erro) console.warn(d.erro); return d.pulso; },
+  ouve: async (trecho, anda, sinal) => { const arqs = await arquivos(ult.id), roda = simples => comVigia('marca.js', { arqs, trecho, fundo: ult.pulso.lista, simples, jeito: { tempos: tempos(ult.pulso.lista), ...!trecho && !daPessoa(ult.pulso) && bpmDoRepertorio(ult) ? { bpm: bpmDoRepertorio(ult) } : { passo: 60 / andamento(ult.pulso.lista) } } }, anda, sinal); let d = await roda(false); if (d.erro && !sinal.aborted) { console.warn(d.erro); d = await roda(true); } if (d.erro) console.warn(d.erro); return d.pulso; },
   desenho: desenhoAgora, mostraTrecho: t => { olhando = t && [...t]; pintaRevisa(); }, fechou: () => { pintaRevisa(); marcas.metro?.querySelector('.isola')?.focus({ preventScroll: true }); } } });
 function pintaRevisa() {
   if (!marcas.metro) return revisao.fecha(); const li = marcas.metro, onda = li.children[1], d = ult.pulso.duvida || [], aberta = revisao.aberta(), em = t => `${(Math.max(0, Math.min(1, noDesenho(t))) * 100).toFixed(2)}%`, pinta = (cor, [a, z]) => `linear-gradient(90deg,#0000 ${em(a)},${cor} 0 calc(${em(z)} + 2px),#0000 0)`;
